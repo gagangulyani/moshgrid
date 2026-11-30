@@ -68,6 +68,8 @@ class ChatViewModel(
     private val debugManager by lazy { try { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance() } catch (e: Exception) { null } }
 
     companion object {
+        /** Debug test hooks reach the live chat model through this (weak) reference. */
+        @Volatile var currentRef: java.lang.ref.WeakReference<ChatViewModel>? = null
         private const val TAG = "ChatViewModel"
         private const val CONVERSATION_DISCONNECT_GRACE_MS = 3_000L
     }
@@ -434,6 +436,8 @@ class ChatViewModel(
     }
 
     init {
+        // The live chat model, for debug test hooks only (weak: never keeps the screen alive).
+        currentRef = java.lang.ref.WeakReference(this)
         observeConversationPresenceWithDisconnectGrace()
         // Note: Mesh service delegate is now set by MainActivity
         loadAndInitialize()
@@ -1779,5 +1783,6 @@ class ChatViewModel(
      */
     fun peerIdentityForNostrPubkey(pubkeyHex: String): PeerIdentity =
         geohashViewModel.peerIdentityForNostrPubkey(pubkeyHex)
+
 
 }

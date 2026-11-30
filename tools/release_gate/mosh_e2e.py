@@ -914,6 +914,112 @@ def sc_chat_long_press(r: Run):
     time.sleep(1)
 
 
+def sc_chat_page(r: Run):
+    """1.5.0: a chat opens as a full page with Ring at the top right; the name opens the profile; back returns."""
+    a, b = r.a, r.b
+    open_chat(a, b)
+    tx = a.texts()
+    r.check("chat header has Ring", f"Ring {b.name}" in tx, tx[:14])
+    r.check("chat header has a back arrow", "Back to chats" in tx, tx[:14])
+    r.check("name opens the profile", a.tap(b.name))
+    time.sleep(2)
+    tx = a.texts()
+    r.check("profile shows the location switch", any(t.startswith(f"Share my location with {b.name}") for t in tx), tx[:16])
+    a.sh("input keyevent 4"); time.sleep(1)
+    r.check("back from the profile returns to the chat", f"Ring {b.name}" in a.texts())
+    a.sh("input keyevent 4"); time.sleep(1)
+    r.check("back from the chat returns to Chats", "Search chats" in a.texts() or "MoshGrid" in a.texts())
+
+
+def sc_status_panel(r: Run):
+    """1.5.0: ticks sit in the bubble; tapping my message shows its steps."""
+    a, b = r.a, r.b
+    open_chat(a, b)
+    a.tap("Message"); a.sh("input text e2e_status"); time.sleep(1); a.tap("Send"); time.sleep(8)
+    r.check("no status word under the bubble", "Delivered" not in a.texts() and "Sent" not in a.texts())
+    r.check("tap my message", a.tap("e2e_status", starts=True))
+    time.sleep(1.5)
+    tx = a.texts()
+    r.check("panel shows the steps", "Sent" in tx and any("phone" in t or "Seen by" in t for t in tx), tx[-14:])
+    a.sh("input keyevent 4"); time.sleep(1)
+
+
+def _internet_only(r: Run, on: bool):
+    for p in (r.a, r.b):
+        p.bluetooth(not on)
+
+
+def sc_photo_over_internet(r: Run):
+    """1.5.0: a photo with GPS EXIF goes over the relay as WebP <= 100 KB with no EXIF, and is delivered."""
+    a, b = r.a, r.b
+    _internet_only(r, True)
+    try:
+        src = a.hook("make_test_jpeg")
+        r.check("test photo carries GPS", src.get("gps") is True, src)
+        out = a.hook("chat_send_image", peer=b.peer_id, path=src.get("path", ""))
+        r.check("sent photo is WebP", out.get("webp") is True, out)
+        r.check("sent photo is at most 100 KB", 0 < out.get("bytes", 0) <= 100_000, out)
+        r.check("sent photo has no GPS", out.get("gps") is False, out)
+
+        def got():
+            m = [x for x in b.hook("chat_media", peer=a.peer_id).get("messages", []) if x.get("type") == "Image"]
+            return m[-1] if m else None
+        m = wait(got, 120, 5)
+        r.check("B receives the photo over the internet", m, m)
+        r.check("received photo has no GPS", m and m.get("gps") is False, m)
+
+        def delivered():
+            mine = [x for x in a.hook("chat_media", peer=b.peer_id).get("messages", []) if x.get("type") == "Image"]
+            return mine and mine[-1].get("status") in ("Delivered", "Read")
+        r.check("A's photo shows delivered", wait(delivered, 90, 5))
+    finally:
+        _internet_only(r, False)
+
+
+def sc_voice_over_internet(r: Run):
+    """1.5.0: a 20 s voice note (synthetic tone) reaches B over the relay."""
+    a, b = r.a, r.b
+    import tempfile
+    tone = Path(tempfile.gettempdir()) / "mosh_e2e_tone.m4a"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=20",
+                    "-c:a", "aac", "-b:a", "16k", "-ar", "16000", "-ac", "1", str(tone)], check=True)
+    a.sh("rm -f /data/local/tmp/e2e_tone.m4a")
+    run_adb(a.serial, ["push", str(tone), "/data/local/tmp/e2e_tone.m4a"])
+    a.sh(f"cat /data/local/tmp/e2e_tone.m4a | run-as {PKG} sh -c 'cat > cache/e2e_tone.m4a'")
+    path = f"/data/user/0/{PKG}/cache/e2e_tone.m4a"
+    _internet_only(r, True)
+    try:
+        r.check("voice note sent", a.hook("chat_send_voice", peer=b.peer_id, path=path).get("status") == "ok")
+        got = wait(lambda: [x for x in b.hook("chat_media", peer=a.peer_id).get("messages", []) if x.get("type") == "Audio" and x.get("bytes", 0) > 0], 120, 5)
+        r.check("B receives the voice note over the internet", got, got)
+    finally:
+        _internet_only(r, False)
+
+
+def sc_ring_over_internet(r: Run):
+    """1.5.0: A rings B; B's phone rings; B answers On my way; A sees it."""
+    a, b = r.a, r.b
+    _internet_only(r, True)
+    try:
+        b.sh("input keyevent 3"); time.sleep(1)
+        res = a.hook("ring", peer=b.peer_id)
+        r.check("ring sent", res.get("result") == "Sent", res)
+        r.check("B's phone rings", wait(lambda: b.hook("ring_state").get("ringing") is True, 90, 3))
+        b.hook("ring_answer", reply="2")
+        r.check("A sees On my way", wait(lambda: a.hook("ring_state", peer=b.peer_id).get("answered") == 2, 90, 3))
+        r.check("B's ring stops after answering", not b.hook("ring_state").get("ringing"))
+    finally:
+        _internet_only(r, False)
+
+
+def sc_ring_limit(r: Run):
+    """1.5.0: 3 rings per friend per hour; the 4th is refused with a time."""
+    a, b = r.a, r.b
+    results = [a.hook("ring", peer=b.peer_id).get("result", "") for _ in range(3)]
+    b.hook("ring_answer", reply="1")
+    r.check("4th ring in an hour is refused", any(x.startswith("TooSoon") for x in results), results)
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -937,6 +1043,12 @@ SCENARIOS = {
     "added_in_person": sc_added_in_person,
     "added_back_before_name": sc_added_back_before_name,
     "chat_long_press": sc_chat_long_press,
+    "chat_page": sc_chat_page,
+    "status_panel": sc_status_panel,
+    "photo_over_internet": sc_photo_over_internet,
+    "voice_over_internet": sc_voice_over_internet,
+    "ring_over_internet": sc_ring_over_internet,
+    "ring_limit": sc_ring_limit,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,

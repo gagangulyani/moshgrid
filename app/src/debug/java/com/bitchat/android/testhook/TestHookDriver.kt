@@ -133,6 +133,68 @@ object TestHookDriver {
                     intent.getStringExtra("name") ?: "Maya", System.currentTimeMillis()))
                 ok("mosh_added").put("noise", noise).put("nostr", nostr).put("requests", com.bitchat.android.mosh.MoshInvites.requests.value.size)
             }
+            // Debug only (1.5.0 E2E): a synthetic JPEG carrying GPS EXIF at a made-up point (0.5, 0.25),
+            // to prove the photo that leaves the phone has none.
+            "make_test_jpeg" -> {
+                val f = java.io.File(context.cacheDir, "e2e_photo.jpg")
+                val bmp = android.graphics.Bitmap.createBitmap(2400, 1600, android.graphics.Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(bmp); val paint = android.graphics.Paint()
+                for (i in 0 until 40) { paint.color = (0xFF000000.toInt() or (i * 6151 and 0xFFFFFF)); c.drawRect(i * 60f, 0f, i * 60f + 60f, 1600f, paint) }
+                java.io.FileOutputStream(f).use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+                androidx.exifinterface.media.ExifInterface(f.absolutePath).apply { setLatLong(0.5, 0.25); saveAttributes() }
+                ok("make_test_jpeg").put("path", f.absolutePath).put("gps", androidx.exifinterface.media.ExifInterface(f.absolutePath).latLong != null)
+            }
+            // Debug only: send a photo (path on this phone) to a friend through the app's own path
+            // (compress, then Bluetooth or the relay). Reports what was produced.
+            "chat_send_image" -> {
+                val vm = com.bitchat.android.ui.ChatViewModel.currentRef?.get()
+                val out = com.bitchat.android.features.media.ImageUtils.downscalePathAndSaveToAppFiles(context, intent.requiredString("path"))
+                if (vm == null || out == null) err("chat_send_image", "no chat model or compress failed") else {
+                    val bytes = java.io.File(out).readBytes()
+                    vm.sendImageNote(intent.requiredString("peer"), null, out)
+                    ok("chat_send_image").put("bytes", bytes.size)
+                        .put("webp", bytes.size > 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP")
+                        .put("gps", androidx.exifinterface.media.ExifInterface(out).latLong != null)
+                }
+            }
+            "chat_send_voice" -> {
+                val vm = com.bitchat.android.ui.ChatViewModel.currentRef?.get()
+                if (vm == null) err("chat_send_voice", "no chat model") else {
+                    vm.sendVoiceNote(intent.requiredString("peer"), null, intent.requiredString("path"))
+                    ok("chat_send_voice")
+                }
+            }
+            // Debug only: the private messages with a peer: type, delivery status, file facts.
+            "chat_media" -> {
+                val conv = com.bitchat.android.services.ContactDirectory.canonicalConversationId(intent.requiredString("peer"))
+                val list = com.bitchat.android.services.AppStateStore.privateMessages.value[conv].orEmpty()
+                val arr = org.json.JSONArray()
+                list.forEach { m ->
+                    val o = org.json.JSONObject().put("id", m.id).put("type", m.type.name).put("status", m.deliveryStatus?.javaClass?.simpleName ?: "")
+                    if (m.type != com.bitchat.android.model.BitchatMessageType.Message) {
+                        val f = java.io.File(m.content)
+                        o.put("bytes", if (f.exists()) f.length() else -1)
+                        if (m.type == com.bitchat.android.model.BitchatMessageType.Image && f.exists())
+                            o.put("gps", androidx.exifinterface.media.ExifInterface(f.absolutePath).latLong != null)
+                    }
+                    arr.put(o)
+                }
+                ok("chat_media").put("messages", arr)
+            }
+            "ring" -> {
+                val r = com.bitchat.android.mosh.MoshRings.ring(context, intent.requiredString("peer"))
+                ok("ring").put("result", r.toString())
+            }
+            "ring_state" -> {
+                val nm = context.getSystemService(android.app.NotificationManager::class.java)
+                val ringing = nm?.activeNotifications?.any { it.id == com.bitchat.android.mosh.MoshRings.NOTIFICATION_ID } == true
+                val out = com.bitchat.android.mosh.MoshRings.outgoing.value[intent.getStringExtra("peer") ?: ""]
+                ok("ring_state").put("ringing", ringing).put("answered", out?.answeredReply ?: -9)
+            }
+            "ring_answer" -> {
+                com.bitchat.android.mosh.MoshRings.answer(context, intent.getStringExtra("reply")?.toIntOrNull() ?: com.bitchat.android.mosh.Ring.REPLY_ON_MY_WAY)
+                ok("ring_answer")
+            }
             // Debug only: my real invite link, so a second test phone can open it.
             // Debug only: install cache/update/MoshGrid-<version_code>.apk (copied in by the test) through
             // the app's own updater, to check whether Android asks the person to confirm.

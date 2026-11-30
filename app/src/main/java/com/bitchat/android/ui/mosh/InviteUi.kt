@@ -38,6 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -170,9 +173,11 @@ private fun RequestRow(r: InviteRequest) {
             Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.primary)
                 .clickable(role = Role.Button) { scope.launch { withContext(Dispatchers.IO) { MoshInvites.accept(context, r) } } },
                 contentAlignment = Alignment.Center) { Text(if (r.inPerson) "Add back" else "Accept", color = cs.onPrimary, fontWeight = FontWeight.Bold) }
-            Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.surfaceVariant)
-                .clickable(role = Role.Button) { MoshInvites.decline(context, r) },
-                contentAlignment = Alignment.Center) { Text("Decline", fontWeight = FontWeight.Bold) }
+            // Icon-only decline, so Add back is the one clear action.
+            Box(Modifier.size(44.dp).clip(MoshShapes.Pill).background(cs.surfaceVariant)
+                .clickable(role = Role.Button, onClickLabel = "Decline ${r.name}") { MoshInvites.decline(context, r) }
+                .semantics { contentDescription = "Decline ${r.name}" },
+                contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, contentDescription = null) }
         }
     }
 }

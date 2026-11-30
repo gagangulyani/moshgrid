@@ -35,7 +35,7 @@
     <h2>The short version</h2>
     <ul>
       <li>No accounts. No ads. No analytics or tracking. We never sell or share data for marketing.</li>
-      <li>Your messages, location, photos and friends are encrypted so only the friends they are for can open them. We can't read them.</li>
+      <li>Your messages, photos, voice notes, location and friends are encrypted so only the friends they are for can open them. We can't read them.</li>
       <li>Crash and problem reports are on by default and turn off with one switch. They never contain your location, messages, name or friends.</li>
       <li>Erase everything on this phone, in You, deletes everything MoshGrid keeps on your phone.</li>
     </ul>
@@ -53,6 +53,9 @@
 
   <h3>Over the internet, through relays (when Internet is on for MoshGrid)</h3>
   <p>The same encrypted messages also go through relay servers, so friends out of Bluetooth range get them: our own relay (relay.gagangulyani.com) and four public relays run by other people (relay.damus.io, relay.primal.net, offchain.pub, nostr21.com). Relays see your phone’s IP address, the app’s random key for you (not your name or number) and when you send, but not what you send. Our relay deletes everything after 4 days. Public relays keep data under their own rules, which we don’t control. Turn Internet off in You, then Network, and MoshGrid uses Bluetooth only.</p>
+
+  <h3>Photos, voice notes and rings</h3>
+  <p>A photo you send in a chat is made smaller on your phone first, and everything stored in the photo’s file about where and when it was taken (its EXIF data, including any GPS position) is removed before it leaves your phone. Photos and voice notes go to that friend only: over Bluetooth when they are near, otherwise encrypted through our own relay (never the public ones), in a few pieces that it deletes after 4 days. When you ring a friend, their phone gets a small encrypted note saying so; nothing else is sent.</p>
 
   <h3>Location</h3>
   <p>MoshGrid uses your phone’s location to show you on the map and compass and to share it with your friends if you choose (You, then Location). It goes only to your friends, encrypted. It is never sent to us, and never in a report. If you hold Help, your location and the note you write go to all your friends.</p>
