@@ -196,7 +196,8 @@ class MediaSendingManager(
                 BitchatFilePacket(
                     fileName = file.name,
                     fileSize = file.length(),
-                    mimeType = "image/jpeg",
+                    // MoshGrid: photos leave the phone as WebP (PhotoCompressor); older files keep their type.
+                    mimeType = com.bitchat.android.features.file.FileUtils.getMimeTypeFromExtension(file.name),
                     content = file.readBytes()
                 )
             } ?: return

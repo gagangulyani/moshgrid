@@ -24,17 +24,11 @@ object ImageUtils {
 
             val oriented = if (exifRotation != 0) rotateBitmap(original, exifRotation) else original
 
-            val w = oriented.width
-            val h = oriented.height
-            val scale = (maxOf(w, h).toFloat() / maxDim.toFloat()).coerceAtLeast(1f)
-            val newW = (w / scale).toInt().coerceAtLeast(1)
-            val newH = (h / scale).toInt().coerceAtLeast(1)
-            val scaled = if (scale > 1f) Bitmap.createScaledBitmap(oriented, newW, newH, true) else oriented
+            val scaled = oriented // PhotoCompressor sizes it
             val dir = File(context.filesDir, "images/outgoing").apply { mkdirs() }
-            val outFile = File(dir, "img_${System.currentTimeMillis()}.jpg")
-            FileOutputStream(outFile).use { fos ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, fos)
-            }
+            // MoshGrid: upright, ≤1024 px WebP ≤100 KB with no EXIF (PhotoCompressor), from the oriented original.
+            val outFile = File(dir, "img_${System.currentTimeMillis()}.webp")
+            FileOutputStream(outFile).use { fos -> fos.write(PhotoCompressor.compress(oriented, ExifInterface.ORIENTATION_NORMAL)) }
             try { if (oriented !== original) original.recycle() } catch (_: Exception) {}
             try { if (scaled !== oriented) oriented.recycle() } catch (_: Exception) {}
             outFile.absolutePath
@@ -49,17 +43,11 @@ object ImageUtils {
             val exifRotation = getRotationDegreesFromExif(path)
             val oriented = if (exifRotation != 0) rotateBitmap(original, exifRotation) else original
 
-            val w = oriented.width
-            val h = oriented.height
-            val scale = (maxOf(w, h).toFloat() / maxDim.toFloat()).coerceAtLeast(1f)
-            val newW = (w / scale).toInt().coerceAtLeast(1)
-            val newH = (h / scale).toInt().coerceAtLeast(1)
-            val scaled = if (scale > 1f) Bitmap.createScaledBitmap(oriented, newW, newH, true) else oriented
+            val scaled = oriented // PhotoCompressor sizes it
             val dir = File(context.filesDir, "images/outgoing").apply { mkdirs() }
-            val outFile = File(dir, "img_${System.currentTimeMillis()}.jpg")
-            FileOutputStream(outFile).use { fos ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, fos)
-            }
+            // MoshGrid: upright, ≤1024 px WebP ≤100 KB with no EXIF (PhotoCompressor), from the oriented original.
+            val outFile = File(dir, "img_${System.currentTimeMillis()}.webp")
+            FileOutputStream(outFile).use { fos -> fos.write(PhotoCompressor.compress(oriented, ExifInterface.ORIENTATION_NORMAL)) }
             try { if (oriented !== original) original.recycle() } catch (_: Exception) {}
             try { if (scaled !== oriented) oriented.recycle() } catch (_: Exception) {}
             outFile.absolutePath
