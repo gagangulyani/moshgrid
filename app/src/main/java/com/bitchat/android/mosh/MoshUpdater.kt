@@ -64,8 +64,9 @@ object UpdatePolicy {
  * Keeps MoshGrid up to date from moshgrid.vercel.app (the same place people download it).
  * Checks at most every [CHECK_EVERY_MS] while Internet is on. On Wi-Fi it downloads by itself;
  * on mobile data it waits until the app hasn't been open for [UpdatePolicy.IDLE_MS] (or a tap). An APK is installed only if its SHA-256 matches version.json
- * and it is signed with the same key as this app. Android asks the person to confirm the first
- * update (and whenever it requires); on Android 12+ later ones can install without a tap.
+ * and it is signed with the same key as this app. On Android 12+ it installs without a tap
+ * (UPDATE_PACKAGES_WITHOUT_USER_ACTION, a self-update, and a recent enough targetSdk); older
+ * Android, or a version without that permission doing the update, asks the person to confirm.
  */
 object MoshUpdater {
     const val CHECK_EVERY_MS = 6 * 60 * 60_000L
@@ -181,7 +182,7 @@ object MoshUpdater {
         scope.launch { lock.withLock { install(context.applicationContext, u) } }
     }
 
-    private fun install(context: Context, u: AvailableUpdate) {
+    internal fun install(context: Context, u: AvailableUpdate) {
         val file = File(context.cacheDir, "update/MoshGrid-${u.versionCode}.apk")
         try {
             if (!file.exists() || sha256(file) != u.sha256) {

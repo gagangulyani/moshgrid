@@ -120,6 +120,15 @@ object TestHookDriver {
                 }
             }
             // Debug only: my real invite link, so a second test phone can open it.
+            // Debug only: install cache/update/MoshGrid-<version_code>.apk (copied in by the test) through
+            // the app's own updater, to check whether Android asks the person to confirm.
+            "self_update" -> {
+                val vc = intent.requiredString("version_code").toInt()
+                val sha = intent.requiredString("sha256")
+                com.bitchat.android.mosh.MoshUpdater.install(context.applicationContext,
+                    com.bitchat.android.mosh.AvailableUpdate(vc, "test", "", sha))
+                ok("self_update").put("state", com.bitchat.android.mosh.MoshUpdater.state.value.toString())
+            }
             "mosh_link" -> {
                 com.bitchat.android.mosh.MoshRuntime.init(context)
                 val link = com.bitchat.android.mosh.MoshInvites.myLink(context)
