@@ -1781,6 +1781,12 @@ fun PrivateChatSheet(
     onDismiss: () -> Unit,
     /** MoshGrid: opens Find on this friend; shown as a Find pill when they share a location. */
     onFind: ((String) -> Unit)? = null,
+    /** MoshGrid: full page (WhatsApp-style) instead of a bottom sheet. */
+    asPage: Boolean = false,
+    /** MoshGrid: tapping the name or avatar opens their profile. */
+    onProfile: ((String) -> Unit)? = null,
+    /** MoshGrid: the bell at the top right rings their phone. */
+    onRing: ((String) -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val privateChats by viewModel.privateChats.collectAsStateWithLifecycle()
@@ -1929,11 +1935,20 @@ fun PrivateChatSheet(
         away + age
     }
 
+    // MoshGrid: the same chat either as a full page (default in MoshGrid) or as the upstream sheet.
+    val container: @Composable (@Composable () -> Unit) -> Unit = { body ->
+        if (asPage) {
+            androidx.activity.compose.BackHandler(onBack = onDismiss)
+            Surface(
+                modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
+                color = colorScheme.background,
+            ) { body() }
+        } else {
+            BitchatBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) { body() }
+        }
+    }
     if (isPresented) {
-        BitchatBottomSheet(
-            onDismissRequest = onDismiss,
-            sheetState = sheetState,
-        ) {
+        container {
             Box(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier.fillMaxSize()
@@ -2050,8 +2065,19 @@ fun PrivateChatSheet(
                             isNostrPeer || isNostrReachableFavorite -> "Over the internet"
                             else -> "Not in reach"
                         },
-                        onBack = { dismiss?.invoke() ?: onDismiss() },
+                        onBack = { if (asPage) onDismiss() else dismiss?.invoke() ?: onDismiss() },
+                        onTitleClick = onProfile?.let { open -> { open(moshFriend?.peerID ?: peerID) } },
                     ) {
+                        // MoshGrid: WhatsApp's call buttons sit top right; ours is Ring.
+                        if (onRing != null && moshFriend != null) {
+                            ConversationHeaderAction(
+                                onClick = { onRing(moshFriend.peerID) },
+                                contentDescription = "Ring ${moshFriend.displayName}",
+                            ) {
+                                Icon(Icons.Outlined.NotificationsActive, contentDescription = null,
+                                    modifier = Modifier.size(HeaderIconSize), tint = colorScheme.onSurface)
+                            }
+                        }
                         if (moshFriend != null && moshLoc != null && onFind != null) {
                             Box(
                                 Modifier.padding(end = 4.dp).heightIn(min = 40.dp)
@@ -2062,6 +2088,19 @@ fun PrivateChatSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text("Find", color = colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            }
+                        }
+                        if (asPage && onProfile != null) {
+                            var menuOpen by remember { mutableStateOf(false) }
+                            Box {
+                                ConversationHeaderAction(onClick = { menuOpen = true }, contentDescription = "More options") {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = null,
+                                        modifier = Modifier.size(HeaderIconSize), tint = colorScheme.onSurface)
+                                }
+                                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text("View profile") },
+                                        onClick = { menuOpen = false; onProfile(moshFriend?.peerID ?: peerID) })
+                                }
                             }
                         }
                         // MoshGrid: friends are made by scanning QR codes; a star tap here would
@@ -2094,7 +2133,7 @@ fun PrivateChatSheet(
                             )
                         }
 
-                        if (isVerified) {
+                        if (isVerified && !asPage) {
                             ConversationHeaderStatus {
                                 Icon(
                                     imageVector = Icons.Filled.Verified,
@@ -2109,7 +2148,7 @@ fun PrivateChatSheet(
 
                         // Keep the lock nearest the close action: from right to left the security
                         // cluster reads close, encryption, verification, then favorite.
-                        if (!isNostrPeer && !isNostrReachableFavorite) {
+                        if (!isNostrPeer && !isNostrReachableFavorite && !asPage) {
                             ConversationHeaderAction(
                                 onClick = { viewModel.showSecurityVerificationSheet() },
                                 contentDescription = stringResource(R.string.verify_title)

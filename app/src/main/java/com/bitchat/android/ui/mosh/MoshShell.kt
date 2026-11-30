@@ -255,11 +255,14 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         SocialsCardSheet(card, savedAt = null) { com.bitchat.android.mosh.MoshSocials.closeOpened() }
     }
     chatPeer?.let { peer ->
+        // WhatsApp-style: the chat is a full page over the tabs; back returns to where it was opened.
         com.bitchat.android.ui.PrivateChatSheet(isPresented = true, peerID = peer, viewModel = chatViewModel, onDismiss = {
             chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat()
         }, onFind = { friend ->
             chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat(); goFind(friend, false)
-        })
+        }, asPage = true,
+            // Until the profile page lands (Task 6): the Friends profile, chat closed.
+            onProfile = { friend -> chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat(); friendOpen = friend; page = Page.FRIENDS })
     }
 }
 
