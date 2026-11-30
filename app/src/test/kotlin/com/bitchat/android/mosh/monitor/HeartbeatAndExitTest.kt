@@ -52,4 +52,32 @@ class HeartbeatAndExitTest {
         assertEquals(StopCause.UNKNOWN, stopCause(null, 5_000, 2_000))
         assertEquals(true, StopCause.CRASHED.ours); assertEquals(false, StopCause.BATTERY.ours)
     }
+
+    @Test
+    fun cleared_heartbeat_reports_no_gap() {
+        val f = File(tmp.root, "hb")
+        now = 1_000; Heartbeat(f) { now }.beat()
+        Heartbeat(f) { now }.clear()
+        now = 1_000 + 3_600_000
+        assertNull(Heartbeat(f) { now }.gapOnStartMs())
+    }
+
+    @Test
+    fun only_our_faults_and_system_kills_are_reported() {
+        assertEquals(true, shouldReportStop(StopCause.CRASHED))
+        assertEquals(true, shouldReportStop(StopCause.FROZE))
+        assertEquals(true, shouldReportStop(StopCause.UNKNOWN))
+        assertEquals(true, shouldReportStop(StopCause.BATTERY))
+        assertEquals(false, shouldReportStop(StopCause.PHONE_RESTARTED))
+        assertEquals(false, shouldReportStop(StopCause.UPDATED))
+        assertEquals(false, shouldReportStop(StopCause.FORCE_STOPPED))
+        assertEquals(false, shouldReportStop(StopCause.PERMISSION_CHANGED))
+    }
+
+    @Test
+    fun stop_report_text_passes_the_scrubber_format() {
+        val text = stopReportText(StopCause.BATTERY, 714)
+        assertEquals("app_stopped_battery 714", text)
+        assertEquals(true, Regex("^[a-z_]+( \\d+)?$").matches(text))
+    }
 }

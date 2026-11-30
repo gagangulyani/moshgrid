@@ -168,6 +168,7 @@ class MeshForegroundService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 // Stop FGS and mesh cleanly
+                stopTickerCleanly()
                 updateJob?.cancel()
                 updateJob = null
                 try { com.bitchat.android.services.MessageRouter.tryGetInstance()?.stopOutboxScheduler() } catch (_: Exception) { }
@@ -181,6 +182,7 @@ class MeshForegroundService : Service() {
             }
             ACTION_QUIT -> {
                 isShuttingDown = true
+                stopTickerCleanly()
                 updateJob?.cancel()
                 updateJob = null
                 try { stopForeground(true) } catch (_: Exception) { }
@@ -413,6 +415,12 @@ class MeshForegroundService : Service() {
                 .setContentText("Your phone restarted, so friends can't see you until you tap.")
                 .setContentIntent(resume).setAutoCancel(true).build())
         }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("notify_failed", it) }
+    }
+
+    /** The person stopped MoshGrid on purpose: no heartbeat gap to report on the next start. */
+    private fun stopTickerCleanly() {
+        moshTicker.stop()
+        com.bitchat.android.mosh.MoshStartup.heartbeat(applicationContext).clear()
     }
 
     override fun onDestroy() {

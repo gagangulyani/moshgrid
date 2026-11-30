@@ -102,7 +102,7 @@ fun VerificationSheet(
 ) {
     if (!isPresented) return
 
-    var selectedTab by remember { mutableStateOf(0) } // 0 = My Code, 1 = Scan
+    var selectedTab by remember { mutableStateOf(0) } // 0 = My Code, 1 = Scan, 2 = Invite
     val nickname by viewModel.nickname.collectAsStateWithLifecycle()
     val npub = remember { viewModel.getCurrentNpub() }
 
@@ -153,6 +153,10 @@ fun VerificationSheet(
                         nickname = nickname,
                         addedName = addedName
                     )
+                    // For friends who aren't next to you: an invite link or a text to one contact.
+                    2 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
+                        com.bitchat.android.ui.mosh.InviteSection()
+                    }
                     1 -> {
                         val pending = scanned
                         val currentProblem = problem
@@ -232,7 +236,7 @@ private fun CodeToggle(selected: Int, onSelect: (Int) -> Unit, modifier: Modifie
             .padding(3.dp)
             .selectableGroup()
     ) {
-        listOf("My code", "Scan").forEachIndexed { index, label ->
+        listOf("My code", "Scan", "Invite").forEachIndexed { index, label ->
             val on = selected == index
             Box(
                 Modifier

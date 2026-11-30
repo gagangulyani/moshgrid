@@ -78,8 +78,8 @@ object MoshStartup {
         val cause = com.bitchat.android.mosh.monitor.stopCause(lastExitCode(context), last, bootedAt)
         MoshRuntime.reportStop(StopNotice(last ?: 0L, minutes, reason, cause))
         MoshMonitor.event(context, "app_stopped", minutes.toInt())
-        if (MoshRuntime.isInitialised && sentryAllowed(MoshRuntime.prefs)) {
-            com.bitchat.android.mosh.monitor.Monitoring.report("app_stopped", minutes.toInt())
+        if (MoshRuntime.isInitialised && sentryAllowed(MoshRuntime.prefs) && com.bitchat.android.mosh.monitor.shouldReportStop(cause)) {
+            com.bitchat.android.mosh.monitor.Monitoring.stopped(cause, minutes.toInt())
         }
     }
 

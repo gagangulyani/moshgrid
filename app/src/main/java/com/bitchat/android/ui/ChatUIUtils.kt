@@ -84,7 +84,7 @@ fun formatTextMessageSender(
         colorForPeer(peerIdentityForMessage(message), palette)
     }
     val senderWeight = FontWeight.SemiBold
-    val (baseName, suffix) = splitSuffix(message.sender)
+    val (baseName, suffix) = splitSuffix(if (isSelf) message.sender else senderLabel(message))
 
     builder.pushStyle(
         SpanStyle(
@@ -292,7 +292,7 @@ fun formatMessageHeaderAnnotatedString(
         } else {
             colorForPeer(peerIdentityForMessage(message), palette)
         }
-        val (baseName, suffix) = splitSuffix(message.sender)
+        val (baseName, suffix) = splitSuffix(if (isSelf) message.sender else senderLabel(message))
 
         builder.pushStyle(
             SpanStyle(
@@ -336,6 +336,15 @@ fun formatMessageHeaderAnnotatedString(
 /**
  * Split a name into base and a '#abcd' suffix if present (matches iOS splitSuffix exactly)
  */
+/**
+ * The name shown for someone else's message. MoshGrid announces no names, so a friend's message
+ * arrives as "anon" (over the internet) or blank (over Bluetooth); show the name saved for that friend.
+ */
+internal fun senderLabel(
+    message: BitchatMessage,
+    friendName: (String) -> String? = com.bitchat.android.mosh.MoshRuntime::friendNameFor
+): String = message.senderPeerID?.let(friendName) ?: message.sender
+
 fun splitSuffix(name: String): Pair<String, String> {
     if (name.length < 5) return Pair(name, "")
     

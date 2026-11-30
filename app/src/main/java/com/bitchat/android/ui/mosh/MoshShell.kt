@@ -413,12 +413,7 @@ private fun AboutPage() {
             "Everything is locked so only the friend it's for can open it.",
         ).forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
         Text("Open source (GPL-3.0), based on bitchat-android.", fontSize = 14.sp, color = cs.onSurfaceVariant)
-        MoshActionRow("Source code", "On GitHub", Icons.Outlined.Info) {
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/gagangulyani/moshgrid"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("open_link_failed", it) }
-        }
+        MoshActionRow("Source code", "On GitHub", Icons.Outlined.Info) { openWeb(context, "https://github.com/gagangulyani/moshgrid") }
         MoshActionRow("Privacy policy", "What MoshGrid collects and why", Icons.Outlined.Info) { openWeb(context, PRIVACY_URL) }
         MoshActionRow("Terms of use", "The rules for using MoshGrid", Icons.Outlined.Info) { openWeb(context, TERMS_URL) }
         Text("Made by Gagan Deep Singh", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 12.dp))
@@ -431,7 +426,10 @@ private fun AboutPage() {
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:gagangulyanig@gmail.com"))
                     .putExtra(Intent.EXTRA_SUBJECT, "MoshGrid").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("open_link_failed", it) }
+            }.onFailure {
+                com.bitchat.android.mosh.MoshMonitor.failed("open_link_failed", it)
+                android.widget.Toast.makeText(context, "No email app found. Write to gagangulyanig@gmail.com", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 }

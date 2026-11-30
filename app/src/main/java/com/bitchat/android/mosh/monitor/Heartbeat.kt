@@ -13,6 +13,9 @@ class Heartbeat(private val file: File, private val clock: () -> Long = System::
         file.writeText(clock().toString())
     }
 
+    /** A stop the person chose (Quit, or background off): the next start must not report a gap. */
+    fun clear() { file.delete() }
+
     fun lastBeatMs(): Long? = runCatching { file.readText().trim().toLong() }.getOrNull()
 
     fun gapOnStartMs(): Long? {
@@ -64,3 +67,9 @@ fun stopCause(exitReason: Int?, lastBeatMs: Long?, bootedAtMs: Long): StopCause 
         else -> StopCause.UNKNOWN
     }
 }
+
+/** Gaps worth a report: our own faults, and Android killing the app (the festival risk). Not restarts, updates or the person's own stops. */
+fun shouldReportStop(cause: StopCause): Boolean = cause.ours || cause == StopCause.BATTERY
+
+/** Report text: an event name per cause plus the minutes, in the form [Scrubber] lets through. */
+fun stopReportText(cause: StopCause, minutes: Int): String = "app_stopped_${cause.name.lowercase()} $minutes"

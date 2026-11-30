@@ -146,6 +146,16 @@ object Monitoring {
         Sentry.captureEvent(event)
     }
 
+    /** The app was not running for [minutes]. One issue per [cause]; the minutes stay in each report's title. */
+    fun stopped(cause: StopCause, minutes: Int) {
+        if (!started || !allowed()) return
+        Sentry.captureEvent(SentryEvent().apply {
+            message = Message().apply { formatted = stopReportText(cause, minutes) }
+            level = SentryLevel.INFO
+            fingerprints = listOf("app_stopped", cause.name.lowercase())
+        })
+    }
+
     /** "Report a problem": the person's own note plus recent event counts. False if it can't be sent. */
     fun userReport(note: String, counts: String): Boolean {
         val p = prefs ?: return false
