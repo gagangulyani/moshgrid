@@ -92,6 +92,11 @@ for page in ("privacy", "terms"):
     assert "{{" not in text, re.findall(r"\{\{\w+\}\}", text)
     (DIST / f"{page}.html").write_text(versioned(text))
 
+# Screenshots of the main features (https://moshgrid.vercel.app/screens), linked from the home page.
+screens = (SITE / "screens.template.html").read_text().replace("{{VERSION}}", VERSION).replace("{{CONTACT_HREF}}", html_escape(CONTACT_HREF))
+assert "{{" not in screens, re.findall(r"\{\{\w+\}\}", screens)
+(DIST / "screens.html").write_text(versioned(screens))
+
 # Lets Android open invite links straight in the app (verified App Link), for the release key only.
 (DIST / ".well-known").mkdir()
 (DIST / ".well-known" / "assetlinks.json").write_text(json.dumps([{
@@ -117,7 +122,7 @@ def csp_for(page_html):
             "frame-ancestors 'none'; upgrade-insecure-requests")
 csp_headers = [{"source": src, "headers": [{"key": "Content-Security-Policy", "value": csp_for((DIST / page).read_text())}]}
                for src, page in (("/", "index.html"), ("/add", "add.html"), ("/s", "s.html"),
-                                 ("/privacy", "privacy.html"), ("/terms", "terms.html"))]
+                                 ("/privacy", "privacy.html"), ("/terms", "terms.html"), ("/screens", "screens.html"))]
 (DIST / "vercel.json").write_text(json.dumps({"cleanUrls": True, "headers": [
     {"source": "/version.json", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
     {"source": "/downloads/(.*)", "headers": [{"key": "Content-Disposition", "value": "attachment"}]},
@@ -130,7 +135,7 @@ csp_headers = [{"source": src, "headers": [{"key": "Content-Security-Policy", "v
 # Search engines and installable-site metadata.
 (DIST / "robots.txt").write_text(f"User-agent: *\nAllow: /\nDisallow: /downloads/\n\nSitemap: {SITE_URL}sitemap.xml\n")
 (DIST / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-                                  f'<url><loc>{SITE_URL}</loc></url><url><loc>{SITE_URL}privacy</loc></url><url><loc>{SITE_URL}terms</loc></url></urlset>\n')
+                                  f'<url><loc>{SITE_URL}</loc></url><url><loc>{SITE_URL}screens</loc></url><url><loc>{SITE_URL}privacy</loc></url><url><loc>{SITE_URL}terms</loc></url></urlset>\n')
 (DIST / "site.webmanifest").write_text(json.dumps({
     "name": "MoshGrid", "short_name": "MoshGrid", "start_url": "/", "display": "browser",
     "background_color": "#000000", "theme_color": "#000000",

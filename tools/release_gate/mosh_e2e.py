@@ -235,6 +235,9 @@ def prepare(r: Run):
     for p in (r.a, r.b):
         p.network(True)
         r.check(f"{p.alias} onboarded as {p.name}", onboard(p))
+        # Friends see this name in the QR code; a random "anon1234" left behind would be a bug.
+        nick = p.hook("whoami").get("nickname")
+        r.check(f"{p.alias} name saved", nick == p.name, nick)
     r.check("both online via the local relay", wait(lambda: r.a.online() and r.b.online(), 120))
     r.a.peer_id = r.a.hook("whoami").get("peer_id", "")
     r.b.peer_id = r.b.hook("whoami").get("peer_id", "")

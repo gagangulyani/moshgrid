@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screens · MoshGrid</title>
+<meta name="description" content="What MoshGrid looks like: finding friends, Help, chats and adding friends, in screenshots from the app.">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://moshgrid.vercel.app/screens">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MoshGrid">
+<meta property="og:url" content="https://moshgrid.vercel.app/screens">
+<meta property="og:title" content="MoshGrid screens">
+<meta property="og:description" content="Finding friends, Help, chats and adding friends, in screenshots from the app.">
+<meta property="og:image" content="https://moshgrid.vercel.app/img/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="MoshGrid: find your friends in the crowd.">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/poi.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/fonts/fonts.css">
+<style>
+:root{--acid:#C6FF3D;--cyan:#3DF2FF;--line:#232323;--grey:#9E9E9E;
+  --mono:'Geist Mono',ui-monospace,monospace;--body:'Atkinson Hyperlegible',system-ui,sans-serif}
+*{box-sizing:border-box}
+html{background:#000;color:#fff;-webkit-text-size-adjust:100%}
+body{margin:0;font-family:var(--body);font-size:1.125rem;line-height:1.6}
+img{display:block;max-width:100%;height:auto}
+a{color:var(--acid);text-underline-offset:.22em}
+a:hover{color:#fff}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px;border-radius:6px}
+.wrap{max-width:74rem;margin:0 auto;padding:0 1.5rem}
+.top{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 0}
+.home{display:inline-flex;gap:.6rem;align-items:center;color:#fff;text-decoration:none;font-family:var(--mono);font-weight:700}
+.get{font-family:var(--mono);font-weight:700;font-size:.95rem;color:#000;background:var(--acid);border-radius:999px;padding:.55rem 1.1rem;text-decoration:none}
+.get:hover{color:#000;background:#fff}
+h1,h2{font-family:var(--mono);font-weight:700;letter-spacing:-.035em}
+h1{font-size:clamp(2.4rem,6vw,4.2rem);line-height:1;margin:3rem 0 1rem;max-width:14ch}
+.lede{color:#BDBDBD;font-size:1.2rem;max-width:36rem;margin:0 0 3rem}
+section{border-top:1px solid var(--line);padding:3.2rem 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:2.4rem;align-items:start}
+h2{font-size:clamp(1.6rem,3vw,2.2rem);line-height:1.05;margin:0 0 .8rem;max-width:14ch}
+section p{color:#BDBDBD;margin:0;max-width:24rem}
+@media (min-width:761px){section>div:first-child{position:sticky;top:2rem}}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:1.6rem;max-width:36rem}
+figure{margin:0}
+.frame{border-radius:1.6rem;padding:.4rem;background:#161616;box-shadow:0 0 0 1px #2a2a2a}
+.frame img{border-radius:1.3rem;aspect-ratio:540/1130;width:100%;object-fit:cover;object-position:top}
+figcaption{margin-top:.9rem;font-size:1rem;color:#BDBDBD;max-width:20rem}
+figcaption b{display:block;font-family:var(--mono);color:#fff;font-size:1rem;margin-bottom:.15rem}
+.note{color:var(--grey);font-size:.95rem;margin:0 0 3rem}
+.end{border-top:1px solid var(--line);padding:3rem 0;display:flex;flex-wrap:wrap;gap:1rem 1.6rem;align-items:center}
+.end a.get{font-size:1.05rem;padding:.8rem 1.4rem}
+footer{border-top:1px solid #262626;color:#8A8A8A;font-size:.95rem;padding:1.2rem 0 2.5rem}
+footer a{color:#BDBDBD}
+@media (max-width:760px){
+  section{grid-template-columns:1fr;gap:1.4rem;padding:2.4rem 0}
+  .pair{gap:1rem}
+  figcaption{font-size:.92rem}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="home" href="/"><img src="/poi.svg" alt="" width="28" height="28"> MoshGrid</a>
+    <a class="get" href="/#install">Get the app</a>
+  </header>
+
+  <main>
+    <h1>What MoshGrid looks like</h1>
+    <p class="lede">The parts you'll use at a gig: finding your friends, calling for help, chatting, and adding people before the show.</p>
+
+    <section aria-labelledby="find-h">
+      <div>
+        <h2 id="find-h">Find your friends</h2>
+        <p>Friends show up around you by direction and distance. Agree a meeting point and everyone gets an arrow to it.</p>
+      </div>
+      <div class="pair">
+        <figure><div class="frame"><img src="/img/screen_compass_meet.webp" width="540" height="1130" loading="lazy" alt="The Find compass: Priya 64 metres ahead, Jo 130 metres behind, Sam further off with an old location, and a meeting point 90 metres away."></div>
+          <figcaption><b>Compass</b>Turn with your phone. Tap someone for an arrow.</figcaption></figure>
+        <figure><div class="frame"><img src="/img/screen_find_list.webp" width="540" height="1130" loading="lazy" alt="The Find list: the meeting point, Big tree by the bar, 90 metres away, then Priya, Jo and Sam with their distance and how long ago each was seen."></div>
+          <figcaption><b>List</b>Who's where, and how fresh each location is.</figcaption></figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="help-h">
+      <div>
+        <h2 id="help-h">Ask for help</h2>
+        <p>Hold one button for three seconds. Your friends' phones ring, and they get an arrow to you and a note on what to look for.</p>
+      </div>
+      <div class="pair">
+        <figure><div class="frame"><img src="/img/help_hold_still.webp" width="540" height="1130" loading="lazy" alt="The Ask for help screen with a large red Hold button and a note: red cap, near the sound desk."></div>
+          <figcaption><b>Hold Help</b>Add what to look for, so friends can spot you.</figcaption></figure>
+        <figure><div class="frame"><img src="/img/help_alert_still.webp" width="540" height="1130" loading="lazy" alt="A friend's phone: Priya asked for help, look for a red cap near the sound desk. An arrow points to her, 64 metres ahead."></div>
+          <figcaption><b>On a friend's phone</b>An arrow to you, and how far away you are.</figcaption></figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="chat-h">
+      <div>
+        <h2 id="chat-h">Chat without signal</h2>
+        <p>Messages hop from phone to phone over Bluetooth, and go over the internet when there's signal. Groups show who has read your message.</p>
+      </div>
+      <div class="pair">
+        <figure><div class="frame"><img src="/img/screen_chats.webp" width="540" height="1130" loading="lazy" alt="The Chats list: a group called Camp crew with three unread messages, and chats with Jo, Kai, Priya and Sam."></div>
+          <figcaption><b>Chats</b>Friends and groups in one list.</figcaption></figure>
+        <figure><div class="frame"><img src="/img/group_still.webp" width="540" height="1130" loading="lazy" alt="The Camp crew group chat: messages from Priya, Jo and Sam, and your message with ticks showing who received and read it."></div>
+          <figcaption><b>Group chat</b>Ticks show who has your message and who read it.</figcaption></figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="add-h">
+      <div>
+        <h2 id="add-h">Add your friends</h2>
+        <p>Scan each other's code when you're together, or send an invite link to someone who isn't. Nobody is added until you both agree.</p>
+      </div>
+      <div class="pair">
+        <figure><div class="frame"><img src="/img/screen_add_code.webp" width="540" height="1130" loading="lazy" alt="Add a friend: your QR code with your name, Ana, and tabs for My code, Scan and Invite."></div>
+          <figcaption><b>Scan each other</b>Your friend scans your code, then you scan theirs.</figcaption></figure>
+        <figure><div class="frame"><img src="/img/screen_friends.webp" width="540" height="1130" loading="lazy" alt="The Friends page: Invite with a link and Send to a contact buttons, then Priya, Jo and Sam who see your location, and Kai who hasn't added you back yet."></div>
+          <figcaption><b>Invite from anywhere</b>Send a link, or text it to one contact.</figcaption></figure>
+      </div>
+    </section>
+
+    <p class="note">Screenshots from MoshGrid {{VERSION}} with made-up people and places.</p>
+
+    <div class="end">
+      <a class="get" href="/#install">Get MoshGrid for Android</a>
+      <a href="/">Back to the home page</a>
+    </div>
+  </main>
+
+  <footer>
+    <p><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a> · <a href="{{CONTACT_HREF}}">Contact</a> · <a href="https://github.com/gagangulyani/moshgrid">Source on GitHub</a></p>
+  </footer>
+</div>
+</body>
+</html>

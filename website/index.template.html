@@ -68,6 +68,8 @@ h1,h2,h3,.mono{font-family:var(--mono)}
 .gh{display:inline-flex;align-items:center;gap:.45rem;font-family:var(--mono);font-size:.95rem;color:var(--grey);text-decoration:none}
 .gh svg{width:1.25rem;height:1.25rem}
 .gh:hover{color:var(--white)}
+.navlink{font-family:var(--mono);font-size:.95rem;color:var(--grey);text-decoration:none}
+.navlink:hover{color:var(--white)}
 .pill{display:inline-flex;align-items:center;gap:.6rem;font-family:var(--mono);font-weight:700;text-decoration:none;border-radius:999px;transition:transform .15s ease, box-shadow .2s ease}
 .pill:active{transform:scale(.97)}
 .pill-sm{background:var(--acid);color:var(--black);padding:.55rem 1.1rem;font-size:.95rem}
@@ -144,6 +146,7 @@ p{margin:0 0 1rem;max-width:38rem}
 .shot figcaption{margin-top:1rem;font-size:1rem;color:#BDBDBD;max-width:17rem}
 .shot figcaption b{display:block;font-family:var(--mono);color:var(--white);font-size:1rem;margin-bottom:.2rem}
 .shot:nth-child(even){margin-top:3rem}
+.more{margin:2.6rem 0 0;font-family:var(--mono);font-size:1.05rem}
 
 /* steps */
 .steps{list-style:none;margin:2.6rem 0 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:1.4rem;counter-reset:s}
@@ -358,7 +361,7 @@ footer p{max-width:none;margin:0}
       <svg viewBox="22 22 64 64" aria-hidden="true"><path d="{{P1}}" transform="rotate(22 54 54)" fill="none" stroke="#FF5CDB" stroke-width="3.2" stroke-linecap="round"/><path d="{{P2}}" fill="none" stroke="#3DF2FF" stroke-width="3.2" stroke-linecap="round"/><circle cx="81" cy="54" r="4.8" transform="rotate(22 54 54)" fill="#FF5CDB"/><circle cx="54" cy="54" r="3.7" fill="#fff"/></svg>
       MoshGrid
     </a>
-    <nav class="nav"><a class="gh" href="https://github.com/gagangulyani/moshgrid"><svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a><a class="pill pill-sm" href="#install">Get the app</a></nav>
+    <nav class="nav"><a class="navlink" href="/screens">Screens</a><a class="gh" href="https://github.com/gagangulyani/moshgrid"><svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a><a class="pill pill-sm" href="#install">Get the app</a></nav>
   </header>
 
   <main>
@@ -429,6 +432,7 @@ footer p{max-width:none;margin:0}
         <div class="shot" data-r="tilt" style="--d:2"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/compass_still.webp"><img src="img/compass.webp" width="540" height="1130" loading="lazy" alt="The Find compass: friends placed around you by direction and distance, 64 and 130 metres away."></picture></div><figcaption><b>See everyone around you</b>The compass turns with your phone. Tap someone for an arrow.</figcaption></figure></div>
         <div class="shot" data-r="tilt" style="--d:3"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/group_still.webp"><img src="img/group.webp" width="540" height="1130" loading="lazy" alt="A group chat called Camp crew: you send On my way, 2 min, the ticks go from sent to delivered to read, and Priya replies."></picture></div><figcaption><b>Group chats, no signal needed</b>Ticks show who has your message and who read it. Friends' photos show beside their messages.</figcaption></figure></div>
       </div>
+      <p class="more" data-r><a href="/screens">See more screens from the app</a></p>
     </section>
 
     <section class="rule" aria-labelledby="how">
