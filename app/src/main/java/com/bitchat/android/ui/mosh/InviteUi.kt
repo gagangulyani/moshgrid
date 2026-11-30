@@ -162,13 +162,14 @@ private fun RequestRow(r: InviteRequest) {
             MoshAvatar(r.name, r.noiseKeyHex, 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(r.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text("Used your invite link. Accept and they see where you are and get your Help alerts.", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                Text(if (r.inPerson) "Scanned your code and added you. Add them back and they see where you are and get your Help alerts."
+                    else "Used your invite link. Accept and they see where you are and get your Help alerts.", fontSize = 13.sp, color = cs.onSurfaceVariant)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.primary)
                 .clickable(role = Role.Button) { scope.launch { withContext(Dispatchers.IO) { MoshInvites.accept(context, r) } } },
-                contentAlignment = Alignment.Center) { Text("Accept", color = cs.onPrimary, fontWeight = FontWeight.Bold) }
+                contentAlignment = Alignment.Center) { Text(if (r.inPerson) "Add back" else "Accept", color = cs.onPrimary, fontWeight = FontWeight.Bold) }
             Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.surfaceVariant)
                 .clickable(role = Role.Button) { MoshInvites.decline(context, r) },
                 contentAlignment = Alignment.Center) { Text("Decline", fontWeight = FontWeight.Bold) }
@@ -229,4 +230,23 @@ fun OpenedInviteDialog() {
         },
         dismissButton = { TextButton(onClick = { MoshInvites.dismissOpened() }) { Text(if (expired) "OK" else "Cancel") } },
     )
+}
+
+/**
+ * Under a chat with someone who isn't a full friend: their request to answer (as Signal does for a
+ * stranger's first message), or what is still missing.
+ */
+@Composable
+fun FriendshipBar(friend: com.bitchat.android.mosh.Friend?, noiseKeyHex: String?) {
+    val requests by MoshInvites.requests.collectAsState()
+    val request = noiseKeyHex?.lowercase()?.let { k -> requests.firstOrNull { it.noiseKeyHex == k } }
+    val cs = MaterialTheme.colorScheme
+    when {
+        friend?.status == com.bitchat.android.mosh.FriendStatus.FRIEND -> Unit
+        request != null -> Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) { RequestRow(request) }
+        friend != null -> Text("Waiting for ${friend.displayName} to add you back. Until then they can't see your location or get your Help alerts.",
+            fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+        else -> Text("Not a friend. Scan each other's codes to be friends.",
+            fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+    }
 }

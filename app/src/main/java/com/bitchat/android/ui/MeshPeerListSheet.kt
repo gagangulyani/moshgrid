@@ -1972,6 +1972,12 @@ fun PrivateChatSheet(
                         )
                     }
 
+                    // MoshGrid: who this person is to me, with the request to answer if they added me (Signal-style).
+                    com.bitchat.android.ui.mosh.FriendshipBar(
+                        friend = moshFriend,
+                        noiseKeyHex = remember(peerID) { com.bitchat.android.services.ContactDirectory.resolve(peerID).noiseKeyHex },
+                    )
+
                     ChatInputSection(
                         messageText = messageText,
                         onMessageTextChange = { newText ->

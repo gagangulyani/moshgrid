@@ -119,6 +119,19 @@ object TestHookDriver {
                     ok("mosh_invite").put("link", link.url())
                 }
             }
+            // Debug only: a synthetic person (random keys, made-up name) who scanned my code tells me over
+            // Bluetooth that they added me, as the real flow does; "nameless" first sends an older app's note.
+            "mosh_added" -> {
+                com.bitchat.android.mosh.MoshRuntime.init(context)
+                val rnd = java.security.SecureRandom()
+                fun hex() = ByteArray(32).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+                val noise = hex(); val nostr = hex()
+                if (intent.getStringExtra("nameless") == "true") com.bitchat.android.mosh.MoshInvites.onFavoritedNearby(context, noise, nostr)
+                com.bitchat.android.mosh.MoshInvites.onMeshInvite(context, noise, com.bitchat.android.mosh.FriendInvite(
+                    com.bitchat.android.mosh.FriendInvite.ADDED, com.bitchat.android.mosh.FriendInvite.NO_TOKEN, noise, nostr,
+                    intent.getStringExtra("name") ?: "Maya", System.currentTimeMillis()))
+                ok("mosh_added").put("noise", noise).put("requests", com.bitchat.android.mosh.MoshInvites.requests.value.size)
+            }
             // Debug only: my real invite link, so a second test phone can open it.
             // Debug only: install cache/update/MoshGrid-<version_code>.apk (copied in by the test) through
             // the app's own updater, to check whether Android asks the person to confirm.
@@ -388,6 +401,8 @@ object TestHookDriver {
         val identity = com.bitchat.android.identity.SecureIdentityStateManager(context)
         identity.setVerifiedFingerprint(identity.generateFingerprint(key), true)
         com.bitchat.android.mosh.MoshRuntime.init(context)
+        // Like the QR flow: their earlier "added you" request is answered now.
+        com.bitchat.android.mosh.MoshInvites.dropAnswered(context)
         // Like the QR flow: tell the friend we favourited them, which carries our Nostr key.
         if (exchangeKey) com.bitchat.android.services.MessageRouter.tryGetInstance()?.sendFavoriteNotification(peerID, true)
         return ok("mosh_befriend").put("peer", peerID)

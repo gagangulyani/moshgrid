@@ -92,7 +92,13 @@ class FriendInvite(
         other.noiseKeyHex == noiseKeyHex && other.nostrPubHex == nostrPubHex && other.name == name && other.atMs == atMs
     override fun hashCode() = token.contentHashCode() * 31 + noiseKeyHex.hashCode()
     override fun toString() = "FriendInvite(kind=$kind, name=$name)"
-    companion object { const val REQUEST = 0; const val ACCEPT = 1; const val TOKEN_BYTES = 16 }
+    companion object {
+        const val REQUEST = 0; const val ACCEPT = 1
+        /** I scanned your code in person and added you (Bluetooth only, see docs/MOSH_INVITES.md). No token. */
+        const val ADDED = 2
+        const val TOKEN_BYTES = 16
+        val NO_TOKEN: ByteArray get() = ByteArray(TOKEN_BYTES)
+    }
 }
 
 /**
@@ -241,7 +247,8 @@ object MoshCodec {
         is GroupMessage -> validId(p.groupId) && validId(p.messageId) && fits(p.text, MAX_GROUP_TEXT_BYTES) &&
             when (p.kind) { GroupMessage.TEXT -> p.text.isNotBlank(); GroupMessage.LEFT -> p.text.isEmpty(); else -> false }
         is GroupReceipt -> validId(p.groupId) && validId(p.messageId)
-        is FriendInvite -> (p.kind == FriendInvite.REQUEST || p.kind == FriendInvite.ACCEPT) &&
+        is FriendInvite -> (p.kind == FriendInvite.REQUEST || p.kind == FriendInvite.ACCEPT ||
+            (p.kind == FriendInvite.ADDED && p.token.all { it == 0.toByte() })) &&
             p.token.size == FriendInvite.TOKEN_BYTES && HEX_KEY.matches(p.noiseKeyHex) && HEX_KEY.matches(p.nostrPubHex) &&
             p.name.isNotBlank() && fits(p.name, MAX_LABEL_BYTES) && p.atMs > 0
         // A JPEG starts FF D8 FF. Whether it really decodes to a small square is checked before it is kept.

@@ -282,6 +282,8 @@ class NostrDirectMessageHandler(
 
             if (noiseKey == null) {
                 Log.w(TAG, "Favorite notification from Nostr sender without known Noise key: ${senderPubkey.take(16)}...")
+                // MoshGrid: someone added me but I can't tell who over the internet; count it so it shows in monitoring.
+                com.bitchat.android.mosh.MoshMonitor.event(application, "friend_note_blocked")
                 return false
             }
 

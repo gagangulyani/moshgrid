@@ -94,6 +94,14 @@ class Phone:
         self.tap_bounds(hits[-1] if last else hits[0])
         return True
 
+    def long_press(self, label: str) -> bool:
+        hits = [b for t, b, _ in self.nodes() if t == label]
+        if not hits:
+            return False
+        x, y = (hits[0][0] + hits[0][2]) // 2, (hits[0][1] + hits[0][3]) // 2
+        self.sh(f"input swipe {x} {y} {x} {y} 900")
+        return True
+
     def tab(self, label: str):
         """Bottom navigation item (the lowest node with that label)."""
         if "Find" not in self.texts():
@@ -222,6 +230,11 @@ def prepare(r: Run):
     """Local relay only (network off while switching), names, friends with internet keys."""
     r.relay.start()
     for p in (r.a, r.b):
+        # Start from a fresh install: an emulator image can carry an old, already set-up MoshGrid, and two
+        # read-only copies of one image would otherwise share one identity.
+        p.sh(f"pm clear {PKG}")
+        for perm in ("POST_NOTIFICATIONS", "ACCESS_FINE_LOCATION", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT", "BLUETOOTH_ADVERTISE"):
+            p.sh(f"pm grant {PKG} android.permission.{perm}")
         p.network(False)
         p.bluetooth(True)
         p.location(True)
@@ -835,6 +848,49 @@ def sc_clean_stop_no_report(r: Run):
     p.launch(6)
 
 
+def sc_added_in_person(r: Run):
+    """Someone who scanned my code and added me shows as a request with their name; Add back makes them a friend."""
+    p = r.b
+    p.launch()
+    res = p.hook("mosh_added", name="Rhea", nameless="true")
+    r.check("request created", res.get("requests", 0) >= 1, res)
+    p.tab("Chats")
+    time.sleep(2)
+    tx = p.texts()
+    r.check("banner names who added me", any("Rhea" in t and "add you" in t for t in tx), tx[:12])
+    r.check("Friends opens from the banner", p.tap("View"))
+    time.sleep(2)
+    tx = p.texts()
+    r.check("request says they scanned my code", any("Scanned your code" in t for t in tx), tx[:16])
+    r.check("Add back is offered", p.tap("Add back"))
+    time.sleep(2)
+    tx = p.texts()
+    r.check("request is gone after Add back", not any("Scanned your code" in t for t in tx), tx[:16])
+    p.sh("input keyevent 4")
+    time.sleep(1)
+    p.tab("Chats")
+    time.sleep(6)
+    r.check("Rhea is now in Chats", "Rhea" in p.texts())
+
+
+def sc_chat_long_press(r: Run):
+    """Long-pressing a chat in Chats offers Delete chat and Remove friend, and Delete asks first."""
+    p = r.a
+    p.launch()
+    p.tab("Chats")
+    time.sleep(2)
+    r.check("long-press a chat", p.long_press(r.b.name))
+    time.sleep(1.5)
+    tx = p.texts()
+    r.check("menu has Delete chat and Remove friend", "Delete chat" in tx and "Remove friend" in tx, tx[:12])
+    p.tap("Delete chat")
+    time.sleep(1)
+    tx = p.texts()
+    r.check("delete asks first", any("Delete this chat?" in t for t in tx), tx[:12])
+    p.tap("Cancel")
+    time.sleep(1)
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -855,6 +911,8 @@ SCENARIOS = {
     "friend_name_over_internet": sc_friend_name_over_internet,
     "add_friend_invite": sc_add_friend_invite,
     "clean_stop_no_report": sc_clean_stop_no_report,
+    "added_in_person": sc_added_in_person,
+    "chat_long_press": sc_chat_long_press,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,

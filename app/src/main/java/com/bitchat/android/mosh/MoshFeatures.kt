@@ -21,4 +21,9 @@ object MoshFeatures {
      * coming back to the app. MoshGrid keeps the app (and the Help button) open and shows a banner.
      */
     const val BLOCK_ON_RADIO_OFF = false
+    /**
+     * Upstream "MoshGrid users nearby!" alert whenever any phone comes into Bluetooth range. MoshGrid is
+     * friends-only, so a stranger's phone (or one half-added) is noise, not news.
+     */
+    const val NEARBY_PEOPLE_ALERT = false
 }

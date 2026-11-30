@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -185,6 +186,10 @@ fun ChatsHome(
     LaunchedEffect(Unit) { while (true) { delay(5_000); friends = MoshRuntime.friends.friends() } }
     var query by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    // Long-pressed chat (WhatsApp-style actions) and the action waiting for a yes.
+    var held by remember { mutableStateOf<ChatRow?>(null) }
+    var confirm by remember { mutableStateOf<Pair<ChatRow, String>?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val groups by com.bitchat.android.mosh.MoshGroups.store.groups.collectAsState()
     val rows = remember(conversations, friends, groups) {
@@ -257,7 +262,7 @@ fun ChatsHome(
                 }
             }
             items(shown, key = { (if (it.isGroup) "g:" else "p:") + it.peerID }) { r ->
-                ChatRowItem(r) { if (r.isGroup) onOpenGroup(r.peerID) else onOpenChat(r.peerID) }
+                ChatRowItem(r, onLongClick = if (r.isGroup) null else ({ held = r })) { if (r.isGroup) onOpenGroup(r.peerID) else onOpenChat(r.peerID) }
             }
             if (rows.isNotEmpty() && shown.isEmpty()) {
                 item {
@@ -288,6 +293,39 @@ fun ChatsHome(
                     }
                 }
             }
+        }
+        held?.let { r ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { held = null },
+                title = { Text(r.name) },
+                text = {
+                    Column {
+                        if (r.unread > 0) ChatAction("Mark as read") { chatViewModel.markChatRead(r.conversationID); held = null }
+                        ChatAction("Delete chat") { confirm = r to "delete"; held = null }
+                        ChatAction("Remove friend", danger = true) { confirm = r to "remove"; held = null }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { held = null }) { Text("Cancel") } },
+            )
+        }
+        confirm?.let { (r, what) ->
+            val remove = what == "remove"
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirm = null },
+                title = { Text(if (remove) "Remove ${r.name}?" else "Delete this chat?") },
+                text = { Text(if (remove) "They stop seeing where you are and stop getting your Help alerts. To be friends again you scan each other's codes."
+                    else "Messages with ${r.name} are deleted from this phone. ${r.name} keeps their copy.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        confirm = null
+                        if (remove) friends.firstOrNull { it.peerID == r.peerID }?.let { f ->
+                            MoshRuntime.removeFriend(context, f); friends = MoshRuntime.friends.friends()
+                        } else chatViewModel.deleteChat(r.conversationID)
+                    }) { Text(if (remove) "Remove" else "Delete", color = cs.error) }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            )
         }
         if (rows.isNotEmpty()) {
             Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(60.dp).clip(RoundedCornerShape(18.dp))
@@ -337,9 +375,18 @@ fun GroupAvatar(name: String, key: String, size: androidx.compose.ui.unit.Dp = 5
 }
 
 @Composable
-private fun ChatRowItem(r: ChatRow, onClick: () -> Unit) {
+private fun ChatAction(label: String, danger: Boolean = false, onClick: () -> Unit) {
+    Text(label, fontSize = 17.sp, color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 12.dp))
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRowItem(r: ChatRow, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Chat options")
+        .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (r.isGroup) GroupAvatar(r.name, r.peerID) else MoshAvatar(r.name, r.peerID, 52.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

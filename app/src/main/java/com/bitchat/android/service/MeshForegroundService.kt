@@ -138,6 +138,8 @@ class MeshForegroundService : Service() {
         MeshServiceHolder.getUnifiedOrCreate(applicationContext)
         // MoshGrid: share location with friends and keep the heartbeat while the mesh runs.
         moshTicker.start()
+        // An alert left over from before it was turned off goes away now.
+        if (!com.bitchat.android.mosh.MoshFeatures.NEARBY_PEOPLE_ALERT) peerAvailabilityNotifier.clear()
 
         // Notification content is driven by peer-state changes, not a permanent timer.
         updateJob = scope.launch {
@@ -145,7 +147,7 @@ class MeshForegroundService : Service() {
                 .map { peers -> peers.distinct().size }
                 .distinctUntilChanged()
                 .collect { peerCount ->
-                    peerAvailabilityNotifier.onPeerCountChanged(
+                    if (com.bitchat.android.mosh.MoshFeatures.NEARBY_PEOPLE_ALERT) peerAvailabilityNotifier.onPeerCountChanged(
                         peerCount = peerCount,
                         isAppInBackground = !ProcessLifecycleOwner.get()
                             .lifecycle

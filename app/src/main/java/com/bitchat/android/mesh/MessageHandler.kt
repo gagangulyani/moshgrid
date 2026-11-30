@@ -199,8 +199,16 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 com.bitchat.android.model.NoisePayloadType.VERIFY_RESPONSE -> {
                     delegate?.onVerifyResponseReceived(peerID, noisePayload.data, packet.timestamp.toLong())
                 }
-                // MoshGrid: invites travel over Nostr only; one arriving over Bluetooth is dropped.
-                com.bitchat.android.model.NoisePayloadType.FRIEND_INVITE -> Unit
+                // MoshGrid: link invites travel over Nostr only. Over Bluetooth only "I added you in person"
+                // counts, and only for the key this session proved (the peer ID is derived from it).
+                com.bitchat.android.model.NoisePayloadType.FRIEND_INVITE -> {
+                    val invite = com.bitchat.android.mosh.MoshCodec.decode(noisePayload) as? com.bitchat.android.mosh.FriendInvite
+                    if (invite != null) {
+                        val claimed = com.bitchat.android.services.ContactIdentityResolver.bytesFromHex(invite.noiseKeyHex)
+                        val proven = claimed != null && com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(claimed) == peerID
+                        com.bitchat.android.mosh.MoshInvites.onMeshInvite(appContext, if (proven) invite.noiseKeyHex else "", invite)
+                    }
+                }
                 com.bitchat.android.model.NoisePayloadType.LOCATION,
                 com.bitchat.android.model.NoisePayloadType.MEETING_POINT,
                 com.bitchat.android.model.NoisePayloadType.HELP,
@@ -653,6 +661,12 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 }
 
                 val rel = com.bitchat.android.favorites.FavoritesPersistenceService.shared.getFavoriteStatus(noiseKey)
+                // MoshGrid: someone I haven't added added me: show a request I can answer, not just a silent line.
+                if (control.isFavorite && rel?.isFavorite != true) {
+                    com.bitchat.android.mosh.MoshInvites.onFavoritedNearby(appContext,
+                        noiseKey.joinToString("") { "%02x".format(it) },
+                        control.npub?.let { com.bitchat.android.services.ContactIdentityResolver.nostrPubkeyHex(it) })
+                }
                 val notice = com.bitchat.android.mosh.MoshNotices.friendChange(peerInfo.nickname, control.isFavorite, rel?.isFavorite == true)
                 val sys = com.bitchat.android.model.BitchatMessage(
                     sender = "system",

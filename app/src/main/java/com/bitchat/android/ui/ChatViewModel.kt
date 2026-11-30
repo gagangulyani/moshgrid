@@ -1076,7 +1076,19 @@ class ChatViewModel(
         }
         val rel = service.getFavoriteStatus(noiseKey)
         service.updateFavoriteStatus(noiseKey, qrNickname, rel?.isFavorite ?: true)
+        // MoshGrid: tell them, with my name, so they see a request to add me back.
+        viewModelScope.launch(Dispatchers.IO) {
+            // If they added me first, their request is answered now.
+            com.bitchat.android.mosh.MoshInvites.dropAnswered(getApplication())
+            com.bitchat.android.mosh.MoshInvites.sendAdded(getApplication(), peerID)
+        }
     }
+
+    /** MoshGrid Chats long-press: delete this chat's messages on this phone (stored copy too). */
+    fun deleteChat(peerID: String) { messageManager.clearPrivateMessages(peerID) }
+
+    /** MoshGrid Chats long-press: mark this chat as read without opening it. */
+    fun markChatRead(peerID: String) { messageManager.clearPrivateUnreadMessages(peerID) }
 
     fun toggleFavorite(peerID: String) {
         Log.d("ChatViewModel", "toggleFavorite called for peerID: $peerID")

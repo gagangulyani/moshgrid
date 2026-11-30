@@ -73,6 +73,8 @@ class InviteRequest(val noiseKeyHex: String, val nostrPubHex: String, val name: 
     override fun equals(other: Any?) = other is InviteRequest && other.noiseKeyHex == noiseKeyHex && other.nostrPubHex == nostrPubHex &&
         other.name == name && other.atMs == atMs && other.token.contentEquals(token)
     override fun hashCode() = noiseKeyHex.hashCode()
+    /** They scanned my code in person and added me (no link token). */
+    val inPerson: Boolean get() = token.all { it == 0.toByte() }
 }
 
 /** A request I sent with someone's link, waiting for their yes. */
@@ -135,6 +137,58 @@ class InviteBook(
         return isNew
     }
 
+    /**
+     * Someone who scanned my code added me, told over Bluetooth. Counts only if the key it names is the
+     * key of the encrypted session it came on ([sessionNoiseKeyHex]): a key claimed over the internet is
+     * not proof. Fills in the name of a request made from an older app's favourite note.
+     */
+    @Synchronized
+    fun onAdded(p: FriendInvite, sessionNoiseKeyHex: String, myNoiseKeyHex: String?, isFriend: (String) -> Boolean): Boolean {
+        if (p.kind != FriendInvite.ADDED || !p.noiseKeyHex.equals(sessionNoiseKeyHex, ignoreCase = true)) return false
+        return putInPerson(p.noiseKeyHex, p.nostrPubHex, p.name.trim(), myNoiseKeyHex, isFriend, replaceName = true)
+    }
+
+    /** An older app's "[FAVORITED]" note over Bluetooth from someone I haven't added: a request with no name yet. */
+    @Synchronized
+    fun onFavoritedNearby(noiseKeyHex: String, nostrPubHex: String, myNoiseKeyHex: String?, isFriend: (String) -> Boolean): Boolean =
+        putInPerson(noiseKeyHex, nostrPubHex, UNKNOWN_NAME, myNoiseKeyHex, isFriend, replaceName = false)
+
+    private fun putInPerson(noise: String, nostr: String, name: String, me: String?, isFriend: (String) -> Boolean, replaceName: Boolean): Boolean {
+        if (noise == me || isFriend(noise)) return false
+        val old = _requests.value.firstOrNull { it.noiseKeyHex == noise }
+        val others = _requests.value.filterNot { it.noiseKeyHex == noise }
+        if (old == null && others.size >= MAX_REQUESTS) return false
+        val keepName = old != null && (!replaceName || name.isBlank())
+        val r = InviteRequest(noise, nostr.ifEmpty { old?.nostrPubHex.orEmpty() }, if (keepName) old!!.name else name,
+            old?.atMs ?: clock(), old?.token ?: FriendInvite.NO_TOKEN)
+        if (r != old) set(others + r)
+        return old == null
+    }
+
+    private val addedSends = HashMap<String, LongArray>()
+
+    /** Whether to tell [noiseKeyHex] again that I added them: every [ADDED_RESEND_MS], for [ADDED_RESEND_FOR_MS]. */
+    @Synchronized
+    fun addedDue(noiseKeyHex: String): Boolean {
+        val s = addedSends[noiseKeyHex] ?: return true
+        val now = clock()
+        return now - s[0] < ADDED_RESEND_FOR_MS && now - s[1] >= ADDED_RESEND_MS
+    }
+
+    @Synchronized
+    fun addedSent(noiseKeyHex: String) {
+        val now = clock()
+        val s = addedSends.getOrPut(noiseKeyHex) { longArrayOf(now, now) }
+        s[1] = now
+    }
+
+    /** Drop requests from people I have added since (we added each other, so nothing is left to answer). */
+    @Synchronized
+    fun removeAnswered(isFriend: (String) -> Boolean) {
+        val keep = _requests.value.filterNot { isFriend(it.noiseKeyHex) }
+        if (keep.size != _requests.value.size) set(keep)
+    }
+
     @Synchronized
     fun removeRequest(noiseKeyHex: String) = set(_requests.value.filterNot { it.noiseKeyHex == noiseKeyHex })
 
@@ -181,6 +235,7 @@ class InviteBook(
     fun wipe() {
         token = null
         lastResent.clear()
+        addedSends.clear()
         set(emptyList())
         _sent.value = emptyList(); persistence?.saveSent(emptyList())
         persistence?.saveToken(ByteArray(0), 0)
@@ -193,6 +248,9 @@ class InviteBook(
         /** A link handed out should work for at least a day, so an old token is replaced early. */
         const val MIN_LEFT_MS = 24 * 60 * 60_000L
         const val MAX_REQUESTS = 20
+        const val UNKNOWN_NAME = "Someone nearby"
+        const val ADDED_RESEND_MS = 10 * 60_000L
+        const val ADDED_RESEND_FOR_MS = 24 * 60 * 60_000L
         const val RESEND_MS = 30 * 60_000L
     }
 }

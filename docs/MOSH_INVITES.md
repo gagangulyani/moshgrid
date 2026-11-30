@@ -25,7 +25,7 @@ all-zero key or no expiry make it invalid.
 
 | Type | Value | Payload |
 |------|-------|---------|
-| `FRIEND_INVITE` | `0x48` | a request (kind 0) or an accept (kind 1) |
+| `FRIEND_INVITE` | `0x48` | a request (kind 0), an accept (kind 1), or "I added you in person" (kind 2, Bluetooth only) |
 
 ```
 FRIEND_INVITE = 01 u8(kind) token(16) key(noise) key(nostr) str(name) u64(atMs)
@@ -65,3 +65,20 @@ reach a stranger; the request shows their chosen name only, so accept people you
 "Send to a contact" uses the system phone picker (no contacts permission; Android grants access to
 the one number picked) and opens SMS or WhatsApp with the link. Contacts are never read in bulk,
 stored or sent anywhere.
+
+## Added in person (kind 2)
+
+When I scan your code and add you, my phone sends you `FRIEND_INVITE` kind 2 (`ADDED`) over
+Bluetooth, inside our Noise session: my noise key, my Nostr key, my name, a token of 16 zero bytes.
+
+- Accepted only over Bluetooth, and only when the noise key it names derives the peer ID of the
+  session it arrived on (that key is proven by the handshake). Over Nostr it is ignored: a key
+  claimed there is not proof, and accepting it could let someone pose as a friend.
+- It becomes a request in Friends → Requests ("Scanned your code and added you") with a
+  notification. Add back stores the same records as a QR scan and sends `[FAVORITED]` back, which
+  makes us friends on both phones.
+- An older app's plain `[FAVORITED]` note over Bluetooth from someone I haven't added also makes a
+  request, named "Someone nearby" until a kind 2 with the name arrives.
+- The scanner repeats kind 2 every 10 minutes for 24 hours while we are on Bluetooth together and
+  they haven't added back.
+- Golden vector: `AddedInPersonTest.added_payload_golden`.

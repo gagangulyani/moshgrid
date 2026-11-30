@@ -15,6 +15,7 @@ import com.bitchat.android.favorites.FavoritesPersistenceService
 import com.bitchat.android.identity.SecureIdentityStateManager
 import com.bitchat.android.nostr.NostrIdentityBridge
 import com.bitchat.android.nostr.NostrTransport
+import com.bitchat.android.service.MeshServiceHolder
 import com.bitchat.android.services.ContactIdentityResolver
 import com.bitchat.android.services.VerificationService
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,13 +103,79 @@ object MoshInvites {
         }
     }
 
+    /**
+     * I scanned [peerID]'s code and added them: tell them over Bluetooth, with my name, so they see a
+     * request to add me back. Bluetooth only, because only there is the sender's key proven.
+     */
+    fun sendAdded(context: Context, peerID: String): Boolean {
+        val b = book ?: return false
+        val me = VerificationService.myNoiseKeyHex() ?: return false
+        val myNostr = NostrIdentityBridge.getCurrentNostrIdentity(context)?.publicKeyHex?.lowercase() ?: return false
+        val theirKey = MeshServiceHolder.getUnifiedOrCreate(context.applicationContext).getPeerInfo(peerID)?.noisePublicKey
+            ?.joinToString("") { "%02x".format(it) } ?: return false
+        val p = FriendInvite(FriendInvite.ADDED, FriendInvite.NO_TOKEN, me, myNostr, myName(context), System.currentTimeMillis())
+        val ok = MeshServiceHolder.getUnifiedOrCreate(context.applicationContext).sendMoshPayload(MoshCodec.encode(p), peerID)
+        if (ok) b.addedSent(theirKey)
+        return ok
+    }
+
+    /** A FRIEND_INVITE over Bluetooth. [sessionNoiseKeyHex] is the key of the encrypted session it came on. */
+    fun onMeshInvite(context: Context, sessionNoiseKeyHex: String, p: FriendInvite) {
+        val b = book ?: return
+        if (p.kind != FriendInvite.ADDED) return // link requests and accepts travel over the internet only
+        val before = requestFrom(p.noiseKeyHex)?.name
+        val isNew = b.onAdded(p, sessionNoiseKeyHex.lowercase(), VerificationService.myNoiseKeyHex(), ::isFriendKey)
+        val name = requestFrom(p.noiseKeyHex)?.name ?: return
+        if (isNew) requestShown(context, name)
+        // The plain favourite note usually arrives first: put the real name on the notification.
+        else if (before == InviteBook.UNKNOWN_NAME && name != before) notify(context, "$name added you", "Add them back to be friends.")
+    }
+
+    /** "[FAVORITED]" over Bluetooth (from any app version) from someone I haven't added. */
+    fun onFavoritedNearby(context: Context, noiseKeyHex: String, nostrPubHex: String?) {
+        val b = book ?: return
+        val isNew = b.onFavoritedNearby(noiseKeyHex.lowercase(), nostrPubHex?.lowercase().orEmpty(), VerificationService.myNoiseKeyHex(), ::isFriendKey)
+        if (isNew) requestShown(context, InviteBook.UNKNOWN_NAME)
+    }
+
+    /** Requests from people I have since added myself (for example by scanning them back) are answered: drop them. */
+    fun dropAnswered(context: Context) {
+        val b = book ?: return
+        val had = requests.value.size
+        b.removeAnswered(::isFriendKey)
+        if (had > 0 && requests.value.isEmpty()) cancelNotification(context)
+    }
+
+    /** The waiting request from this person, if any (for the bar in their chat). */
+    fun requestFrom(noiseKeyHex: String?): InviteRequest? =
+        noiseKeyHex?.lowercase()?.let { k -> requests.value.firstOrNull { it.noiseKeyHex == k } }
+
+    private fun requestShown(context: Context, name: String) {
+        MoshMonitor.event(context, "friend_request_shown")
+        notify(context, "$name added you", "Add them back to be friends.")
+    }
+
+    /** I added them (either way), so a request from them is answered. */
+    private fun isFriendKey(noiseKeyHex: String): Boolean {
+        val key = ContactIdentityResolver.bytesFromHex(noiseKeyHex) ?: return false
+        return runCatching { FavoritesPersistenceService.shared.getFavoriteStatus(key)?.isFavorite == true }.getOrDefault(false)
+    }
+
     /** Yes to a request: they become a full friend, and they hear back. Off the main thread. */
     fun accept(context: Context, r: InviteRequest): Boolean {
         val b = book ?: return false
         VerificationService.myNoiseKeyHex() ?: return false
         NostrIdentityBridge.getCurrentNostrIdentity(context) ?: return false
-        befriend(context, r.noiseKeyHex, r.nostrPubHex, r.name, theyAddedUs = true)
-        sendAccept(context, r.token, r.noiseKeyHex, r.nostrPubHex)
+        befriend(context, r.noiseKeyHex, r.nostrPubHex, r.name.takeUnless { it == InviteBook.UNKNOWN_NAME } ?: "", theyAddedUs = true)
+        if (r.inPerson) {
+            // They added me after scanning my code: my favourite note makes us friends on their side too.
+            val key = ContactIdentityResolver.bytesFromHex(r.noiseKeyHex)
+            val peerID = key?.let { com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(it) }
+            if (peerID != null) runCatching { com.bitchat.android.services.MessageRouter.tryGetInstance()?.sendFavoriteNotification(peerID, true) }
+                .onFailure { MoshMonitor.failed("friend_addback_failed", it) }
+        } else {
+            sendAccept(context, r.token, r.noiseKeyHex, r.nostrPubHex)
+        }
         b.removeRequest(r.noiseKeyHex)
         cancelNotification(context)
         return true
@@ -117,7 +184,15 @@ object MoshInvites {
     /** From the ticker: repeat unanswered requests until they are accepted or the link runs out. */
     fun tick(context: Context) {
         val b = book ?: return
-        if (!MoshRuntime.isInitialised || !nostrAllowed(MoshRuntime.prefs)) return
+        if (!MoshRuntime.isInitialised) return
+        dropAnswered(context)
+        // People I added in person who haven't added me back: remind them while we're on Bluetooth together.
+        if (MoshRuntime.prefs.bluetooth) MoshRuntime.friends.friends().filter { it.status == FriendStatus.WAITING_FOR_THEM }.forEach { f ->
+            if (b.addedDue(f.noiseKeyHex) && MeshServiceHolder.getUnifiedOrCreate(context.applicationContext).getPeerInfo(f.peerID)?.isConnected == true) {
+                sendAdded(context, f.peerID)
+            }
+        }
+        if (!nostrAllowed(MoshRuntime.prefs)) return
         val due = b.dueResends()
         if (due.isEmpty()) return
         val me = VerificationService.myNoiseKeyHex() ?: return
