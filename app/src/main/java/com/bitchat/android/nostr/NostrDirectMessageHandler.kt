@@ -38,6 +38,8 @@ class NostrDirectMessageHandler(
     companion object { private const val TAG = "NostrDirectMessageHandler" }
 
     private val seenStore by lazy(seenStoreProvider)
+    /** MoshGrid: pieces of photos and voice notes until each file is complete. */
+    private val mediaAssembler = com.bitchat.android.mosh.ChunkAssembler(System::currentTimeMillis)
 
     // Simple event deduplication
     private val processedIds = ArrayDeque<String>()
@@ -204,6 +206,41 @@ class NostrDirectMessageHandler(
                         messageId,
                         DeliveryStatus.Read(conversationID, Date())
                     )
+                }
+            }
+            NoisePayloadType.MEDIA_CHUNK -> {
+                // MoshGrid: a piece of a friend's photo or voice note. Friends only; when all pieces are
+                // in, it is the sender's message (same id), so ticks and read receipts work as for text.
+                val friendKey = FavoritesPersistenceService.shared.findNoiseKey(senderPubkey) ?: return
+                val friendPeer = com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(friendKey) ?: return
+                if (!com.bitchat.android.mosh.MoshRuntime.isInitialised || !com.bitchat.android.mosh.MoshRuntime.friends.isFriend(friendPeer)) return
+                val chunk = com.bitchat.android.mosh.MediaChunks.decode(payload.data) ?: return
+                val (messageId, whole) = mediaAssembler.add(senderPubkey, chunk) ?: return
+                val file = BitchatFilePacket.decode(whole) ?: return
+                if (state.getPrivateChatsValue()[conversationID]?.any { it.id == messageId } == true) return
+                val savedPath = com.bitchat.android.features.file.FileUtils.saveIncomingFile(application, file)
+                val message = BitchatMessage(
+                    id = messageId,
+                    sender = senderNickname,
+                    content = savedPath,
+                    type = com.bitchat.android.features.file.FileUtils.messageTypeForMime(file.mimeType),
+                    timestamp = timestamp,
+                    isRelay = false,
+                    isPrivate = true,
+                    recipientNickname = state.getNicknameValue(),
+                    senderPeerID = conversationID,
+                    senderNostrPubkey = senderPubkey
+                )
+                val admitted = withContext(Dispatchers.Main) {
+                    privateChatManager.handleIncomingPrivateMessageDurably(message = message, suppressUnread = false, origin = PrivateMessageOrigin.NOSTR)
+                }
+                if (!admitted) {
+                    com.bitchat.android.features.file.FileUtils.deleteStoredMediaPaths(application, listOf(savedPath))
+                    return
+                }
+                if (!seenStore.hasDelivered(messageId)) {
+                    NostrTransport.getInstance(application).sendDeliveryAckGeohash(messageId, senderPubkey, recipientIdentity)
+                    seenStore.markDelivered(messageId)
                 }
             }
             NoisePayloadType.FILE_TRANSFER -> {

@@ -257,6 +257,30 @@ class NostrTransport(
      * key or our own identity is not known yet, so the caller never reports an internet send that
      * could not happen. True means handed to the relay queue (delivered once a relay is reachable).
      */
+    /**
+     * MoshGrid: one piece of a photo or voice note, to MoshGrid's own relay only (pieces are large;
+     * public relays are other people's and their size limits unknown). False when the friend's key
+     * is not known.
+     */
+    fun sendMediaChunk(payload: com.bitchat.android.model.NoisePayload, to: String): Boolean {
+        if (resolveNostrPublicKey(to) == null) return false
+        transportScope.launch {
+            try {
+                val recipientHex = ContactIdentityResolver.nostrPubkeyHex(resolveNostrPublicKey(to) ?: return@launch) ?: return@launch
+                val senderIdentity = NostrIdentityBridge.getCurrentNostrIdentity(context) ?: return@launch
+                val content = NostrEmbeddedBitChat.encodeMoshPayloadForNostr(payload, to, senderPeerID) ?: return@launch
+                NostrProtocol.createPrivateMessage(content = content, recipientPubkey = recipientHex, senderIdentity = senderIdentity)
+                    .forEach { event ->
+                        NostrRelayManager.registerPendingGiftWrap(event.id)
+                        NostrRelayManager.getInstance(context).sendEvent(event, relayUrls = listOf(DefaultNostrRelays.own()))
+                    }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to send media piece via Nostr: ${e.message}")
+            }
+        }
+        return true
+    }
+
     fun sendMoshPayload(payload: com.bitchat.android.model.NoisePayload, to: String, nostrKey: String? = null): Boolean {
         // Only the cheap key lookup runs on the caller's thread (often the main thread, at the moment
         // Help is raised). Our own identity needs the Keystore, so it is loaded in the coroutine.

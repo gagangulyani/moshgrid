@@ -1247,6 +1247,9 @@ object NostrTestRelays {
  * as fallbacks so a relay outage never stops Help.
  */
 object DefaultNostrRelays {
+    /** MoshGrid's own relay (the local test relay in debug tests). Photos and voice notes go only here. */
+    fun own(): String = NostrTestRelays.override?.takeIf { com.bitchat.android.BuildConfig.DEBUG }?.firstOrNull() ?: urls.first()
+
     val urls: List<String> = listOf(
         "wss://relay.gagangulyani.com",
         "wss://relay.damus.io",

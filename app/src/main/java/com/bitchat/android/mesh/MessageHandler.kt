@@ -201,6 +201,8 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 }
                 // MoshGrid: link invites travel over Nostr only. Over Bluetooth only "I added you in person"
                 // counts, and only for the key this session proved (the peer ID is derived from it).
+                // MoshGrid: relay-sized pieces only travel over the internet; Bluetooth sends whole files.
+                com.bitchat.android.model.NoisePayloadType.MEDIA_CHUNK -> Unit
                 com.bitchat.android.model.NoisePayloadType.FRIEND_INVITE -> {
                     val invite = com.bitchat.android.mosh.MoshCodec.decode(noisePayload) as? com.bitchat.android.mosh.FriendInvite
                     if (invite != null) {

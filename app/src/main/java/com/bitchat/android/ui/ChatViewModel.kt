@@ -204,8 +204,10 @@ class ChatViewModel(
         state,
         messageManager,
         channelManager,
-        viewModelScope
-    ) { mesh }
+        viewModelScope,
+        getMeshService = { mesh },
+        appContext = application,
+    )
     
     // Delegate handler for mesh callbacks
     private val meshDelegateHandler = MeshDelegateHandler(

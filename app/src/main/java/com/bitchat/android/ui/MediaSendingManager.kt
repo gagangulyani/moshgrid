@@ -36,7 +36,9 @@ class MediaSendingManager(
     private val channelManager: ChannelManager,
     private val scope: CoroutineScope,
     private val mediaWorkDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val getMeshService: () -> MeshService
+    private val getMeshService: () -> MeshService,
+    /** MoshGrid: for the relay path (photos and voice notes to friends not on Bluetooth). */
+    private val appContext: android.content.Context? = null
 ) {
     // Helper to get current mesh service (may change after panic clear)
     private val meshService: MeshService
@@ -304,6 +306,8 @@ class MediaSendingManager(
         }
         val recipient = PrivateMediaRecipientResolver.resolve(toPeerID, meshService)
             ?: run {
+                // MoshGrid: a friend not on Bluetooth gets it through our relay, in pieces.
+                if (sendPrivateFileOverRelay(toPeerID, payload, filePath, messageType)) return
                 addPrivateMediaSystemMessage(
                     toPeerID,
                     "Private media was not sent because this conversation has no active mesh route."
@@ -574,6 +578,48 @@ class MediaSendingManager(
                 pendingAutomaticTimeoutRequestId = null
             }
         }
+    }
+
+    /**
+     * MoshGrid: photo or voice note to a friend who is only reachable over the internet. The file
+     * (already shrunk on the phone) is split into [com.bitchat.android.mosh.MediaChunks] and sent to
+     * our own relay. The bubble's ticks move like text: the friend acknowledges the message id once
+     * every piece has arrived. False when this is not possible (not a friend, Internet off, too big).
+     */
+    private suspend fun sendPrivateFileOverRelay(toPeerID: String, payload: ByteArray, filePath: String, messageType: BitchatMessageType): Boolean {
+        val app = appContext ?: return false
+        if (!com.bitchat.android.mosh.MoshRuntime.isInitialised) return false
+        val friend = com.bitchat.android.mosh.MoshRuntime.friendFor(toPeerID) ?: return false
+        if (!com.bitchat.android.mosh.nostrAllowed(com.bitchat.android.mosh.MoshRuntime.prefs)) return false
+        val conversationID = com.bitchat.android.services.ContactDirectory.canonicalConversationId(toPeerID)
+        val msg = BitchatMessage(
+            id = UUID.randomUUID().toString().uppercase(),
+            sender = state.getNicknameValue() ?: "me",
+            content = filePath,
+            type = messageType,
+            timestamp = Date(),
+            isRelay = false,
+            isPrivate = true,
+            recipientNickname = friend.displayName,
+            senderPeerID = meshService.myPeerID,
+        )
+        val pieces = com.bitchat.android.mosh.MediaChunks.split(msg.id, payload, com.bitchat.android.mosh.MediaChunks.CHUNK_BYTES)
+        if (pieces.isEmpty()) {
+            addPrivateMediaSystemMessage(conversationID, "Too big to send over the internet. Try a shorter voice note.")
+            return true
+        }
+        if (!messageManager.addPrivateMessageDurably(conversationID, msg, forceRead = true)) return false
+        messageManager.updateMessageDeliveryStatus(msg.id, com.bitchat.android.model.DeliveryStatus.Sending)
+        val transport = com.bitchat.android.nostr.NostrTransport.getInstance(app)
+        val all = pieces.all { piece ->
+            transport.sendMediaChunk(
+                com.bitchat.android.model.NoisePayload(com.bitchat.android.model.NoisePayloadType.MEDIA_CHUNK, com.bitchat.android.mosh.MediaChunks.encode(piece)),
+                friend.noiseKeyHex,
+            )
+        }
+        messageManager.updateMessageDeliveryStatus(msg.id,
+            if (all) com.bitchat.android.model.DeliveryStatus.Sent else com.bitchat.android.model.DeliveryStatus.Failed("No internet key for this friend yet"))
+        return true
     }
 
     private fun addPrivateMediaSystemMessage(peerID: String, text: String) {

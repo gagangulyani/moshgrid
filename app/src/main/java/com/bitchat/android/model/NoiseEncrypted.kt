@@ -36,7 +36,9 @@ enum class NoisePayloadType(val value: UByte) {
     GROUP_MESSAGE(0x45u),
     GROUP_RECEIPT(0x46u),
     PROFILE_PHOTO(0x47u),
-    FRIEND_INVITE(0x48u);
+    FRIEND_INVITE(0x48u),
+    /** A piece of a photo or voice note sent over the relay (docs/MOSH_MEDIA.md). */
+    MEDIA_CHUNK(0x49u);
 
 
     companion object {
