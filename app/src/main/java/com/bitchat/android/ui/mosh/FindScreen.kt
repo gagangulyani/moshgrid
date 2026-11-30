@@ -17,6 +17,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -42,7 +44,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
@@ -81,6 +86,9 @@ import com.bitchat.android.mosh.FriendStatus
 import com.bitchat.android.mosh.Guidance
 import com.bitchat.android.mosh.HelpRepeater
 import com.bitchat.android.mosh.LocationUpdate
+import com.bitchat.android.mosh.MapMarker
+import com.bitchat.android.mosh.MarkerKind
+import com.bitchat.android.mosh.mapMarkers
 import com.bitchat.android.mosh.MeetingPoint
 import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.mosh.Venue
@@ -110,6 +118,7 @@ import org.maplibre.geojson.Point
 import java.util.UUID
 
 private const val MEETING = "__meeting__"
+private const val ME = "__me__"
 private const val ACID = "#C6FF3D"
 private const val CYAN = "#3DF2FF"
 private const val PINK = "#FF5CDB"
@@ -204,14 +213,28 @@ fun FindScreen(
                 // A saved map draws with no signal; with Internet off it is the only street map there is.
                 val savedHere = saved.any { m -> pins.any { (it.lat to it.lon) in m.box } }
                 val streetMap = venue == null && !streetFailed && (internet || savedHere)
+                val markers = mapMarkers(friends, locations, me, meeting, help.filterValues { !HelpRepeater.isLocationUnknown(it) },
+                    now, MEETING, ME)
+                var mapPick by remember { mutableStateOf<String?>(null) }
+                var recenter by remember { mutableIntStateOf(0) }
+                var about by remember { mutableStateOf(false) }
+                val picked = markers.firstOrNull { it.id == mapPick }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    VenueMap(venue = venue, pins = pins, fitRequest = fitRequest, streetMap = streetMap,
-                        onStreetMapFailed = { if (venue == null) streetFailed = true }, onLongPress = { longPress = it })
+                    VenueMap(venue = venue, pins = pins, markers = markers, picked = mapPick, fitRequest = fitRequest,
+                        recenter = recenter, me = me, streetMap = streetMap,
+                        onStreetMapFailed = { if (venue == null) streetFailed = true }, onLongPress = { longPress = it },
+                        onMarkerTap = { mapPick = it }, onMapTap = { mapPick = null })
                     if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
-                    if (pins.isNotEmpty()) {
-                        MapChip("Show everyone", Modifier.align(Alignment.TopEnd).padding(12.dp), bold = true, onClick = { fitRequest++ })
+                    Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (pins.isNotEmpty()) MapChip("Show everyone", Modifier, bold = true, onClick = { fitRequest++ })
+                        MapRoundButton(Icons.Filled.Info, "About this map") { about = true }
                     }
-                    MapLegend(pins, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 34.dp))
+                    // Like other map apps: one tap centres on you and zooms in.
+                    MapRoundButton(Icons.Filled.MyLocation, "Go to my location",
+                        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 28.dp), size = 52.dp) {
+                        if (!locationOn) turnOnLocation() else if (me != null) recenter++
+                    }
                     // Maps are built in for festival grounds only (downloading one would tell a server where you are).
                     // Anywhere else there is nothing to draw but dots, so say so instead of showing a black screen.
                     if (venue == null && !streetMap) {
@@ -229,21 +252,42 @@ fun FindScreen(
                             FindPill("Save maps for offline") { onOfflineMaps() }
                         }
                     }
+                    // The map data licences ask for visible credit, so this stays on the map.
                     Text(
                         if (streetMap) "OpenFreeMap © OpenMapTiles © OpenStreetMap" else "© OpenStreetMap contributors",
                         fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
+                    picked?.let { m ->
+                        MarkerCard(m, me, now, Modifier.align(Alignment.BottomCenter), onClose = { mapPick = null },
+                            onFind = when (m.kind) {
+                                MarkerKind.ME -> null
+                                MarkerKind.MEETING -> ({ selected = MEETING })
+                                else -> m.peerID?.let { p -> { selected = p } }
+                            },
+                            onMessage = m.peerID?.let { p -> { onMessage(p) } })
+                    }
                 }
-                Text(when {
-                        streetMap && !internet -> "Map saved on your phone. Press and hold to set a meeting point."
-                        streetMap -> "Street map from OpenFreeMap: it sees your internet address and the area you look at. Press and hold to set a meeting point."
-                        else -> "Press and hold the map to set a meeting point."
-                    }, fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp))
+                if (about) AlertDialog(
+                    onDismissRequest = { about = false },
+                    title = { Text("About this map") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Tap anyone on the map to see how far they are and get an arrow to them.")
+                            Text("Grey means an old location: it was sent more than 10 minutes ago, so they may have moved.")
+                            Text("Press and hold the map to set a meeting point for all your friends.")
+                            Text(when {
+                                streetMap && !internet -> "This street map is saved on your phone, so it works with no signal."
+                                streetMap -> "The street map comes from OpenFreeMap. It sees your internet address and the area you look at."
+                                venue != null -> "This festival map is built in and works with no signal."
+                                else -> "No street map here. Turn on Internet (Network) or save maps for offline."
+                            }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
+                )
             }
         }
     }
@@ -471,6 +515,20 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                 drawCircle(bg, radius = 10.dp.toPx(), center = c)
                 drawCircle(MoshColors.Cyan, radius = 7.dp.toPx(), center = c)
             }
+            // North, east, south and west on the rim, turned against the heading so N always points to real north.
+            listOf(0.0 to "N", 90.0 to "E", 180.0 to "S", 270.0 to "W").forEach { (deg, letter) ->
+                val a = Math.toRadians(deg - headingDeg)
+                val r = 154 * k
+                val north = letter == "N"
+                val d = if (north) 22.0 else 18.0
+                Box(Modifier.offset(x = (165 * k + r * Math.sin(a) - d / 2).dp, y = (165 * k - r * Math.cos(a) - d / 2).dp)
+                    .size(d.dp).clip(CircleShape).background(if (north) accent else bg)
+                    .semantics { if (north) contentDescription = "North" },
+                    contentAlignment = Alignment.Center) {
+                    Text(letter, fontSize = if (north) 13.sp else 11.sp, fontWeight = if (north) FontWeight.ExtraBold else FontWeight.Bold,
+                        color = if (north) MaterialTheme.colorScheme.onPrimary else soft)
+                }
+            }
             listOf(50.0 to "50 m", 200.0 to "200 m", 600.0 to "600 m").forEach { (d, label) ->
                 val r = (radarFraction(d) * 150 * k).toFloat()
                 Text(label, fontSize = 12.sp, color = soft,
@@ -534,20 +592,101 @@ internal fun MapChip(text: String, modifier: Modifier, bold: Boolean = false, on
     }
 }
 
-/** What each colour means, for the colours on the map right now. */
+/** Round button floating on the map, like the locate button in other map apps. */
 @Composable
-private fun MapLegend(pins: List<Pin>, modifier: Modifier) {
-    val shown = pins.map { it.color }.toSet()
-    val entries = listOf(CYAN to "You", PINK to "Friend", GREY to "Old location", RED to "Help", ACID to "Meeting point")
-        .filter { it.first in shown }
-    if (entries.isEmpty()) return
-    Row(modifier.clip(MoshShapes.Pill).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-        .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        entries.forEachIndexed { i, (color, label) ->
-            if (i > 0) Spacer(Modifier.width(4.dp))
-            Box(Modifier.size(10.dp).background(Color(android.graphics.Color.parseColor(color)), CircleShape))
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+private fun MapRoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String,
+                           modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 48.dp, onClick: () -> Unit) {
+    Box(modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f))
+        .clickable(role = Role.Button, onClickLabel = description, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * A pin's face and name, centred on its dot: the friend's photo or initials, a diamond for the
+ * meeting point, a red "!" for Help. Old locations are dimmed and say how old they are.
+ */
+@Composable
+private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, onTap: () -> Unit) {
+    val bg = MaterialTheme.colorScheme.background
+    val now = System.currentTimeMillis()
+    val label = when (m.kind) {
+        MarkerKind.ME -> "You"
+        MarkerKind.HELP -> "${m.name} needs help"
+        MarkerKind.MEETING -> m.name
+        MarkerKind.FRIEND -> if (m.stale) "${m.name} · ${ago(now - m.atMs)}" else m.name
+    }
+    Column(modifier.width(140.dp).alpha(if (m.stale) 0.6f else 1f)
+        .clickable(role = Role.Button, onClickLabel = "Show details", onClick = onTap)
+        .semantics(mergeDescendants = true) { contentDescription = label + if (m.stale) ", old location" else "" },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val ring = if (picked) Color.White else bg
+        when (m.kind) {
+            // Your own dot is drawn by the map; this keeps a tap target over it.
+            MarkerKind.ME -> Box(Modifier.size(36.dp))
+            MarkerKind.FRIEND -> Box(Modifier.size(36.dp).border(3.dp, ring, CircleShape).padding(3.dp)) {
+                if (m.stale) Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF6E6E6E)), contentAlignment = Alignment.Center) {
+                    Text(initials(m.name), color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
+                } else MoshAvatar(m.name, m.peerID ?: m.id, size = 30.dp)
+            }
+            MarkerKind.MEETING -> Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(24.dp).rotate(45f).clip(RoundedCornerShape(4.dp)).background(MoshColors.Acid).border(2.dp, ring, RoundedCornerShape(4.dp)))
+            }
+            MarkerKind.HELP -> Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFFE8222B)).border(3.dp, ring, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Text("!", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+            }
+        }
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 1.dp))
+    }
+}
+
+/** What a tapped pin is: who, how far and which way, how old, with Find and Message. */
+@Composable
+private fun MarkerCard(m: MapMarker, me: LocationUpdate?, now: Long, modifier: Modifier, onClose: () -> Unit,
+                       onFind: (() -> Unit)?, onMessage: (() -> Unit)?) {
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier.fillMaxWidth().padding(12.dp).clip(MoshShapes.Card).background(MaterialTheme.colorScheme.surface)
+        .pointerInput(Unit) { detectTapGestures { } }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (m.kind) {
+                MarkerKind.FRIEND, MarkerKind.HELP -> MoshAvatar(m.name, m.peerID ?: m.id, size = 44.dp)
+                MarkerKind.MEETING -> Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center) { Text("◆", color = MaterialTheme.colorScheme.primary, fontSize = 18.sp) }
+                MarkerKind.ME -> Box(Modifier.size(44.dp).clip(CircleShape).background(MoshColors.Cyan.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center) { Box(Modifier.size(14.dp).clip(CircleShape).background(MoshColors.Cyan)) }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(when (m.kind) {
+                    MarkerKind.ME -> "You"
+                    MarkerKind.HELP -> "${m.name} needs help"
+                    MarkerKind.MEETING -> "Meeting point"
+                    MarkerKind.FRIEND -> m.name
+                }, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
+                val away = if (m.kind != MarkerKind.ME && me != null) {
+                    metres(distanceM(me.lat, me.lon, m.lat, m.lon)) + " · " +
+                        compassWords(com.bitchat.android.mosh.bearingDeg(me.lat, me.lon, m.lat, m.lon))
+                } else null
+                val first = if (m.kind == MarkerKind.MEETING) listOfNotNull(m.name, away).joinToString(" · ") else away
+                if (first != null) Text(first, fontSize = 14.sp, color = soft, maxLines = 2)
+                Text(when (m.kind) {
+                    MarkerKind.ME -> "Your location from ${ago(now - m.atMs)}"
+                    MarkerKind.MEETING -> "Set ${ago(now - m.atMs)}"
+                    MarkerKind.HELP -> "Asked for help ${ago(now - m.atMs)}"
+                    MarkerKind.FRIEND -> if (m.stale) "Old location · updated ${ago(now - m.atMs)}" else "Updated ${ago(now - m.atMs)}"
+                }, fontSize = 14.sp, color = if (m.stale) MoshColors.Amber else soft)
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = "Close")
+            }
+        }
+        if (onFind != null || onMessage != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onFind != null) PillButton(if (m.kind == MarkerKind.MEETING) "Find it" else "Find ${m.name}",
+                MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Modifier.weight(1f), onFind)
+            if (onMessage != null) PillButton("Message", MaterialTheme.colorScheme.background,
+                MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onMessage)
         }
     }
 }
@@ -571,8 +710,9 @@ private fun buildPins(
 }
 
 @Composable
-private fun VenueMap(venue: Venue?, pins: List<Pin>, fitRequest: Int, streetMap: Boolean, onStreetMapFailed: () -> Unit,
-                     onLongPress: (LatLng) -> Unit) {
+private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, recenter: Int,
+                     me: LocationUpdate?, streetMap: Boolean, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
+                     onMarkerTap: (String) -> Unit, onMapTap: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
@@ -581,6 +721,8 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, fitRequest: Int, streetMap:
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf<Style?>(null) }
+    // Bumped whenever the camera moves, so the name labels follow their dots while panning and zooming.
+    var cameraTick by remember { mutableIntStateOf(0) }
 
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
@@ -604,6 +746,9 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, fitRequest: Int, streetMap:
             m.uiSettings.isAttributionEnabled = false
             m.uiSettings.isLogoEnabled = false
             m.addOnMapLongClickListener { onLongPress(it); true }
+            m.addOnMapClickListener { onMapTap(); false }
+            m.addOnCameraMoveListener { cameraTick++ }
+            m.addOnCameraIdleListener { cameraTick++ }
             mapView.addOnDidFailLoadingMapListener {
                 com.bitchat.android.mosh.MoshMonitor.event(context, "map_failed")
                 onStreetMapFailed()
@@ -611,6 +756,26 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, fitRequest: Int, streetMap:
         }
         mapView
     }, modifier = Modifier.fillMaxSize())
+
+    // Names over the dots, drawn in Compose: the map styles carry no fonts, and these can be tapped.
+    val shown = map
+    // cameraTick is read here so the labels recompose, and move, with the camera.
+    if (shown != null && styleReady != null && cameraTick >= 0) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        Box(Modifier.fillMaxSize()) {
+            markers.forEach { mk ->
+                val p = shown.projection.toScreenLocation(LatLng(mk.lat, mk.lon))
+                val x = with(density) { p.x.toDp() }; val y = with(density) { p.y.toDp() }
+                MapMarkerLabel(mk, picked == mk.id, Modifier.offset(x = x - 70.dp, y = y - 18.dp)) { onMarkerTap(mk.id) }
+            }
+        }
+    }
+
+    LaunchedEffect(recenter) {
+        if (recenter == 0) return@LaunchedEffect
+        val here = me ?: return@LaunchedEffect
+        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(here.lat, here.lon), 17.0), 600)
+    }
 
     // Built-in venue maps never touch the network. Elsewhere, with Internet on, street tiles come from OpenFreeMap.
     LaunchedEffect(map, streetMap) {
