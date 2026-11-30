@@ -953,6 +953,10 @@ private fun BubbleTextMessageLayout(
 
     val bubbleColor = moshBubbleColor(isSelf)
     val bubbleShape = MoshBubbleShape
+    // MoshGrid: one tap on your own message shows its status underneath; another tap hides it.
+    val chatActions = LocalChatPeerActions.current
+    val canOpenStatus = isSelf && message.isPrivate && message.deliveryStatus != null && chatActions != null
+    var statusOpen by remember(message.id) { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1052,6 +1056,7 @@ private fun BubbleTextMessageLayout(
                                 }
                             },
                             onLongPress = onLongPress,
+                            onPlainTap = if (canOpenStatus) ({ statusOpen = !statusOpen }) else null,
                             modifier = Modifier.padding(
                                 bottom = if (metaPlan?.reserveOwnLine == true) {
                                     with(density) { clusterSize.height.toDp() }
@@ -1078,19 +1083,20 @@ private fun BubbleTextMessageLayout(
                                     text = formatTextMessageMetadata(message, timeFormatter),
                                     fontFamily = BitchatFontFamily,
                                 )
+                                // MoshGrid: WhatsApp-style ticks right after the time, inside the bubble.
+                                if (message.isPrivate) message.deliveryStatus?.let { status ->
+                                    Spacer(Modifier.width(4.dp))
+                                    DeliveryStatusIcon(status = status, sentAtMs = message.timestamp.time)
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        // MoshGrid: status sits under your own bubble as an icon and a word, as in the design.
-        if (isSelf && message.isPrivate) {
-            message.deliveryStatus?.let { status ->
-                Box(Modifier.padding(top = 3.dp, end = 4.dp)) {
-                    DeliveryStatusIcon(status = status, sentAtMs = message.timestamp.time, showLabel = true)
-                }
-            }
+        // MoshGrid: the status panel a tap opens (steps and times; Not confirmed explained).
+        if (canOpenStatus && statusOpen) {
+            MessageStatusPanel(message = message, actions = chatActions!!)
         }
     }
 }
@@ -1357,12 +1363,12 @@ fun DeliveryStatusIcon(status: DeliveryStatus, sentAtMs: Long = 0L, showLabel: B
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = if (showLabel || notConfirmed) null else word,
+            contentDescription = if (showLabel) null else word,
             tint = color,
             modifier = Modifier.size(if (showLabel) 15.dp else 13.dp)
         )
-        // MoshGrid: say what red ticks mean, always; other words only where there is room.
-        if (showLabel || notConfirmed) {
+        // MoshGrid: icon only in the bubble; tapping the message explains it.
+        if (showLabel) {
             Text(text = word, fontSize = 13.sp, color = color)
         }
     }

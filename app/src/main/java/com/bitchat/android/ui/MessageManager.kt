@@ -313,6 +313,7 @@ class MessageManager(private val state: ChatState) {
     }
 
     fun updateMessageDeliveryStatus(messageID: String, status: DeliveryStatus) {
+        com.bitchat.android.mosh.MessageStatusTimes.record(messageID, status, System.currentTimeMillis())
         // Update in private chats
         val updatedPrivateChats = state.getPrivateChatsValue().toMutableMap()
         var updated = false

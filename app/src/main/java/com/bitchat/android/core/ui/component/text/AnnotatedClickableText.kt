@@ -47,6 +47,8 @@ fun AnnotatedClickableText(
     onAnnotationClick: (tag: String, item: String) -> Boolean,
     modifier: Modifier = Modifier,
     onLongPress: (() -> Unit)? = null,
+    /** A tap that hit no annotation (MoshGrid: opens the message's status). */
+    onPlainTap: (() -> Unit)? = null,
     color: Color = Color.Unspecified,
     fontFamily: FontFamily? = null,
     softWrap: Boolean = true,
@@ -57,6 +59,7 @@ fun AnnotatedClickableText(
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
     val currentOnAnnotationClick by rememberUpdatedState(onAnnotationClick)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val currentOnPlainTap by rememberUpdatedState(onPlainTap)
 
     Text(
         text = text,
@@ -81,6 +84,7 @@ fun AnnotatedClickableText(
                             remainingTags.indexOf(annotation.tag) + 1
                         )
                     }
+                    currentOnPlainTap?.invoke()
                 },
                 onLongPress = currentOnLongPress?.let { callback ->
                     { callback() }

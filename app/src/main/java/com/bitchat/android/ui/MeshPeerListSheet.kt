@@ -1963,7 +1963,15 @@ fun PrivateChatSheet(
 
                     if (messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text("No messages here. Say hi.", color = colorScheme.onSurfaceVariant, fontSize = 15.sp)
-                    } else MessagesList(
+                    } else androidx.compose.runtime.CompositionLocalProvider(
+                        LocalChatPeerActions provides ChatPeerActions(
+                            name = displayName,
+                            sendAgain = { m -> viewModel.sendMessage(m.content) { } },
+                            // While my own Help is on, everyone who could answer is already alerted.
+                            ring = if (moshFriend != null && onRing != null && com.bitchat.android.mosh.MoshRuntime.help.activeAlertId == null)
+                                ({ onRing(moshFriend.peerID) }) else null,
+                        )
+                    ) { MessagesList(
                         messages = messages,
                         currentUserNickname = nickname,
                         meshService = viewModel.meshServiceFacade,
@@ -1975,7 +1983,7 @@ fun PrivateChatSheet(
                         onMessageLongPress = { /* handle long press */ },
                         onCancelTransfer = { msg -> viewModel.cancelMediaSend(msg.id) },
                         onImageClick = { _, _, _ -> /* handle image click */ }
-                    )
+                    ) }
 
                     // Input section. No divider here: ChatInputSection draws its own fade and
                     // hairline.

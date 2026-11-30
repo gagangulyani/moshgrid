@@ -179,6 +179,7 @@ class MeshDelegateHandler(
     
     override fun didReceiveDeliveryAck(messageID: String, recipientPeerID: String) {
         coroutineScope.launch {
+            com.bitchat.android.mosh.MessageStatusTimes.record(messageID, DeliveryStatus.Delivered(recipientPeerID, Date()), System.currentTimeMillis(), com.bitchat.android.mosh.Via.MESH)
             messageManager.updateMessageDeliveryStatus(messageID, DeliveryStatus.Delivered(recipientPeerID, Date()))
         }
     }

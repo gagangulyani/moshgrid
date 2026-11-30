@@ -428,6 +428,7 @@ object AppStateStore {
     }
 
     fun updatePrivateMessageStatus(messageID: String, status: DeliveryStatus) {
+        com.bitchat.android.mosh.MessageStatusTimes.record(messageID, status, System.currentTimeMillis())
         synchronized(this) {
             if (privateConversationWritesSuspended) return
             val map = _privateMessages.value.toMutableMap()
