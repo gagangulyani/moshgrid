@@ -227,7 +227,6 @@ fun FriendsScreen(onAddFriend: () -> Unit, onChat: (String) -> Unit, onFind: (St
     var paused by remember { mutableStateOf(MoshRuntime.prefs.pausedFriends) }
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     LaunchedEffect(Unit) { while (true) { delay(3_000); friends = MoshRuntime.friends.friends(); paused = MoshRuntime.prefs.pausedFriends } }
-    val current = friends.firstOrNull { it.peerID == open }
     // The profile itself is ProfilePage, shown by MoshShell over everything.
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (friends.isEmpty()) {
@@ -268,6 +267,15 @@ fun FriendsScreen(onAddFriend: () -> Unit, onChat: (String) -> Unit, onFind: (St
                 .background(MaterialTheme.colorScheme.primary).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onAddFriend),
                 contentAlignment = Alignment.Center) {
                 Text("Add a friend", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onPrimary)
+            }
+        }
+        item {
+            var ring by remember { mutableStateOf(MoshRuntime.prefs.letFriendsRing) }
+            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(MoshShapes.Tile).background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp)) {
+                MoshSwitchRow("Let friends ring me",
+                    if (ring) "A friend can make your phone ring for 30 s, up to 3 times an hour. Help always rings."
+                    else "Rings arrive as a normal notification. Help always rings.",
+                    ring, onChange = { on -> MoshRuntime.prefs.letFriendsRing = on; ring = on })
             }
         }
     }

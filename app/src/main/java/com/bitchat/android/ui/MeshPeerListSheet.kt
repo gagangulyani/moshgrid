@@ -1995,6 +1995,8 @@ fun PrivateChatSheet(
                         )
                     }
 
+                    // MoshGrid: after I ring them: ringing / picked up / no answer.
+                    com.bitchat.android.ui.mosh.RingStatusLine(moshFriend?.peerID)
                     // MoshGrid: who this person is to me, with the request to answer if they added me (Signal-style).
                     com.bitchat.android.ui.mosh.FriendshipBar(
                         friend = moshFriend,

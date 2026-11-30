@@ -23,6 +23,16 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(KEY_SHARE_LOCATION, true)
         set(v) = prefs.edit().putBoolean(KEY_SHARE_LOCATION, v).apply()
 
+    /** "Let friends ring me" (Friends page). On by default; Help is not affected. */
+    var letFriendsRing: Boolean
+        get() = prefs.getBoolean("let_friends_ring", true)
+        set(v) = prefs.edit().putBoolean("let_friends_ring", v).apply()
+
+    /** The one-line Ring explainer was shown (first bell tap only). */
+    var ringExplained: Boolean
+        get() = prefs.getBoolean("ring_explained", false)
+        set(v) = prefs.edit().putBoolean("ring_explained", v).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()

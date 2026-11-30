@@ -256,6 +256,10 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     openedCard?.let { card ->
         SocialsCardSheet(card, savedAt = null) { com.bitchat.android.mosh.MoshSocials.closeOpened() }
     }
+    val ringAction: @Composable (String) -> ((String) -> Unit)? = { peer ->
+        val act = rememberRingAction(MoshRuntime.friendFor(peer)?.peerID)
+        act?.let { a -> { _: String -> a() } }
+    }
     chatPeer?.let { peer ->
         // WhatsApp-style: the chat is a full page over the tabs; back returns to where it was opened.
         com.bitchat.android.ui.PrivateChatSheet(isPresented = true, peerID = peer, viewModel = chatViewModel, onDismiss = {
@@ -263,7 +267,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         }, onFind = { friend ->
             chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat(); goFind(friend, false)
         }, asPage = true,
-            onProfile = { friend -> profileOpen = friend })
+            onProfile = { friend -> profileOpen = friend },
+            // No Ring while my own Help is on: everyone who could answer is already alerted.
+            onRing = if (ownHelpOn) null else ringAction(peer))
     }
     profileOpen?.let { peer ->
         val closeChat = { chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat() }
@@ -272,7 +278,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 onBack = { profileOpen = null },
                 onMessage = { profileOpen = null; chatViewModel.showPrivateChatSheet(peer) },
                 onFind = { profileOpen = null; closeChat(); goFind(peer, false) },
-                onRing = null,
+                onRing = if (ownHelpOn) null else ringAction(peer)?.let { f -> { f(peer) } },
                 onSafetyCode = { chatViewModel.showSecurityVerificationSheet() },
                 onBlock = { chatViewModel.blockFriend(peer) },
                 onRemoved = { profileOpen = null; closeChat() })

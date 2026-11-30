@@ -218,6 +218,7 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 com.bitchat.android.model.NoisePayloadType.GROUP_ROSTER,
                 com.bitchat.android.model.NoisePayloadType.GROUP_MESSAGE,
                 com.bitchat.android.model.NoisePayloadType.GROUP_RECEIPT,
+                com.bitchat.android.model.NoisePayloadType.RING,
                 com.bitchat.android.model.NoisePayloadType.PROFILE_PHOTO -> {
                     // MoshGrid: friend-gated inside MoshInbox (group payloads: group-member gated); others are dropped silently.
                     com.bitchat.android.mosh.MoshInbox.receive(peerID, noisePayload)

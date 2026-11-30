@@ -73,8 +73,10 @@ object MoshRuntime {
         MoshInbox.sink = { from, p ->
             if (p is GroupRoster || p is GroupMessage || p is GroupReceipt) MoshGroups.onReceived(app, from, p)
             else if (p is ProfilePhoto) ProfilePhotos.onReceived(from, p)
+            else if (p is Ring) MoshRings.onReceived(app, from, p)
             else {
                 // The notifier acts on what the store decided: a replayed, late or cancelled alert never rings.
+                if (p is HelpAlert) MoshRings.onHelpFrom(app, from)
                 val change = store.apply(from, p)
                 HelpNotifier.onChange(app, from, change, store.activeHelp.value[from])
                 onReceived?.invoke(app, from, p)

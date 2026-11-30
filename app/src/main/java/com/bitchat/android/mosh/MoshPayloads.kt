@@ -70,6 +70,19 @@ data class GroupReceipt(val groupId: String, val messageId: String, val read: Bo
  * My profile photo, for friends only: a small square JPEG ([MoshCodec.MAX_PHOTO_BYTES] at most).
  * Empty [jpeg] means I removed it. The newest [updatedAtMs] from a friend wins.
  */
+/**
+ * Ring: make a friend's phone ring loudly (kind [RING]), their answer ([ANSWERED], with [reply]),
+ * or the ringer giving up ([STOP]). [groupId] and [reason] are for group rings (UI later); empty / 0
+ * for one friend. See docs/MOSH_RING.md.
+ */
+data class Ring(val ringId: String, val kind: Int, val reason: Int, val reply: Int, val groupId: String, val atMs: Long) : MoshPayload {
+    companion object {
+        const val RING = 0; const val ANSWERED = 1; const val STOP = 2
+        const val REASON_NONE = 0; const val REASON_REGROUP = 1; const val REASON_CHECK_CHAT = 2; const val REASON_MEETING_POINT = 3
+        const val REPLY_NONE = 0; const val REPLY_OK = 1; const val REPLY_ON_MY_WAY = 2
+    }
+}
+
 class ProfilePhoto(val updatedAtMs: Long, val jpeg: ByteArray) : MoshPayload {
     override fun equals(other: Any?) = other is ProfilePhoto && other.updatedAtMs == updatedAtMs && other.jpeg.contentEquals(jpeg)
     override fun hashCode() = 31 * updatedAtMs.hashCode() + jpeg.contentHashCode()
@@ -169,6 +182,11 @@ object MoshCodec {
                 out.writeLong(p.updatedAtMs); out.writeShort(p.jpeg.size); out.write(p.jpeg)
                 NoisePayloadType.PROFILE_PHOTO
             }
+            is Ring -> {
+                out.str(p.ringId); out.writeByte(p.kind); out.writeByte(p.reason); out.writeByte(p.reply); out.str(p.groupId)
+                out.writeLong(p.atMs)
+                NoisePayloadType.RING
+            }
         }
         out.flush()
         return NoisePayload(type, bytes.toByteArray())
@@ -207,6 +225,8 @@ object MoshCodec {
                     val kind = input.readUnsignedByte(); val t = ByteArray(FriendInvite.TOKEN_BYTES); input.readFully(t)
                     FriendInvite(kind, t, input.key(), input.key(), input.str(), input.readLong())
                 }
+                NoisePayloadType.RING -> Ring(input.str(), input.readUnsignedByte(), input.readUnsignedByte(),
+                    input.readUnsignedByte(), input.str(), input.readLong())
                 NoisePayloadType.PROFILE_PHOTO -> {
                     val at = input.readLong(); val len = input.readUnsignedShort()
                     if (len > MAX_PHOTO_BYTES) null else { val b = ByteArray(len); input.readFully(b); ProfilePhoto(at, b) }
@@ -222,7 +242,7 @@ object MoshCodec {
     fun isMoshType(type: NoisePayloadType): Boolean = type == NoisePayloadType.LOCATION ||
         type == NoisePayloadType.MEETING_POINT || type == NoisePayloadType.HELP || type == NoisePayloadType.HELP_CANCEL ||
         type == NoisePayloadType.PROFILE_PHOTO || type == NoisePayloadType.FRIEND_INVITE || isGroupType(type) ||
-        type == NoisePayloadType.MEDIA_CHUNK
+        type == NoisePayloadType.MEDIA_CHUNK || type == NoisePayloadType.RING
 
     fun isGroupType(type: NoisePayloadType): Boolean = type == NoisePayloadType.GROUP_ROSTER ||
         type == NoisePayloadType.GROUP_MESSAGE || type == NoisePayloadType.GROUP_RECEIPT
@@ -252,6 +272,8 @@ object MoshCodec {
             (p.kind == FriendInvite.ADDED && p.token.all { it == 0.toByte() })) &&
             p.token.size == FriendInvite.TOKEN_BYTES && HEX_KEY.matches(p.noiseKeyHex) && HEX_KEY.matches(p.nostrPubHex) &&
             p.name.isNotBlank() && fits(p.name, MAX_LABEL_BYTES) && p.atMs > 0
+        is Ring -> validId(p.ringId) && p.kind in Ring.RING..Ring.STOP && p.reason in 0..3 && p.reply in 0..2 &&
+            (p.groupId.isEmpty() || validId(p.groupId)) && p.atMs > 0
         // A JPEG starts FF D8 FF. Whether it really decodes to a small square is checked before it is kept.
         is ProfilePhoto -> p.updatedAtMs > 0 && p.jpeg.size <= MAX_PHOTO_BYTES && (p.jpeg.isEmpty() ||
             (p.jpeg.size >= 3 && p.jpeg[0] == 0xFF.toByte() && p.jpeg[1] == 0xD8.toByte() && p.jpeg[2] == 0xFF.toByte()))
