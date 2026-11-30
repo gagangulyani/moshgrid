@@ -1086,6 +1086,9 @@ class ChatViewModel(
         }
     }
 
+    /** MoshGrid profile: block this person (their messages stop arriving). */
+    fun blockFriend(peerID: String) { privateChatManager.blockPeer(peerID, mesh) }
+
     /** MoshGrid Chats long-press: delete this chat's messages on this phone (stored copy too). */
     fun deleteChat(peerID: String) { messageManager.clearPrivateMessages(peerID) }
 

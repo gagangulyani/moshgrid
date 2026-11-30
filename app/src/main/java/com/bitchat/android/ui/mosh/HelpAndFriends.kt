@@ -228,14 +228,7 @@ fun FriendsScreen(onAddFriend: () -> Unit, onChat: (String) -> Unit, onFind: (St
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     LaunchedEffect(Unit) { while (true) { delay(3_000); friends = MoshRuntime.friends.friends(); paused = MoshRuntime.prefs.pausedFriends } }
     val current = friends.firstOrNull { it.peerID == open }
-    if (current != null) {
-        androidx.activity.compose.BackHandler { onOpen(null) }
-        FriendProfile(current, sharing = current.peerID !in paused,
-            onShare = { on -> MoshRuntime.prefs.setPaused(current.peerID, !on); paused = MoshRuntime.prefs.pausedFriends },
-            onChat = { onChat(current.peerID) }, onFind = { onFind(current.peerID) },
-            onRemoved = { friends = MoshRuntime.friends.friends(); onOpen(null) })
-        return
-    }
+    // The profile itself is ProfilePage, shown by MoshShell over everything.
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         if (friends.isEmpty()) {
             item {
@@ -280,47 +273,3 @@ fun FriendsScreen(onAddFriend: () -> Unit, onChat: (String) -> Unit, onFind: (St
     }
 }
 
-/** One friend's page, as in the design's profile: who, Message and Find, sharing, and Remove at the bottom. */
-@Composable
-private fun FriendProfile(
-    f: com.bitchat.android.mosh.Friend, sharing: Boolean, onShare: (Boolean) -> Unit,
-    onChat: () -> Unit, onFind: () -> Unit, onRemoved: () -> Unit,
-) {
-    val context = LocalContext.current
-    val cs = MaterialTheme.colorScheme
-    var removing by remember { mutableStateOf(false) }
-    val mutual = f.status == FriendStatus.FRIEND
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Spacer(Modifier.height(8.dp))
-        MoshAvatar(f.displayName, f.peerID, 88.dp)
-        Text(f.displayName, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-        Text(if (mutual) "Friends" else "Waiting for them to add you", fontSize = 15.sp,
-            color = if (mutual) cs.onSurfaceVariant else MoshColors.Amber)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f).height(52.dp).clip(MoshShapes.Pill).background(cs.surface).clickable(onClick = onChat),
-                contentAlignment = Alignment.Center) { Text("Message", fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
-            if (mutual) Box(Modifier.weight(1f).height(52.dp).clip(MoshShapes.Pill).background(cs.primary).clickable(onClick = onFind),
-                contentAlignment = Alignment.Center) { Text("Find", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = cs.onPrimary) }
-        }
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp)) {
-            MoshSwitchRow("Share my location with ${f.displayName}",
-                if (sharing) "They see where you are." else "They can't see where you are. Help alerts still include it.", sharing, onChange = onShare)
-        }
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = { removing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Remove ${f.displayName}", color = cs.error, fontWeight = FontWeight.SemiBold)
-        }
-    }
-    if (removing) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { removing = false },
-        title = { Text("Remove ${f.displayName}?") },
-        text = { Text("They stop getting your location, Help and meeting points. To add them again, scan each other or send them your invite link.") },
-        confirmButton = {
-            TextButton(onClick = { MoshRuntime.removeFriend(context, f); removing = false; onRemoved() }) {
-                Text("Remove", color = cs.error)
-            }
-        },
-        dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
-    )
-}

@@ -84,6 +84,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     var tab by remember { mutableStateOf(HomeTab.CHATS) }
     var page by remember { mutableStateOf<Page?>(null) }
     var friendOpen by remember { mutableStateOf<String?>(null) }
+    // The one profile page, over everything (from Friends, a chat header or Find).
+    var profileOpen by remember { mutableStateOf<String?>(null) }
     // Groups: the open chat, its info page, and the new-group page.
     var groupOpen by remember { mutableStateOf<String?>(null) }
     var groupInfo by remember { mutableStateOf(false) }
@@ -184,7 +186,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 FriendsScreen(onAddFriend = { chatViewModel.showVerificationSheet() },
                     onChat = { peer -> chatViewModel.showPrivateChatSheet(peer) },
                     onFind = { peer -> friendOpen = null; goFind(peer, false) },
-                    open = friendOpen, onOpen = { friendOpen = it })
+                    open = null, onOpen = { profileOpen = it })
             }
             page == Page.NETWORK -> MoshPage("Network", { page = null }) { NetworkScreen(chatViewModel) }
             page == Page.LOCATION -> MoshPage("Location", { page = null }) { LocationPage() }
@@ -261,8 +263,20 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         }, onFind = { friend ->
             chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat(); goFind(friend, false)
         }, asPage = true,
-            // Until the profile page lands (Task 6): the Friends profile, chat closed.
-            onProfile = { friend -> chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat(); friendOpen = friend; page = Page.FRIENDS })
+            onProfile = { friend -> profileOpen = friend })
+    }
+    profileOpen?.let { peer ->
+        val closeChat = { chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat() }
+        Box(Modifier.fillMaxSize().statusBarsPadding()) {
+            ProfilePage(peer,
+                onBack = { profileOpen = null },
+                onMessage = { profileOpen = null; chatViewModel.showPrivateChatSheet(peer) },
+                onFind = { profileOpen = null; closeChat(); goFind(peer, false) },
+                onRing = null,
+                onSafetyCode = { chatViewModel.showSecurityVerificationSheet() },
+                onBlock = { chatViewModel.blockFriend(peer) },
+                onRemoved = { profileOpen = null; closeChat() })
+        }
     }
 }
 
