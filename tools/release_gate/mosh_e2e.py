@@ -873,6 +873,29 @@ def sc_added_in_person(r: Run):
     r.check("Rhea is now in Chats", "Rhea" in p.texts())
 
 
+def sc_added_back_before_name(r: Run):
+    """Add back tapped while only a nameless note had arrived: their name, arriving later, replaces "Friend 1a2b"."""
+    p = r.b
+    p.launch()
+    res = p.hook("mosh_added", nameless="true", added="false")
+    r.check("nameless request created", res.get("requests", 0) >= 1, res)
+    p.tab("Chats")
+    time.sleep(2)
+    r.check("Friends opens from the banner", p.tap("View"))
+    time.sleep(2)
+    r.check("Add back is offered", p.tap("Add back"))
+    time.sleep(2)
+    p.sh("input keyevent 4")
+    time.sleep(1)
+    late = p.hook("mosh_added", noise=res.get("noise", ""), nostr=res.get("nostr", ""), name="Tavi")
+    r.check("late name accepted", late.get("status") == "ok", late)
+    p.tab("Find")
+    p.tab("Chats")
+    time.sleep(6)
+    tx = p.texts()
+    r.check("friend shows their name, not Friend xxxx", "Tavi" in tx, tx[:16])
+
+
 def sc_chat_long_press(r: Run):
     """Long-pressing a chat in Chats offers Delete chat and Remove friend, and Delete asks first."""
     p = r.a
@@ -912,6 +935,7 @@ SCENARIOS = {
     "add_friend_invite": sc_add_friend_invite,
     "clean_stop_no_report": sc_clean_stop_no_report,
     "added_in_person": sc_added_in_person,
+    "added_back_before_name": sc_added_back_before_name,
     "chat_long_press": sc_chat_long_press,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship

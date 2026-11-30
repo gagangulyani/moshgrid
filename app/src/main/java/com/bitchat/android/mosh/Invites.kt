@@ -96,6 +96,16 @@ interface InvitePersistence {
  *   my current, unexpired token, and it is not from me or from someone already a friend.
  * - An accept counts only if it answers a request I sent with that person's link.
  */
+/**
+ * The name to save for a friend I already added whose stored name is blank (they were added back
+ * before their name arrived), or null to leave it. Placeholder names never overwrite.
+ */
+fun nameToFill(isFavorite: Boolean, stored: String, incoming: String): String? {
+    if (!isFavorite || stored.isNotBlank()) return null
+    val name = incoming.trim().take(32)
+    return name.takeUnless { it.isEmpty() || it == InviteBook.UNKNOWN_NAME }
+}
+
 class InviteBook(
     private val clock: () -> Long,
     private val random: (Int) -> ByteArray,

@@ -87,6 +87,8 @@ object MoshUpdater {
         object None : Check
         object Checking : Check
         object UpToDate : Check
+        /** A newer version was found: ask before downloading it. */
+        data class Found(val update: AvailableUpdate) : Check
         data class Error(val reason: String) : Check
     }
 
@@ -145,8 +147,8 @@ object MoshUpdater {
     }
 
     /**
-     * "Check for updates" tapped: check now, ignoring the 6-hour wait, and if there is an update
-     * download and install it at once, on any network (the tap is the go-ahead to use data).
+     * "Check for updates" tapped: check now, ignoring the 6-hour wait. A newer version is offered
+     * ([Check.Found]); "Download and install" ([start]) is the go-ahead to use data, on any network.
      */
     fun checkNow(context: Context) {
         val app = context.applicationContext
@@ -168,15 +170,26 @@ object MoshUpdater {
                 lastCheckMs = System.currentTimeMillis()
                 val update = UpdateManifest.parse(json, BuildConfig.VERSION_CODE, Build.SUPPORTED_ABIS.toList())
                 if (update == null) { _state.value = State.Idle; _check.value = Check.UpToDate; return@withLock }
-                _check.value = Check.None
-                install(app, update)
+                _state.value = State.Available(update)
+                _check.value = Check.Found(update)
             }
         }
     }
 
-    /** "Update" tapped. */
+    /** Ask again about an update already found (the row was tapped while one is waiting). */
+    fun offer() {
+        (_state.value as? State.Available)?.let { _check.value = Check.Found(it.update) }
+    }
+
+    /** "Later" on the offer: keep the update waiting, stop asking. */
+    fun dismissOffer() {
+        if (_check.value is Check.Found) _check.value = Check.None
+    }
+
+    /** "Download and install" (or "try again") tapped. */
     fun start(context: Context) {
         if (BuildConfig.PLAY_STORE) return  // Play installs updates; Play policy forbids self-updates
+        dismissOffer()
         val s = _state.value
         val u = when (s) { is State.Available -> s.update; is State.Failed -> s.update; else -> return }
         scope.launch { lock.withLock { install(context.applicationContext, u) } }
@@ -213,7 +226,8 @@ object MoshUpdater {
 
     internal fun onStatus(context: Context, intent: Intent) {
         val u = (_state.value as? State.Installing)?.update
-        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
@@ -225,7 +239,8 @@ object MoshUpdater {
             PackageInstaller.STATUS_SUCCESS -> _state.value = State.Idle
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-                MoshMonitor.event(context, "update_failed")
+                // Android's status code (3 = cancelled, 5 = conflict, 7 = incompatible...) says why; nothing personal.
+                MoshMonitor.event(context, "update_failed", e = IllegalStateException("install status $status"))
                 if (u != null) _state.value = State.Failed(u, if (msg?.contains("abort", true) == true) "Update cancelled." else "Android didn't install the update.")
             }
         }

@@ -123,6 +123,8 @@ object MoshInvites {
     fun onMeshInvite(context: Context, sessionNoiseKeyHex: String, p: FriendInvite) {
         val b = book ?: return
         if (p.kind != FriendInvite.ADDED) return // link requests and accepts travel over the internet only
+        // Already added back before their name arrived: the stored name is blank, so fill it in (key proven by the session).
+        if (p.noiseKeyHex.equals(sessionNoiseKeyHex, ignoreCase = true)) fillBlankName(context, p.noiseKeyHex, p.name)
         val before = requestFrom(p.noiseKeyHex)?.name
         val isNew = b.onAdded(p, sessionNoiseKeyHex.lowercase(), VerificationService.myNoiseKeyHex(), ::isFriendKey)
         val name = requestFrom(p.noiseKeyHex)?.name ?: return
@@ -230,11 +232,22 @@ object MoshInvites {
         val key = ContactIdentityResolver.bytesFromHex(noiseKeyHex) ?: return
         FavoritesPersistenceService.initialize(context.applicationContext)
         val favs = FavoritesPersistenceService.shared
-        favs.updateFavoriteStatus(key, name.take(32), true)
+        // An unknown name must not wipe a name already saved for them.
+        favs.updateFavoriteStatus(key, name.trim().ifEmpty { favs.getFavoriteStatus(key)?.peerNickname?.trim().orEmpty() }.take(32), true)
         ContactIdentityResolver.npubFromHex(nostrPubHex)?.let { favs.updateNostrPublicKey(key, it) }
         if (theyAddedUs) favs.updatePeerFavoritedUs(key, true)
         val identity = SecureIdentityStateManager(context.applicationContext)
         identity.setVerifiedFingerprint(identity.generateFingerprint(key), true)
+    }
+
+    /** Saves [name] for a friend whose stored name is blank. */
+    private fun fillBlankName(context: Context, noiseKeyHex: String, name: String) {
+        val key = ContactIdentityResolver.bytesFromHex(noiseKeyHex) ?: return
+        FavoritesPersistenceService.initialize(context.applicationContext)
+        val favs = FavoritesPersistenceService.shared
+        val rel = favs.getFavoriteStatus(key) ?: return
+        val fill = nameToFill(rel.isFavorite, rel.peerNickname, name) ?: return
+        favs.updateFavoriteStatus(key, fill, true)
     }
 
     private fun myName(context: Context): String =

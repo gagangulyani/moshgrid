@@ -27,6 +27,7 @@ import com.bitchat.android.mosh.dotField
 import com.bitchat.android.mosh.contains
 import com.bitchat.android.mosh.radarFraction
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -607,7 +608,7 @@ private fun MapRoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector
  * meeting point, a red "!" for Help. Old locations are dimmed and say how old they are.
  */
 @Composable
-private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, onTap: () -> Unit) {
+private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, onTap: () -> Unit, onHold: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     val now = System.currentTimeMillis()
     val label = when (m.kind) {
@@ -617,7 +618,8 @@ private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, on
         MarkerKind.FRIEND -> if (m.stale) "${m.name} · ${ago(now - m.atMs)}" else m.name
     }
     Column(modifier.width(140.dp).alpha(if (m.stale) 0.6f else 1f)
-        .clickable(role = Role.Button, onClickLabel = "Show details", onClick = onTap)
+        // Holding a pin does what holding the map does: a meeting point, here.
+        .combinedClickable(role = Role.Button, onClickLabel = "Show details", onClick = onTap, onLongClick = onHold)
         .semantics(mergeDescendants = true) { contentDescription = label + if (m.stale) ", old location" else "" },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val ring = if (picked) Color.White else bg
@@ -766,7 +768,8 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
             markers.forEach { mk ->
                 val p = shown.projection.toScreenLocation(LatLng(mk.lat, mk.lon))
                 val x = with(density) { p.x.toDp() }; val y = with(density) { p.y.toDp() }
-                MapMarkerLabel(mk, picked == mk.id, Modifier.offset(x = x - 70.dp, y = y - 18.dp)) { onMarkerTap(mk.id) }
+                MapMarkerLabel(mk, picked == mk.id, Modifier.offset(x = x - 70.dp, y = y - 18.dp),
+                    onTap = { onMarkerTap(mk.id) }, onHold = { onLongPress(LatLng(mk.lat, mk.lon)) })
             }
         }
     }

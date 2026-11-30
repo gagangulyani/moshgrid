@@ -125,12 +125,13 @@ object TestHookDriver {
                 com.bitchat.android.mosh.MoshRuntime.init(context)
                 val rnd = java.security.SecureRandom()
                 fun hex() = ByteArray(32).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-                val noise = hex(); val nostr = hex()
+                // "noise"/"nostr" reuse an earlier fake person; added=false sends only the nameless note.
+                val noise = intent.getStringExtra("noise") ?: hex(); val nostr = intent.getStringExtra("nostr") ?: hex()
                 if (intent.getStringExtra("nameless") == "true") com.bitchat.android.mosh.MoshInvites.onFavoritedNearby(context, noise, nostr)
-                com.bitchat.android.mosh.MoshInvites.onMeshInvite(context, noise, com.bitchat.android.mosh.FriendInvite(
+                if (intent.getStringExtra("added") != "false") com.bitchat.android.mosh.MoshInvites.onMeshInvite(context, noise, com.bitchat.android.mosh.FriendInvite(
                     com.bitchat.android.mosh.FriendInvite.ADDED, com.bitchat.android.mosh.FriendInvite.NO_TOKEN, noise, nostr,
                     intent.getStringExtra("name") ?: "Maya", System.currentTimeMillis()))
-                ok("mosh_added").put("noise", noise).put("requests", com.bitchat.android.mosh.MoshInvites.requests.value.size)
+                ok("mosh_added").put("noise", noise).put("nostr", nostr).put("requests", com.bitchat.android.mosh.MoshInvites.requests.value.size)
             }
             // Debug only: my real invite link, so a second test phone can open it.
             // Debug only: install cache/update/MoshGrid-<version_code>.apk (copied in by the test) through

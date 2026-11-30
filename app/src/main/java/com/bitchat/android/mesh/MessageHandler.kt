@@ -667,6 +667,12 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                         noiseKey.joinToString("") { "%02x".format(it) },
                         control.npub?.let { com.bitchat.android.services.ContactIdentityResolver.nostrPubkeyHex(it) })
                 }
+                // MoshGrid: they added me back, maybe before my name reached them: send it once more so their
+                // friend list shows my name, not "Friend 1a2b".
+                if (control.isFavorite && rel?.isFavorite == true) {
+                    runCatching { com.bitchat.android.mosh.MoshInvites.sendAdded(appContext, fromPeerID) }
+                        .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("friend_name_send_failed", it) }
+                }
                 val notice = com.bitchat.android.mosh.MoshNotices.friendChange(peerInfo.nickname, control.isFavorite, rel?.isFavorite == true)
                 val sys = com.bitchat.android.model.BitchatMessage(
                     sender = "system",

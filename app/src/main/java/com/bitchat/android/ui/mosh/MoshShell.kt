@@ -434,7 +434,7 @@ private fun AboutPage() {
     }
 }
 
-/** "Check for updates": checks now instead of waiting for the automatic check, and updates at once. */
+/** "Check for updates": checks now instead of waiting for the automatic check, and asks before downloading. */
 @Composable
 private fun UpdateRow() {
     val context = LocalContext.current
@@ -457,9 +457,27 @@ private fun UpdateRow() {
         check is com.bitchat.android.mosh.MoshUpdater.Check.Error -> check.reason
         else -> "MoshGrid checks by itself every few hours. Tap to check now."
     }
+    if (check is com.bitchat.android.mosh.MoshUpdater.Check.Found) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { updater.dismissOffer() },
+            title = { Text("Version ${check.update.versionName} is available") },
+            text = {
+                Text(if (android.os.Build.VERSION.SDK_INT >= 31)
+                    "It downloads and installs by itself. The app closes while it updates; open it again after. Your friends and chats stay."
+                else "It downloads, then Android asks you to tap Install. Your friends and chats stay.")
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { updater.start(context) }) { Text("Download and install") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { updater.dismissOffer() }) { Text("Later") }
+            },
+        )
+    }
     MoshActionRow("Check for updates", line, Icons.Outlined.Refresh) {
         when (state) {
-            is com.bitchat.android.mosh.MoshUpdater.State.Available, is com.bitchat.android.mosh.MoshUpdater.State.Failed -> updater.start(context)
+            is com.bitchat.android.mosh.MoshUpdater.State.Available -> updater.offer()
+            is com.bitchat.android.mosh.MoshUpdater.State.Failed -> updater.start(context)
             is com.bitchat.android.mosh.MoshUpdater.State.Downloading, is com.bitchat.android.mosh.MoshUpdater.State.Installing -> Unit
             else -> updater.checkNow(context)
         }
