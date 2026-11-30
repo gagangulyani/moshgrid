@@ -759,6 +759,79 @@ def sc_share_and_report_ui(r: Run):
     set_switch(r.a, "Network", "Internet", True, "internet", r.b)
 
 
+def heartbeat_exists(p: Phone) -> bool:
+    return "heartbeat" in p.sh(f"run-as {PKG} ls files/diagnostics")
+
+
+def sc_friend_name_over_internet(r: Run):
+    """Bluetooth off on both: a friend's message arrives over the internet under their name, never "anon"."""
+    a, b = r.a, r.b
+    a.bluetooth(False)
+    b.bluetooth(False)
+    try:
+        open_chat(a, b)
+        a.tap("Message")
+        a.sh("input text e2e_name_check")
+        time.sleep(1)
+        a.tap("Send")
+        time.sleep(1)
+        a.sh("input keyevent 4")
+
+        def bubble():
+            open_chat(b, a)
+            hits = [t for t in b.texts() if "e2e_name_check" in t]
+            names = [t for t in b.texts() if t.lower().startswith("anon")]
+            b.sh("input keyevent 4")
+            return (hits, names) if hits else None
+        got = wait(bubble, 150, 10)
+        r.check("B receives A's message over the internet", got, got)
+        if got:
+            hits, names = got
+            r.check("sender is not shown as anon", not names and not any("anon" in t.lower() for t in hits), (hits, names))
+    finally:
+        a.bluetooth(True)
+        b.bluetooth(True)
+
+
+def sc_add_friend_invite(r: Run):
+    """Add a friend offers invites: an Invite tab with the link and a contact, and the link opens the share sheet."""
+    p = r.a
+    p.launch()
+    p.tab("Chats")
+    time.sleep(1)
+    r.check("Add a friend opens", p.tap("Add a friend"))
+    time.sleep(1.5)
+    tx = p.texts()
+    r.check("sheet has My code, Scan and Invite", all(x in tx for x in ("My code", "Scan", "Invite")), tx[:14])
+    p.tap("Invite")
+    time.sleep(1.5)
+    tx = p.texts()
+    r.check("Invite tab shows the link and contact options", "Invite with a link" in tx and "Send to a contact" in tx, tx[:14])
+    p.tap("Invite with a link")
+    time.sleep(3)
+    top = p.top_activity()
+    r.check("invite link opens the share sheet", "Chooser" in top or "Resolver" in top or "intentresolver" in top.lower(), top)
+    for _ in range(2):
+        p.sh("input keyevent 4")
+        time.sleep(0.5)
+
+
+def sc_clean_stop_no_report(r: Run):
+    """Stopping MoshGrid on purpose clears the heartbeat (no stop report next start); a kill keeps it."""
+    p = r.a
+    p.launch()
+    r.check("heartbeat written while running", wait(lambda: heartbeat_exists(p), 90, 10))
+    p.hook("stop")
+    time.sleep(3)
+    r.check("clean stop clears the heartbeat", not heartbeat_exists(p))
+    p.hook("start")
+    r.check("heartbeat back after restart", wait(lambda: heartbeat_exists(p), 120, 10))
+    p.stop()
+    time.sleep(2)
+    r.check("a kill leaves the heartbeat (so real stops are still caught)", heartbeat_exists(p))
+    p.launch(6)
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -776,6 +849,9 @@ SCENARIOS = {
     "internet_switch": sc_internet_switch,
     "group_both_ways": sc_group_both_ways,
     "share_and_report_ui": sc_share_and_report_ui,
+    "friend_name_over_internet": sc_friend_name_over_internet,
+    "add_friend_invite": sc_add_friend_invite,
+    "clean_stop_no_report": sc_clean_stop_no_report,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,
