@@ -68,8 +68,6 @@ h1,h2,h3,.mono{font-family:var(--mono)}
 .gh{display:inline-flex;align-items:center;gap:.45rem;font-family:var(--mono);font-size:.95rem;color:var(--grey);text-decoration:none}
 .gh svg{width:1.25rem;height:1.25rem}
 .gh:hover{color:var(--white)}
-.navlink{font-family:var(--mono);font-size:.95rem;color:var(--grey);text-decoration:none}
-.navlink:hover{color:var(--white)}
 .pill{display:inline-flex;align-items:center;gap:.6rem;font-family:var(--mono);font-weight:700;text-decoration:none;border-radius:999px;transition:transform .15s ease, box-shadow .2s ease}
 .pill:active{transform:scale(.97)}
 .pill-sm{background:var(--acid);color:var(--black);padding:.55rem 1.1rem;font-size:.95rem}
@@ -235,7 +233,6 @@ footer p{max-width:none;margin:0}
 @media (prefers-reduced-motion:no-preference){
   /* hero intro */
   h1 .w{display:inline-block;opacity:0;transform:translateY(.5em) rotate(4deg);animation:wordin .8s cubic-bezier(.2,.9,.2,1) calc(.08s * var(--i) + .1s) forwards}
-  h1 .l2{animation:strobe 7s linear 1.5s infinite}
   .intro{opacity:0;transform:translateY(16px);animation:wordin .8s cubic-bezier(.2,.9,.2,1) calc(.08s * var(--i) + .2s) forwards}
   @keyframes wordin{to{opacity:1;transform:none}}
   @keyframes strobe{0%,100%{-webkit-text-stroke-color:#fff}25%{-webkit-text-stroke-color:var(--cyan)}50%{-webkit-text-stroke-color:var(--magenta)}75%{-webkit-text-stroke-color:var(--acid)}}
@@ -254,7 +251,7 @@ footer p{max-width:none;margin:0}
   .spark{animation:spark 4s ease-in-out infinite}
   .s2{animation-delay:1s}.s3{animation-delay:2s}.s4{animation-delay:3s}
   @keyframes spark{0%{opacity:0;transform:translateY(10px) scale(.4)}30%{opacity:1}70%{opacity:.8}100%{opacity:0;transform:translateY(-50px) scale(1.2)}}
-  .trail .t1{animation:draw 3.4s cubic-bezier(.55,.05,.25,1) .2s forwards,hue 9s ease-in-out 4s infinite}
+  .trail .t1{animation:draw 3.4s cubic-bezier(.55,.05,.25,1) .2s forwards}
 
   .ticker-track{animation:tick 38s linear infinite}
   .ticker:hover .ticker-track{animation-play-state:paused}
@@ -262,8 +259,9 @@ footer p{max-width:none;margin:0}
 
   .shine::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);transform:translateX(-120%);animation:shine 3.8s ease-in-out 2.5s infinite}
   @keyframes shine{0%{transform:translateX(-120%)}45%,100%{transform:translateX(120%)}}
-  .pill-lg{animation:breathe 3.8s ease-in-out infinite}
-  @keyframes breathe{50%{box-shadow:0 0 0 5px rgba(198,255,61,.18),0 0 38px rgba(198,255,61,.3)}}
+
+  /* off screen: nothing animates (class set by script) */
+  .still, .still *, .still *::before, .still *::after{animation-play-state:paused !important}
 
   /* scroll reveals */
   [data-r]{opacity:0;transform:translateY(34px);transition:opacity .9s ease,transform 1s cubic-bezier(.2,.9,.2,1);transition-delay:calc(var(--d,0) * .11s)}
@@ -351,6 +349,11 @@ footer p{max-width:none;margin:0}
   .pill-lg{justify-content:center;white-space:nowrap}
   .cta .alt{align-self:center}
 }
+@media (max-width:360px){
+  .wrap{padding:0 1rem}
+  .brand{font-size:1rem}
+  .nav{gap:.7rem}
+}
 </style>
 </head>
 <body>
@@ -361,7 +364,7 @@ footer p{max-width:none;margin:0}
       <svg viewBox="22 22 64 64" aria-hidden="true"><path d="{{P1}}" transform="rotate(22 54 54)" fill="none" stroke="#FF5CDB" stroke-width="3.2" stroke-linecap="round"/><path d="{{P2}}" fill="none" stroke="#3DF2FF" stroke-width="3.2" stroke-linecap="round"/><circle cx="81" cy="54" r="4.8" transform="rotate(22 54 54)" fill="#FF5CDB"/><circle cx="54" cy="54" r="3.7" fill="#fff"/></svg>
       MoshGrid
     </a>
-    <nav class="nav"><a class="navlink" href="/screens">Screens</a><a class="gh" href="https://github.com/gagangulyani/moshgrid"><svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a><a class="pill pill-sm" href="#install">Get the app</a></nav>
+    <nav class="nav"><a class="gh" href="https://github.com/gagangulyani/moshgrid"><svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a><a class="pill pill-sm" href="#install">Get the app</a></nav>
   </header>
 
   <main>
@@ -553,6 +556,10 @@ footer p{max-width:none;margin:0}
   $$('[data-r]').forEach(el => io.observe(el));
   if (reduce) { document.querySelectorAll('.final-poi animateMotion').forEach(a => a.parentNode.removeChild(a)); const b = document.querySelector('.final-poi .ball'); if (b) { b.setAttribute('cx', '81.03'); b.setAttribute('cy', '54'); } return; }
 
+  // pause animations in blocks that are off screen (they still cost a style pass and a paint every frame)
+  const vis = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('still', !e.isIntersecting)), {rootMargin: '120px 0px'});
+  $$('.hero, .ticker, section, footer').forEach(el => vis.observe(el));
+
   // scroll progress
   const bar = $('#progress');
   const onScroll = () => { const h = document.documentElement; bar.style.transform = `scaleX(${h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)})`; };
@@ -574,9 +581,10 @@ footer p{max-width:none;margin:0}
   const tilt = $('#tilt'), glow = $('#glow');
   let px = innerWidth / 2, py = innerHeight / 3, gx = px, gy = py;
   if (fine) {
-    addEventListener('pointermove', e => { px = e.clientX; py = e.clientY; glow.style.opacity = 1; }, {passive: true});
+    let moving = false, lastMove = 0;
+    addEventListener('pointermove', e => { px = e.clientX; py = e.clientY; glow.style.opacity = 1; lastMove = performance.now(); if (!moving) { moving = true; requestAnimationFrame(loop); } }, {passive: true});
     document.addEventListener('pointerleave', () => glow.style.opacity = 0);
-    (function loop() {
+    function loop() {
       gx += (px - gx) * .08; gy += (py - gy) * .08;
       glow.style.transform = `translate(${gx}px,${gy}px)`;
       const r = tilt.getBoundingClientRect();
@@ -584,8 +592,9 @@ footer p{max-width:none;margin:0}
         const dx = (px - (r.left + r.width / 2)) / innerWidth, dy = (py - (r.top + r.height / 2)) / innerHeight;
         tilt.style.setProperty('--ry', `${dx * 22}deg`); tilt.style.setProperty('--rx', `${-dy * 16}deg`);
       }
-      requestAnimationFrame(loop);
-    })();
+      // Settle for a second after the pointer stops, then stop until it moves again.
+      if (performance.now() - lastMove < 1000) requestAnimationFrame(loop); else moving = false;
+    }
     $$('.shot .frame').forEach(f => {
       f.addEventListener('pointermove', e => { const r = f.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5; f.style.transform = `perspective(700px) rotateY(${x * 18}deg) rotateX(${-y * 14}deg) scale(1.04)`; });
       f.addEventListener('pointerleave', () => f.style.transform = '');
@@ -605,8 +614,8 @@ footer p{max-width:none;margin:0}
   }
   const R = 140;
   function step(now) {
-    requestAnimationFrame(step);
-    if (document.hidden || now - last < 30) return; last = now;
+    if (fine) requestAnimationFrame(step); // touch screens (phones, tablets): one still frame, no ongoing animation
+    if (document.hidden || (fine && now - last < 30)) return; last = now;
     ctx.clearRect(0, 0, W, H);
     for (const p of pts) {
       p.x += p.vx; p.y += p.vy;
@@ -645,7 +654,7 @@ footer p{max-width:none;margin:0}
       return true;
     });
   }
-  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(size, 150); });
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { size(); if (!fine) requestAnimationFrame(step); }, 150); });
   size(); requestAnimationFrame(step);
 })();
 </script>
