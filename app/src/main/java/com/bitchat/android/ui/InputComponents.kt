@@ -411,10 +411,19 @@ fun MessageInput(
                 .border(borderWidth, borderColor, ComposerShape),
             verticalAlignment = Alignment.Bottom
         ) {
+            // MoshGrid (WhatsApp): "+" at the start of the pill offers Gallery and Camera, private chats only.
+            val attachAllowed = showMediaButtons && selectedPrivatePeer != null &&
+                com.bitchat.android.mosh.MoshFeatures.mediaAllowed(isPrivate = true) && !isRecording
+            if (attachAllowed) {
+                val attachMenu = remember { mutableStateOf(false) }
+                ImagePickerButton(menu = attachMenu, tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                    onImageReady = { outPath -> onSendImageNote(selectedPrivatePeer, currentChannel, outPath) })
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 18.dp, end = 4.dp, top = 13.dp, bottom = 13.dp)
+                    .padding(start = if (attachAllowed) 2.dp else 18.dp, end = 4.dp, top = 13.dp, bottom = 13.dp)
             ) {
                 // Always keep the text field mounted to retain focus and avoid IME collapse
                 BasicTextField(
@@ -591,7 +600,7 @@ fun MessageInput(
                                         tween(BitchatMotion.QUICK_MS, easing = FastOutSlowInEasing)
                                     )
                             ) {
-                                if (com.bitchat.android.mosh.MoshFeatures.MEDIA) { ImagePickerButton(
+                                if (com.bitchat.android.mosh.MoshFeatures.mediaAllowed(latestSelectedPeer.value != null)) { ImagePickerButton(
                                     onImageReady = { outPath ->
                                         onSendImageNote(
                                             latestSelectedPeer.value,
@@ -627,7 +636,7 @@ fun MessageInput(
                                 }
                             }
 
-                            if (com.bitchat.android.mosh.MoshFeatures.VOICE) { VoiceRecordButton(
+                            if (com.bitchat.android.mosh.MoshFeatures.VOICE && selectedPrivatePeer != null) { VoiceRecordButton(
                                 isRecording = isRecording,
                                 recorderFactory = recorderFactory?.let { factory ->
                                     { factory(latestSelectedPeer.value, latestChannel.value) }

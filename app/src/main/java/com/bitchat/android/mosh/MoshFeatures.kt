@@ -6,8 +6,13 @@ package com.bitchat.android.mosh
  */
 object MoshFeatures {
     const val PUBLIC_CHAT = false
-    const val VOICE = false
-    const val MEDIA = false
+    /** Voice notes and photos: on since 1.5.0, in private chats only (see [mediaAllowed]). */
+    const val VOICE = true
+    const val MEDIA = true
+    /** Bitchat's live walk-talkie (voice heard while you hold the mic). Off until the user decides. */
+    const val LIVE_VOICE = false
+    /** Media is for friends' private chats; public chat stays text-free (and off). */
+    fun mediaAllowed(isPrivate: Boolean): Boolean = MEDIA && isPrivate
     const val GLOBE = false
     const val LOCATION_NOTES = false
     const val CASHU = false

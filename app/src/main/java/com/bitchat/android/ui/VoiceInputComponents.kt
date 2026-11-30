@@ -53,7 +53,8 @@ private const val HoldToRecordMs = 220L
 private const val ArmDelayMs = 350L
 
 /** Hard cap on a single recording. */
-private const val MaxRecordingMs = 10_000L
+// MoshGrid: up to a minute (≈120 KB at 16 kbps, a few relay messages).
+private const val MaxRecordingMs = 60_000L
 
 /** Tail kept after release so the last syllable is not clipped. */
 private const val ReleaseTailMs = 500L

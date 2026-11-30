@@ -2,6 +2,7 @@ package com.bitchat.android.ui.media
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Camera
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PhotoCamera
 import android.Manifest
@@ -31,6 +32,9 @@ import java.io.File
 @Composable
 fun ImagePickerButton(
     modifier: Modifier = Modifier,
+    /** MoshGrid: non-null shows the "+" attach button with a Gallery/Camera menu instead of the camera icon. */
+    menu: androidx.compose.runtime.MutableState<Boolean>? = null,
+    tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
     onImageReady: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -87,6 +91,31 @@ fun ImagePickerButton(
         }
     }
 
+    fun openCamera() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            startCameraCapture()
+        } else {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+    if (menu != null) {
+        // The "+" variant: a small menu with Gallery and Camera.
+        androidx.compose.foundation.layout.Box(modifier) {
+            androidx.compose.material3.IconButton(onClick = { menu.value = true }, modifier = Modifier.size(44.dp)) {
+                Icon(androidx.compose.material.icons.Icons.Filled.AddCircleOutline, contentDescription = "Attach a photo", tint = tint)
+            }
+            androidx.compose.material3.DropdownMenu(expanded = menu.value, onDismissRequest = { menu.value = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("Gallery") },
+                    leadingIcon = { Icon(Icons.Filled.Photo, contentDescription = null) },
+                    onClick = { menu.value = false; imagePicker.launch("image/*") })
+                androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("Camera") },
+                    leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
+                    onClick = { menu.value = false; openCamera() })
+            }
+        }
+        return
+    }
+
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -97,14 +126,9 @@ fun ImagePickerButton(
         modifier = modifier.combinedClickable(
             interactionSource = interactionSource,
             indication = null,
-            onClick = { imagePicker.launch("image/*") },
-            onLongClick = {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    startCameraCapture()
-                } else {
-                    permissionLauncher.launch(Manifest.permission.CAMERA)
-                }
-            }
+            // MoshGrid (WhatsApp): the camera icon takes a photo; the + button offers the gallery.
+            onClick = { openCamera() },
+            onLongClick = { imagePicker.launch("image/*") }
         )
     ) { tint ->
         Icon(

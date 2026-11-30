@@ -7,7 +7,7 @@ object LiveVoicePreferences {
     private const val PREFERENCES = "bitchat_settings"
     private const val ENABLED = "ptt.liveVoiceEnabled"
 
-    fun isEnabled(context: Context): Boolean =
+    fun isEnabled(context: Context): Boolean = com.bitchat.android.mosh.MoshFeatures.LIVE_VOICE &&
         context.applicationContext
             .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .getBoolean(ENABLED, true)
