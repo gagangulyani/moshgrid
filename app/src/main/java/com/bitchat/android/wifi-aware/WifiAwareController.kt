@@ -66,7 +66,34 @@ object WifiAwareController {
 
     internal fun isIdlePaused(): Boolean = idlePaused
 
+    /** What the battery rule wants; an accepted Find session ([acquireFindHold]) overrides it. */
+    @Volatile private var idleWanted = false
+    private val findHolds = AtomicInteger(0)
+
     fun setIdlePaused(paused: Boolean) {
+        idleWanted = paused
+        applyRest()
+    }
+
+    /**
+     * Close-range Find (design §3.6b): while a session is accepted, Wi-Fi Aware stays up even if
+     * Bluetooth sees nobody. Find takes a hold; it never flips the user's switch.
+     */
+    fun acquireFindHold(): AutoCloseable {
+        findHolds.incrementAndGet()
+        applyRest()
+        val closed = AtomicBoolean(false)
+        return AutoCloseable {
+            if (closed.compareAndSet(false, true)) { findHolds.decrementAndGet(); applyRest() }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun resetFindHoldsForTest() { findHolds.set(0); idleWanted = false; applyRest() }
+
+    @Synchronized
+    private fun applyRest() {
+        val paused = idleWanted && findHolds.get() == 0
         if (idlePaused == paused) return
         idlePaused = paused
         _resting.value = paused
@@ -102,6 +129,71 @@ object WifiAwareController {
     }
 
     private fun heldForHotspot(): Boolean = isHeldForHotspot() || idlePaused
+
+    /**
+     * Whether this phone answers Wi-Fi RTT ranging from friends (the publisher's
+     * setRangingEnabled). Off except during an accepted close-range Find session.
+     */
+    @Volatile var rangingResponder: Boolean = false
+        private set
+
+    fun setRangingResponder(enabled: Boolean) {
+        if (rangingResponder == enabled) return
+        rangingResponder = enabled
+        runCatching { synchronized(lifecycleLock) { service }?.updateRangingResponder(enabled) }
+            .onFailure { Log.w(TAG, "Couldn't update ranging responder: ${it.javaClass.simpleName}") }
+    }
+
+    private const val RANGE_INTERVAL_MS = 500L
+    // Android times a request to a Wi-Fi Aware peer out after about 10 s.
+    private const val RANGE_TIMEOUT_MS = 11_000L
+
+    /**
+     * Distance to [peerID] over Wi-Fi RTT, one sample about every [RANGE_INTERVAL_MS] while
+     * collected (close-range Find, foreground only). Emits null when this friend can't be ranged
+     * right now: no live Wi-Fi Aware discovery with them, no RTT on this phone, or a failed reading.
+     */
+    fun rangeTo(peerID: String): kotlinx.coroutines.flow.Flow<RangeSample?> = kotlinx.coroutines.flow.flow {
+        while (true) {  // ends when the collector is cancelled (delay throws)
+            emit(rangeOnce(peerID))
+            delay(RANGE_INTERVAL_MS)
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun rangeOnce(peerID: String): RangeSample? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) return null
+        val ctx = appContext ?: return null
+        val handle = synchronized(lifecycleLock) { service }?.rangingHandle(peerID) ?: return null
+        if (!ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_RTT)) return null
+        val rtt = ctx.getSystemService(android.net.wifi.rtt.WifiRttManager::class.java) ?: return null
+        if (!rtt.isAvailable) return null
+        val request = android.net.wifi.rtt.RangingRequest.Builder().addWifiAwarePeer(handle).build()
+        return kotlinx.coroutines.withTimeoutOrNull(RANGE_TIMEOUT_MS) {
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                fun done(sample: RangeSample?) { if (cont.isActive) cont.resumeWith(Result.success(sample)) }
+                try {
+                    rtt.startRanging(request, ctx.mainExecutor, object : android.net.wifi.rtt.RangingResultCallback() {
+                        override fun onRangingResults(results: List<android.net.wifi.rtt.RangingResult>) {
+                            val r = results.firstOrNull()
+                            // The other getters throw on a failed result, so check the status first.
+                            done(r?.takeIf { it.status == android.net.wifi.rtt.RangingResult.STATUS_SUCCESS }
+                                ?.let { RangeSample.of(it.status, it.distanceMm, it.distanceStdDevMm, it.rangingTimestampMillis) })
+                        }
+                        override fun onRangingFailure(code: Int) = done(null)
+                    })
+                } catch (e: SecurityException) {
+                    // The device test for design §3.6a watches for this: ranging refused with neverForLocation.
+                    Log.w(TAG, "Wi-Fi RTT refused: permission")
+                    runCatching { com.bitchat.android.mosh.MoshMonitor.event(ctx, "rtt_permission_denied") }
+                    done(null)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Wi-Fi RTT failed: ${e.javaClass.simpleName}")
+                    done(null)
+                }
+            }
+        }
+    }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 

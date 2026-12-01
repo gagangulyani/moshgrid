@@ -157,6 +157,21 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
 
     fun isRunning(): Boolean = isActive
 
+    private fun publishConfig(rangingResponder: Boolean): PublishConfig =
+        PublishConfig.Builder()
+            .setServiceName(SERVICE_NAME)
+            .setServiceSpecificInfo(myPeerID.toByteArray())
+            .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setRangingEnabled(rangingResponder) }
+            .build()
+
+    /** Close-range Find: answer (or stop answering) friends' Wi-Fi RTT ranging. */
+    fun updateRangingResponder(enabled: Boolean) {
+        publishSession?.updatePublish(publishConfig(enabled))
+    }
+
+    /** A live discovery handle for [peerID] to range to, or null when there is none. */
+    fun rangingHandle(peerID: String): PeerHandle? = subscribeHandles[peerID] ?: publishHandles[peerID]
+
     init {
         // Ensure BluetoothMeshService is initialized so we share its GossipSyncManager
         // This avoids race conditions and ensures a single gossip source/delegate
@@ -440,10 +455,7 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
     private fun startDiscovery(session: WifiAwareSession, generation: Int) {
         // PUBLISH (server role)
         session.publish(
-            PublishConfig.Builder()
-                .setServiceName(SERVICE_NAME)
-                .setServiceSpecificInfo(myPeerID.toByteArray())
-                .build(),
+            publishConfig(WifiAwareController.rangingResponder),
             object : DiscoverySessionCallback() {
                 override fun onPublishStarted(pub: PublishDiscoverySession) {
                     if (!isCurrentSession(generation)) {
