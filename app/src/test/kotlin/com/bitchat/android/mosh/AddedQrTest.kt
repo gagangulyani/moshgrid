@@ -33,6 +33,8 @@ class AddedQrTest {
         val n = nonces(); n.remember(shown)
         val b = book()
         assertTrue(b.onAddedQr(joNostr, addedQr(), n::wasIssued, me, noFriends))
+        // Proven by my QR's one-time number: Add back needs no extra check.
+        assertFalse(b.requests.value.single().needsConfirm)
         val r = b.requests.value.single()
         assertEquals("Jo", r.name); assertEquals(jo, r.noiseKeyHex); assertEquals(joNostr, r.nostrPubHex); assertTrue(r.inPerson)
         assertFalse(b.onAddedQr(joNostr, addedQr(), n::wasIssued, me, noFriends))   // once

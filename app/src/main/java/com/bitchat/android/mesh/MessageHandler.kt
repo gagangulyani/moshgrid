@@ -259,7 +259,8 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 com.bitchat.android.model.NoisePayloadType.FIND_FLASH,
                 com.bitchat.android.model.NoisePayloadType.PROFILE_PHOTO -> {
                     // MoshGrid: friend-gated inside MoshInbox (group payloads: group-member gated); others are dropped silently.
-                    com.bitchat.android.mosh.MoshInbox.receive(peerID, noisePayload)
+                    // Bluetooth / Wi-Fi Aware: the sender's key is this Noise session's, so it is proven.
+                    com.bitchat.android.mosh.MoshInbox.receive(peerID, noisePayload, proven = true)
                 }
             }
             
@@ -696,6 +697,8 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
             val noiseKey = peerInfo?.noisePublicKey
             if (noiseKey != null) {
                 com.bitchat.android.favorites.FavoritesPersistenceService.shared.updatePeerFavoritedUs(noiseKey, control.isFavorite)
+                // Remember when they removed me, so an older payload can't make us friends again (FriendHeal).
+                if (!control.isFavorite) com.bitchat.android.mosh.MoshRuntime.friendHeal?.onRemovedMe(noiseKey.joinToString("") { "%02x".format(it) })
                 if (control.npub != null) {
                     com.bitchat.android.favorites.FavoritesPersistenceService.shared.updateNostrPublicKey(noiseKey, control.npub)
                     com.bitchat.android.favorites.FavoritesPersistenceService.shared.updateNostrPublicKeyForPeerID(fromPeerID, control.npub)

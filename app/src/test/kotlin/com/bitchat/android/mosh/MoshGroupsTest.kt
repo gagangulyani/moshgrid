@@ -77,6 +77,23 @@ class MoshGroupsTest {
 
     private fun store() = GroupStore({ me.noiseKeyHex })
 
+    @Test fun `removed then added again by the creator reopens the group`() {
+        val s = store()
+        s.applyRoster(priya.noiseKeyHex, true, roster())
+        s.applyRoster(priya.noiseKeyHex, true, roster(at = 200, members = listOf(priya, jo)))
+        assertTrue(s.group("g-1")!!.closed)
+        assertTrue(s.applyRoster(priya.noiseKeyHex, true, roster(at = 300)))
+        assertFalse(s.group("g-1")!!.closed)
+    }
+
+    @Test fun `a group I left stays closed even if a later roster still lists me`() {
+        val s = store()
+        s.applyRoster(priya.noiseKeyHex, true, roster())
+        s.leave("g-1", "bye", 150)
+        s.applyRoster(priya.noiseKeyHex, true, roster(at = 300))
+        assertTrue(s.group("g-1")!!.closed)
+    }
+
     @Test fun roster_only_from_creator_who_is_a_friend_and_includes_me() {
         val s = store()
         assertFalse("not a friend", s.applyRoster(priya.noiseKeyHex, fromIsFriend = false, roster()))

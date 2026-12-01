@@ -51,6 +51,7 @@
   <h3>To nearby phones, over Bluetooth and Wi-Fi Aware</h3>
   <p>Messages, Help alerts, locations and photos for your friends are encrypted on your phone and can be passed along by other MoshGrid phones nearby until they reach your friend. Phones in between can’t open them. Nearby MoshGrid phones can tell that a MoshGrid phone is near them, but not whose: your name in the app goes only to your friends. Wi-Fi Aware links phones directly, without a Wi-Fi network; you can turn it off on the Network page.</p>
   <p>When you’re finding a friend who is very close, your phone measures how strong their Bluetooth signal is, to say “Very close” or “Getting warmer”. That reading stays on your phone, only while Find is open, and is never stored or sent. If you ask a friend to flash their screen, their phone gets a small encrypted note with the colour you picked.</p>
+  <p>On an invite page, tapping Download copies the invite link to your clipboard, so MoshGrid can add your friend after it’s installed. Like anything you copy, your keyboard’s clipboard sync (if you use one) may keep it. MoshGrid reads your clipboard only when you tap “Got an invite link? Paste it”.</p>
 
   <h3>Over the internet, through relays (when Internet is on for MoshGrid)</h3>
   <p>The same encrypted messages also go through relay servers, so friends out of Bluetooth range get them: our own relay (relay.gagangulyani.com) and four public relays run by other people (relay.damus.io, relay.primal.net, offchain.pub, nostr21.com). Relays see your phone’s IP address, the app’s random key for you (not your name or number) and when you send, but not what you send. Our relay deletes everything after 4 days. Public relays keep data under their own rules, which we don’t control. Turn Internet off in You, then Network, and MoshGrid uses Bluetooth only.</p>
@@ -101,6 +102,6 @@
   <h2>Changes</h2>
   <p>If this policy changes, the new version goes on this page with a new date, and the app’s release notes say so.</p>
 </main>
-<footer><a href="/">MoshGrid</a> · <a href="/terms">Terms of use</a> · <a href="https://github.com/gagangulyani/moshgrid">Source code</a></footer>
+<footer><nav aria-label="Site">{{FOOTER_LINKS}}</nav></footer>
 </body>
 </html>

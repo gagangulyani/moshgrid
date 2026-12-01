@@ -35,6 +35,8 @@ class AddedInPersonTest {
     @Test fun added_over_bluetooth_becomes_a_request_once() {
         val b = book()
         assertTrue(b.onAdded(added(), sessionNoiseKeyHex = priya, myNoiseKeyHex = me, isFriend = noFriends))
+        // Over Bluetooth nothing proves they saw my code, so Add back asks first.
+        assertTrue(b.requests.value.single().needsConfirm)
         assertFalse(b.onAdded(added(), sessionNoiseKeyHex = priya, myNoiseKeyHex = me, isFriend = noFriends))
         val r = b.requests.value.single()
         assertEquals("Priya", r.name); assertEquals(priya, r.noiseKeyHex); assertTrue(r.inPerson)

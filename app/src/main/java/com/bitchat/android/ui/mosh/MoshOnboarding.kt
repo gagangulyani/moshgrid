@@ -494,6 +494,8 @@ private fun CrewStep(onScanTogether: () -> Unit) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     StepTitle("Add your crew before the gig", "Find and Help only work with friends. Send your link now, while you have signal.")
+    // A friend's invite, copied on the invite page before installing, is one tap away.
+    PillButton("Got an invite link? Paste it", primary = false) { pasteInvite(context) }
     PillButton("Send invite link", primary = true) { scope.launch { shareMyInvite(context) } }
     PillButton("We're together, scan codes", primary = false, onClick = onScanTogether)
     Text("Or tap Start MoshGrid and add friends later from People.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -104,7 +104,10 @@ class GroupStore(
         val inIt = r.members.any { it.noiseKeyHex == me }
         if (old == null && !inIt) return false
         val base = old ?: Group(r)
-        put(base.copy(roster = r, closed = base.closed || !inIt,
+        // Removed and then added back by the creator: open again. Left on purpose (my key is in `left`): stay closed.
+        // (Kept in `left` rather than a new field: the saved shape must not change, see check_persisted_names.py.)
+        val closed = if (!inIt) true else base.closed && me in base.left
+        put(base.copy(roster = r, closed = closed,
             left = base.left.filter { k -> r.members.any { it.noiseKeyHex == k } }.toSet()))
         // Messages that arrived before the roster.
         val waiting = orphans.filter { it.second.groupId == r.groupId }
@@ -182,7 +185,7 @@ class GroupStore(
     fun leave(groupId: String, messageId: String, nowMs: Long): Pair<GroupMessage, List<GroupMember>>? {
         val g = group(groupId) ?: return null
         val to = recipients(groupId)
-        put(g.copy(closed = true))
+        put(g.copy(closed = true, left = g.left + (myKeyHex() ?: "")))
         return GroupMessage(groupId, messageId, GroupMessage.LEFT, "", nowMs) to to
     }
 

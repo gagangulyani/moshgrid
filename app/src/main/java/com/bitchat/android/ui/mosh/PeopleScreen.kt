@@ -124,6 +124,10 @@ fun PeopleScreen(
                     Text("No friends yet", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                     Text("Find and Help only work with friends. Add your crew before the gig, while you have signal.",
                         fontSize = 15.sp, color = cs.onSurfaceVariant)
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Text("Got an invite link? Paste it", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.primary,
+                        modifier = Modifier.clip(MoshShapes.Pill).clickable(role = Role.Button) { pasteInvite(context) }
+                            .padding(vertical = 10.dp))
                 }
             } else {
                 item {

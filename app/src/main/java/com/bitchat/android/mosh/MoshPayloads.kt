@@ -339,14 +339,19 @@ object MoshInbox {
     @Volatile var sink: ((fromPeerID: String, payload: MoshPayload) -> Unit)? = null
     /** True when [fromPeerID] is in one of my groups. Lets group payloads from non-friends through; the group store checks which group. */
     @Volatile var groupMember: ((fromPeerID: String) -> Boolean)? = null
+    /** Called for a payload from someone I added who hasn't added me back yet, on a proven channel (see FriendHeal). */
+    @Volatile var fromWaiting: ((fromPeerID: String, type: NoisePayloadType, madeAtMs: Long) -> Unit)? = null
 
     fun receive(fromPeerID: String, payload: NoisePayload, friends: FriendRegistry? = this.friends,
-                sink: ((String, MoshPayload) -> Unit)? = this.sink): Boolean {
+                proven: Boolean = false, sink: ((String, MoshPayload) -> Unit)? = this.sink): Boolean {
         val friend = friends != null && friends.isFriend(fromPeerID)
         // Group payloads and (1.6) group rings may come from members who aren't friends; MoshRings checks the group.
         val member = (MoshCodec.isGroupType(payload.type) || payload.type == NoisePayloadType.RING) && groupMember?.invoke(fromPeerID) == true
         if (!friend && !member) return false
         val decoded = MoshCodec.decode(payload) ?: return false
+        if (proven && friend && friends?.status(fromPeerID) == FriendStatus.WAITING_FOR_THEM) {
+            fromWaiting?.invoke(fromPeerID, payload.type, decoded.madeAtMs())
+        }
         sink?.invoke(fromPeerID, decoded)
         return true
     }

@@ -232,8 +232,23 @@ internal fun RequestRow(r: InviteRequest) {
             Text(if (r.inPerson) "${r.name} added you" else "${r.name} wants to add you", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 2)
             Text((if (r.inPerson) "Scanned your code" else "Used your invite link") + " · $ago", fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1)
         }
+        var confirm by remember(r.noiseKeyHex) { mutableStateOf(false) }
+        val accept = { friendAddedHaptic(view); scope.launch { withContext(Dispatchers.IO) { MoshInvites.accept(context, r) } }; Unit }
+        if (confirm) {
+            // Anyone nearby can claim "added you" over Bluetooth; adding back shares my location and Alerts.
+            val sameName = com.bitchat.android.mosh.MoshRuntime.friends.friends().any { it.displayName.equals(r.name, ignoreCase = true) }
+            AlertDialog(onDismissRequest = { confirm = false },
+                title = { Text("Add ${r.name} back?") },
+                text = {
+                    Text((if (sameName) "You already have a friend called ${r.name}. Check it's really them.\n\n" else "") +
+                        "Only if you just showed ${r.name} your code. Friends see where you are and get your Alerts.\n\n" +
+                        "Their key starts ${com.bitchat.android.mosh.shortKey(r.noiseKeyHex)}.")
+                },
+                confirmButton = { TextButton(onClick = { confirm = false; accept() }) { Text("Add back") } },
+                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Not now") } })
+        }
         Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.primary)
-            .clickable(role = Role.Button) { friendAddedHaptic(view); scope.launch { withContext(Dispatchers.IO) { MoshInvites.accept(context, r) } } }
+            .clickable(role = Role.Button) { if (r.needsConfirm) confirm = true else accept() }
             .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             Text(if (r.inPerson) "Add back" else "Accept", color = cs.onPrimary, fontWeight = FontWeight.ExtraBold)
         }
@@ -272,23 +287,38 @@ private fun readPhone(context: Context, uri: Uri): Pair<String, String>? = runCa
     }
 }.getOrNull()
 
+/**
+ * "Paste invite": reads the clipboard once, only on this tap (never silently), for a friend's invite
+ * copied on the invite page before installing MoshGrid.
+ */
+fun pasteInvite(context: Context) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+    val text = runCatching { cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull()
+    if (text.isNullOrBlank() || !MoshInvites.open(context, text, fromClipboard = true)) {
+        Toast.makeText(context, "That's not a MoshGrid invite link. Copy the whole link your friend sent, then try again.",
+            Toast.LENGTH_LONG).show()
+    }
+}
+
 /** Shown after tapping someone's invite link: confirm, then the request goes to them. */
 @Composable
 fun OpenedInviteDialog() {
     val link by MoshInvites.opened.collectAsState()
     val l = link ?: return
+    val pasted = MoshInvites.openedFromClipboard
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val expired = l.expiresAtSec * 1000 < System.currentTimeMillis()
     AlertDialog(
         onDismissRequest = { MoshInvites.dismissOpened() },
-        title = { Text(if (expired) "This invite has expired" else "Add ${l.name}?") },
+        title = { Text(if (expired) "This invite has expired" else if (pasted) "Invite from your clipboard: add ${l.name}?" else "Add ${l.name}?") },
         text = {
             Text(when {
                 expired -> "Ask ${l.name} to send you a new link."
                 !MoshRuntime.prefs.internet -> "Invites travel over the internet. Turn Internet on in Network, then open the link again."
                 else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and get each other's Help alerts."
-            })
+            } + if (pasted && !expired) "\n\n${l.name}'s key starts ${com.bitchat.android.mosh.shortKey(l.noiseKeyHex)}. " +
+                "If you weren't expecting an invite from ${l.name}, check it with them first." else "")
         },
         confirmButton = {
             if (!expired && MoshRuntime.prefs.internet) TextButton(onClick = {

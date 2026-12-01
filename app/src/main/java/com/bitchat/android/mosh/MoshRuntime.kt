@@ -13,6 +13,8 @@ object MoshRuntime {
     @Volatile private var appContext: Context? = null
 
     lateinit var friends: FriendRegistry
+    /** Heals one-way friendships from proof (see FriendHeal). */
+    @Volatile var friendHeal: FriendHeal? = null
         private set
     lateinit var prefs: MoshPrefs
     /** One-time numbers my friend QR codes showed (1.6: adding by QR over the internet). */
@@ -73,6 +75,23 @@ object MoshRuntime {
         broadcasts = BroadcastBook(helpPrefs, System::currentTimeMillis)
         ProfilePhotos.init(helpPrefs)
         MoshInvites.init(helpPrefs)
+        MoshInvites.watchPending(app, helpPrefs)
+        val heal = FriendHeal(object : FriendHeal.Store {
+            override fun removedAt(key: String): Long? = helpPrefs.getLong("mosh_removed_me_$key", -1L).takeIf { it >= 0 }
+            override fun setRemovedAt(key: String, atMs: Long) { helpPrefs.edit().putLong("mosh_removed_me_$key", atMs).apply() }
+        }, System::currentTimeMillis)
+        friendHeal = heal
+        MoshInbox.fromWaiting = { from, type, madeAt ->
+            val f = friends.friends().firstOrNull { it.peerID == from }
+            if (f != null && heal.shouldHeal(f.noiseKeyHex, f.status, proven = true, type = type, madeAtMs = madeAt)) {
+                val key = com.bitchat.android.services.ContactIdentityResolver.bytesFromHex(f.noiseKeyHex)
+                if (key != null) {
+                    com.bitchat.android.favorites.FavoritesPersistenceService.shared.updatePeerFavoritedUs(key, true)
+                    MoshInvites.notify(app, "${f.displayName} is your friend now", "You can find each other and get each other's Alerts.")
+                    MoshMonitor.event(app, "friend_healed")
+                }
+            }
+        }
         MoshGroups.transport = { p, peer, member, allowNet ->
             val encoded = MoshCodec.encode(p)
             val mesh = prefs.bluetooth && MeshServiceHolder.getUnifiedOrCreate(app).sendMoshPayload(encoded, peer)

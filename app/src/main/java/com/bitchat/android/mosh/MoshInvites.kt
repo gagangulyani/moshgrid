@@ -19,6 +19,7 @@ import com.bitchat.android.service.MeshServiceHolder
 import com.bitchat.android.services.ContactIdentityResolver
 import com.bitchat.android.services.VerificationService
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -36,6 +37,30 @@ object MoshInvites {
     private val _opened = MutableStateFlow<InviteLink?>(null)
     /** A link the user just tapped, waiting for them to confirm "Send request". */
     val opened: StateFlow<InviteLink?> = _opened.asStateFlow()
+    /** The opened invite came from the clipboard (Paste invite), so its dialog says so and shows the key. */
+    @Volatile var openedFromClipboard = false
+        private set
+    @Volatile private var pending: PendingInvite? = null
+    private val lookingUp = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * A short invite that couldn't be looked up (no signal, Internet off) is kept and looked up again
+     * as soon as MoshGrid's relay connects. Called once from MoshRuntime.
+     */
+    fun watchPending(app: Context, securePrefs: SharedPreferences) {
+        if (pending != null) return
+        pending = PendingInvite(object : PendingInvite.Store {
+            override fun read(): String? = securePrefs.getString(PENDING_KEY, null)
+            override fun write(value: String?) { securePrefs.edit().apply { if (value == null) remove(PENDING_KEY) else putString(PENDING_KEY, value) }.apply() }
+        }, System::currentTimeMillis)
+        val relay = com.bitchat.android.nostr.NostrRelayManager.getInstance(app)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main).launch {
+            relay.isConnected.collect { up ->
+                val code = pending?.peek() ?: return@collect
+                if (up && _opened.value == null && nostrAllowed(MoshRuntime.prefs)) resolveShort(app, code, retry = true)
+            }
+        }
+    }
 
     fun init(securePrefs: SharedPreferences) {
         if (book != null) return
@@ -47,17 +72,23 @@ object MoshInvites {
      * From a tapped link (https://…/add#… or moshgrid://add#…), long or short (1.6). False if it is not an invite.
      * A short link is looked up on MoshGrid's relay first; the dialog opens when it arrives.
      */
-    fun open(context: Context, text: String): Boolean {
-        InviteLink.parse(text)?.let { _opened.value = it; return true }
-        val code = ShortLinks.parse(text) ?: return false
+    fun open(context: Context, text: String, fromClipboard: Boolean = false): Boolean {
+        InviteLink.parse(text.trim())?.let { openedFromClipboard = fromClipboard; _opened.value = it; return true }
+        val code = ShortLinks.parse(text.trim()) ?: return false
+        openedFromClipboard = fromClipboard
         resolveShort(context.applicationContext, code)
         return true
     }
 
-    private fun resolveShort(app: Context, code: String) {
+    private fun resolveShort(app: Context, code: String, retry: Boolean = false) {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         val toast = { msg: String -> main.post { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() } }
-        if (!MoshRuntime.isInitialised || !nostrAllowed(MoshRuntime.prefs)) { toast("This invite needs Internet on. Turn it on in Network and tap the link again."); return }
+        if (!MoshRuntime.isInitialised || !nostrAllowed(MoshRuntime.prefs)) {
+            pending?.keep(code)
+            if (!retry) toast("This invite needs Internet. MoshGrid keeps it and opens it once Internet is on (Network).")
+            return
+        }
+        if (!lookingUp.compareAndSet(false, true)) return
         val mgr = com.bitchat.android.nostr.NostrRelayManager.getInstance(app)
         val got = java.util.Collections.synchronizedList(mutableListOf<com.bitchat.android.nostr.NostrEvent>())
         val filter = com.bitchat.android.nostr.NostrFilter.Builder().kinds(ShortLinks.KIND).tag("d", ShortLinks.dTag(code)).limit(5).build()
@@ -66,10 +97,21 @@ object MoshInvites {
         // Give the relay a moment to send everything it has for this code, then decide once.
         main.postDelayed({
             mgr.unsubscribe(sub)
+            lookingUp.set(false)
             val link = ShortLinks.pick(got.toList(), code, System.currentTimeMillis() / 1000)
-            if (link != null) _opened.value = link
-            else toast(if (got.isEmpty()) "This invite link has expired or there's no signal. Ask your friend for a new one."
-                       else "This invite link has a problem. Ask your friend to send a new one.")
+            when {
+                link != null -> { pending?.done(code); _opened.value = link }
+                // Nothing came back: no signal, or the relay isn't connected yet. Keep it and try again when it is.
+                got.isEmpty() && !mgr.isConnected.value -> {
+                    pending?.keep(code)
+                    if (!retry) toast("No signal for this invite right now. MoshGrid keeps it and opens it when signal is back.")
+                }
+                else -> {
+                    pending?.done(code)
+                    toast(if (got.isEmpty()) "This invite link has expired. Ask your friend for a new one."
+                        else "This invite link has a problem. Ask your friend to send a new one.")
+                }
+            }
         }, SHORT_LOOKUP_MS)
     }
 
@@ -97,8 +139,9 @@ object MoshInvites {
     }
 
     private const val SHORT_LOOKUP_MS = 4_000L
+    private const val PENDING_KEY = "mosh_pending_short_invite"
 
-    fun dismissOpened() { _opened.value = null }
+    fun dismissOpened() { _opened.value = null; openedFromClipboard = false }
 
     /** My link. Needs the Keystore, so call it off the main thread. Null until my keys are ready. */
     fun myLink(context: Context, fresh: Boolean = false): InviteLink? {
@@ -329,7 +372,7 @@ object MoshInvites {
         context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null)
             ?.trim()?.take(32)?.ifBlank { null } ?: "A friend"
 
-    private fun notify(context: Context, title: String, text: String) {
+    internal fun notify(context: Context, title: String, text: String) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching {
@@ -377,15 +420,18 @@ private class PrefsInvites(private val prefs: SharedPreferences) : InvitePersist
 
     override fun loadRequests(): List<InviteRequest> = prefs.getString("invite_requests", null).orEmpty().lines().mapNotNull { line ->
         val f = line.split('|')
-        if (f.size != 5) return@mapNotNull null
+        if (f.size != 5 && f.size != 6) return@mapNotNull null
         val name = unb64(f[2])?.toString(Charsets.UTF_8) ?: return@mapNotNull null
         val token = unb64(f[4]) ?: return@mapNotNull null
-        InviteRequest(f[0], f[1], name, f[3].toLongOrNull() ?: return@mapNotNull null, token)
+        // Rows saved before 1.7 have no source: an in-person one is treated as Bluetooth (asks before Add back).
+        InviteRequest(f[0], f[1], name, f[3].toLongOrNull() ?: return@mapNotNull null, token,
+            viaBluetooth = if (f.size == 6) f[5] == "b" else token.all { it == 0.toByte() })
     }
 
     override fun saveRequests(r: List<InviteRequest>) {
         prefs.edit().putString("invite_requests", r.joinToString("\n") {
-            listOf(it.noiseKeyHex, it.nostrPubHex, b64(it.name.toByteArray(Charsets.UTF_8)), it.atMs.toString(), b64(it.token)).joinToString("|")
+            listOf(it.noiseKeyHex, it.nostrPubHex, b64(it.name.toByteArray(Charsets.UTF_8)), it.atMs.toString(), b64(it.token),
+                if (it.viaBluetooth) "b" else "q").joinToString("|")
         }).apply()
     }
 

@@ -318,7 +318,8 @@ class NostrDirectMessageHandler(
         senderPubkey: String
     ): Boolean {
         return try {
-            val senderNpub = control.npub ?: ContactIdentityResolver.npubFromHex(senderPubkey)
+            // Only the signer's own relationship can change: a note naming someone else's npub is about the signer.
+            val senderNpub = com.bitchat.android.mosh.FriendHeal.trustedNpub(control.npub, ContactIdentityResolver.npubFromHex(senderPubkey))
             val noiseKey = senderNpub?.let { FavoritesPersistenceService.shared.findNoiseKey(it) }
                 ?: FavoritesPersistenceService.shared.findNoiseKey(senderPubkey)
 
@@ -330,6 +331,7 @@ class NostrDirectMessageHandler(
             }
 
             FavoritesPersistenceService.shared.updatePeerFavoritedUs(noiseKey, control.isFavorite)
+            if (!control.isFavorite) com.bitchat.android.mosh.MoshRuntime.friendHeal?.onRemovedMe(noiseKey.joinToString("") { "%02x".format(it) })
             senderNpub?.let { FavoritesPersistenceService.shared.updateNostrPublicKey(noiseKey, it) }
             val targetConversationID = ContactDirectory.canonicalConversationId(conversationID)
 

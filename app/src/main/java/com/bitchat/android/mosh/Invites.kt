@@ -69,12 +69,16 @@ class InviteLink(
 }
 
 /** Someone who used my link and is waiting for me to say yes. */
-class InviteRequest(val noiseKeyHex: String, val nostrPubHex: String, val name: String, val atMs: Long, val token: ByteArray) {
+class InviteRequest(val noiseKeyHex: String, val nostrPubHex: String, val name: String, val atMs: Long, val token: ByteArray,
+                    /** Came over Bluetooth, where nothing proves they saw my code (a QR request carries my code's one-time number). */
+                    val viaBluetooth: Boolean = false) {
     override fun equals(other: Any?) = other is InviteRequest && other.noiseKeyHex == noiseKeyHex && other.nostrPubHex == nostrPubHex &&
-        other.name == name && other.atMs == atMs && other.token.contentEquals(token)
+        other.name == name && other.atMs == atMs && other.token.contentEquals(token) && other.viaBluetooth == viaBluetooth
     override fun hashCode() = noiseKeyHex.hashCode()
     /** They scanned my code in person and added me (no link token). */
     val inPerson: Boolean get() = token.all { it == 0.toByte() }
+    /** Add back asks "only if you just showed them your code" first: anyone nearby can claim this. */
+    val needsConfirm: Boolean get() = inPerson && viaBluetooth
 }
 
 /** A request I sent with someone's link, waiting for their yes. */
@@ -155,7 +159,7 @@ class InviteBook(
     @Synchronized
     fun onAdded(p: FriendInvite, sessionNoiseKeyHex: String, myNoiseKeyHex: String?, isFriend: (String) -> Boolean): Boolean {
         if (p.kind != FriendInvite.ADDED || !p.noiseKeyHex.equals(sessionNoiseKeyHex, ignoreCase = true)) return false
-        return putInPerson(p.noiseKeyHex, p.nostrPubHex, p.name.trim(), myNoiseKeyHex, isFriend, replaceName = true)
+        return putInPerson(p.noiseKeyHex, p.nostrPubHex, p.name.trim(), myNoiseKeyHex, isFriend, replaceName = true, bluetooth = true)
     }
 
     /**
@@ -172,16 +176,19 @@ class InviteBook(
     /** An older app's "[FAVORITED]" note over Bluetooth from someone I haven't added: a request with no name yet. */
     @Synchronized
     fun onFavoritedNearby(noiseKeyHex: String, nostrPubHex: String, myNoiseKeyHex: String?, isFriend: (String) -> Boolean): Boolean =
-        putInPerson(noiseKeyHex, nostrPubHex, UNKNOWN_NAME, myNoiseKeyHex, isFriend, replaceName = false)
+        putInPerson(noiseKeyHex, nostrPubHex, UNKNOWN_NAME, myNoiseKeyHex, isFriend, replaceName = false, bluetooth = true)
 
-    private fun putInPerson(noise: String, nostr: String, name: String, me: String?, isFriend: (String) -> Boolean, replaceName: Boolean): Boolean {
+    private fun putInPerson(noise: String, nostr: String, name: String, me: String?, isFriend: (String) -> Boolean, replaceName: Boolean,
+                            bluetooth: Boolean = false): Boolean {
         if (noise == me || isFriend(noise)) return false
         val old = _requests.value.firstOrNull { it.noiseKeyHex == noise }
         val others = _requests.value.filterNot { it.noiseKeyHex == noise }
         if (old == null && others.size >= MAX_REQUESTS) return false
         val keepName = old != null && (!replaceName || name.isBlank())
         val r = InviteRequest(noise, nostr.ifEmpty { old?.nostrPubHex.orEmpty() }, if (keepName) old!!.name else name,
-            old?.atMs ?: clock(), old?.token ?: FriendInvite.NO_TOKEN)
+            old?.atMs ?: clock(), old?.token ?: FriendInvite.NO_TOKEN,
+            // Proven once (QR) stays proven; a Bluetooth claim alone stays unproven.
+            viaBluetooth = if (old == null) bluetooth else old.viaBluetooth && bluetooth)
         if (r != old) set(others + r)
         return old == null
     }

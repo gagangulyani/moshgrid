@@ -38,6 +38,10 @@
   a:focus-visible { outline: 3px solid #3DF2FF; outline-offset: 3px; }
   .small { font-size: 14px; color: #8A8A8A; }
   .bad { color: #FF8A80; }
+  h2 { font-size: 20px; margin: 28px 0 4px; }
+  ol { padding-left: 20px; }
+  li { margin: 6px 0; }
+  a { color: #3DF2FF; }
 </style>
 </head>
 <body>
@@ -45,9 +49,17 @@
   <img class="logo" src="/poi.svg" alt="">
   <h1 id="title">Add me on MoshGrid</h1>
   <p id="lead">Open this in MoshGrid to send a friend request. Once it's accepted, you can find each other at the gig, even with no signal.</p>
+  <a class="btn secondary" id="chrome" hidden>Open this page in Chrome</a>
+  <p class="small" id="chrome-why" hidden>This app's browser can't download MoshGrid or open it. Chrome can.</p>
   <a class="btn primary" id="open" href="moshgrid://add">Open in MoshGrid</a>
-  <a class="btn secondary" href="/#install">Get MoshGrid for Android (v{{VERSION}})</a>
-  <p class="small">Don't have it yet? Install it, then come back and tap this link again.</p>
+  <h2>Don't have MoshGrid yet?</h2>
+  <a class="btn secondary" id="get" href="/downloads/{{APK_ARM}}" download>Download MoshGrid for Android (v{{VERSION}}, {{SIZE_ARM}})</a>
+  <p class="small" id="copied" role="status"></p>
+  <ol class="small">
+    <li>Open the downloaded file and allow the install when Android asks.</li>
+    <li>Come back to this page and tap <b>Open in MoshGrid</b>, or tap the link in your chat again. If you closed this page, open MoshGrid and tap <b>Got an invite link? Paste it</b>.</li>
+  </ol>
+  <p class="small">Won't install? Get the <a href="/downloads/{{APK_UNI}}" download>version for all phones</a> ({{SIZE_UNI}}). More on the <a href="/#install">install page</a>.</p>
   <p class="small">This page never sends the invite code anywhere: it stays after the # in the address, which browsers keep on your phone.</p>
 </main>
 <script>
@@ -67,7 +79,43 @@
       var n = b.charCodeAt(89), name = decodeURIComponent(escape(b.substr(90, n)));
       if (name && name.length <= 64) document.getElementById("title").textContent = "Add " + name + " on MoshGrid";
     } catch (e) {}
-  } else {
+  }
+  if (ok || short) {
+    // Inside Instagram/Facebook/Messenger, downloads and app links often fail: offer Chrome first.
+    if (/FBAN|FBAV|Instagram|FB_IAB|Messenger/.test(navigator.userAgent)) {
+      var c = document.getElementById("chrome");
+      c.href = "intent://" + location.host + "/add#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" +
+        encodeURIComponent(location.href) + ";end";
+      c.hidden = false; document.getElementById("chrome-why").hidden = false;
+      // The intent link drops the fragment, so the invite goes with it as a copy too.
+      c.addEventListener("click", function () { copyInvite(); });
+    }
+    // Downloading copies the invite first, so the app can offer it after installing ("Paste it").
+    document.getElementById("get").addEventListener("click", function (e) {
+      var a = this; e.preventDefault();
+      copyInvite().then(function (done) {
+        var note = document.getElementById("copied");
+        note.textContent = done ? "Your invite is copied. After installing, MoshGrid can paste it for you."
+                                : "Downloading. After installing, come back here and tap Open in MoshGrid.";
+        location.href = a.href;
+      });
+    });
+  }
+  function copyInvite() {
+    var text = location.origin + "/add#" + code;
+    function fallback() {
+      try {
+        var t = document.createElement("textarea"); t.value = text; t.setAttribute("readonly", "");
+        t.style.position = "fixed"; t.style.opacity = "0"; document.body.appendChild(t); t.select();
+        var done = document.execCommand("copy"); document.body.removeChild(t); return done;
+      } catch (e) { return false; }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallback(); });
+    }
+    return Promise.resolve(fallback());
+  }
+  if (!ok && !short) {
     document.getElementById("title").textContent = "This invite link is broken";
     document.getElementById("lead").className = "bad";
     document.getElementById("lead").textContent = "Part of the link is missing. Ask your friend to send it again, and copy all of it.";

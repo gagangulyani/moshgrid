@@ -50,8 +50,15 @@ missing = [k for k in ("name", "contact", "bio") if not str(owner.get(k, "")).st
 assert not missing, f"website/owner.json is missing: {missing}"
 contact = owner["contact"].strip()
 CONTACT_HREF = ("mailto:" + contact) if "@" in contact and "://" not in contact else contact
+# One footer on every page: everything important, one tap away.
+FOOTER_LINKS = " · ".join(f'<a href="{href}">{label}</a>' for href, label in [
+    ("/", "Home"), ("/#install", "Get the app"), ("/screens", "Screenshots"), ("/changes", "Version history"),
+    ("/#install", "Verify a download"), ("/privacy", "Privacy policy"), ("/terms", "Terms of use"),
+    (html_escape(CONTACT_HREF), "Contact"), ("https://github.com/gagangulyani/moshgrid", "Source on GitHub"),
+    ("https://github.com/gagangulyani/moshgrid/releases", "All releases"),
+])
 html = (SITE / "index.template.html").read_text()
-values = {"P1": p1, "P2": p2, "VERSION": VERSION, "APK_ARM": arm.name, "APK_UNI": uni.name, "SRC_ZIP": src.name,
+values = {"FOOTER_LINKS": FOOTER_LINKS, "P1": p1, "P2": p2, "VERSION": VERSION, "APK_ARM": arm.name, "APK_UNI": uni.name, "SRC_ZIP": src.name,
           "SIZE_ARM": mb(arm), "SIZE_UNI": mb(uni), "SIZE_SRC": mb(src), "SHA_ARM": sha(arm), "SHA_UNI": sha(uni),
           "CERT_SHA": ":".join(cert[i:i + 2] for i in range(0, len(cert), 2)).upper()}
 for k, v in values.items():
@@ -73,7 +80,10 @@ html = versioned(html)
 (DIST / "index.html").write_text(html)
 
 # Invite links land here (https://moshgrid.vercel.app/add#code); the code stays in the fragment.
-add = (SITE / "add.template.html").read_text().replace("{{VERSION}}", VERSION)
+add = (SITE / "add.template.html").read_text()
+for k in ("VERSION", "APK_ARM", "APK_UNI", "SIZE_ARM", "SIZE_UNI"):
+    add = add.replace("{{" + k + "}}", values[k])
+assert "{{" not in add, re.findall(r"\{\{\w+\}\}", add)
 (DIST / "add.html").write_text(versioned(add))
 
 # Socials codes land here (https://moshgrid.vercel.app/s#…); the links stay in the fragment.
@@ -83,7 +93,7 @@ add = (SITE / "add.template.html").read_text().replace("{{VERSION}}", VERSION)
 # the build stops if any of it is missing, so a placeholder can never go live.
 legal = {"OWNER_NAME": html_escape(owner["name"].strip()), "CONTACT": html_escape(contact),
          "CONTACT_HREF": html_escape(CONTACT_HREF),
-         "LEGAL_DATE": LEGAL_DATE,
+         "LEGAL_DATE": LEGAL_DATE, "FOOTER_LINKS": FOOTER_LINKS,
          "LEGAL_STYLE": (SITE / "legal.css.html").read_text()}
 for page in ("privacy", "terms"):
     text = (SITE / f"{page}.template.html").read_text()
@@ -93,7 +103,7 @@ for page in ("privacy", "terms"):
     (DIST / f"{page}.html").write_text(versioned(text))
 
 # Screenshots of the main features (https://moshgrid.vercel.app/screens), linked from the home page.
-screens = (SITE / "screens.template.html").read_text().replace("{{VERSION}}", VERSION).replace("{{CONTACT_HREF}}", html_escape(CONTACT_HREF))
+screens = (SITE / "screens.template.html").read_text().replace("{{VERSION}}", VERSION).replace("{{CONTACT_HREF}}", html_escape(CONTACT_HREF)).replace("{{FOOTER_LINKS}}", FOOTER_LINKS)
 assert "{{" not in screens, re.findall(r"\{\{\w+\}\}", screens)
 (DIST / "screens.html").write_text(versioned(screens))
 
@@ -105,6 +115,7 @@ def _version_html(v):
     items = "".join(f"<li>{html_escape(d)}</li>" for d in v["details"])
     return f'  <h2 id="v{html_escape(v["version"])}">{html_escape(v["version"])} <span class="meta">{html_escape(v["date"])}</span></h2>\n  <ul>{items}</ul>\n'
 changes = (SITE / "changes.template.html").read_text().replace("{{LEGAL_STYLE}}", legal["LEGAL_STYLE"]) \
+    .replace("{{FOOTER_LINKS}}", FOOTER_LINKS) \
     .replace("{{VERSIONS}}", "".join(_version_html(v) for v in CHANGES))
 assert "{{" not in changes, re.findall(r"\{\{\w+\}\}", changes)
 (DIST / "changes.html").write_text(versioned(changes))
