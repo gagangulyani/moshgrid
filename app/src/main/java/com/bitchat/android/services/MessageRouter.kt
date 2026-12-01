@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.bitchat.android.favorites.FavoriteControlMessage
 import com.bitchat.android.mesh.MeshService
+import com.bitchat.android.model.DeliveryStatus
 import com.bitchat.android.model.ReadReceipt
 import com.bitchat.android.mosh.MessageStatusTimes
 import com.bitchat.android.nostr.NostrTransport
@@ -187,6 +188,8 @@ class MessageRouter private constructor(
                 }
             } ?: return null
         watch.sent(messageID, conversationID, path, content, nickname)
+        // Handed to the relay: no mesh ack will move it off "Sending". Never downgrades Delivered/Read.
+        if (path == RoutePath.INTERNET) AppStateStore.updatePrivateMessageStatus(messageID, DeliveryStatus.Sent)
         Log.d(TAG, "Routed PM via $path msg_id=${messageID.take(8)}…")
         return path
     }
@@ -333,7 +336,7 @@ class MessageRouter private constructor(
      * One scheduler pass over the outbox: expire old entries, flush what can be sent,
      * and re-initiate handshakes (with backoff) for peers that are connected but have
      * no established session yet. Then the fallback race: a sent message with no receipt
-     * inside its window goes out once more, same ID, on the next untried path, or is given up.
+     * inside its window goes out once more, same ID, on the next untried path that is usable now.
      */
     @Synchronized
     internal fun tickOutbox(nowMs: Long = clock()) {
@@ -345,16 +348,12 @@ class MessageRouter private constructor(
             val resolution = ContactDirectory.resolve(conversationID)
             val meshTarget = resolution.meshPeerID
 
-            if (meshTarget != null && isReady(mesh, meshTarget)) {
+            if (PathChooser.order(linkSnapshot(meshTarget, resolution.noiseKeyHex ?: conversationID)).isNotEmpty()) {
                 flushOutboxFor(conversationID)
-                return@forEach
+                if (outbox[conversationID].isNullOrEmpty()) return@forEach
             }
-            if (canSendViaNostr(resolution.noiseKeyHex ?: conversationID)) {
-                flushOutboxFor(conversationID)
-                return@forEach
-            }
-            // Peer visible but no session: retry the handshake with backoff.
-            if (meshTarget != null && isConnected(mesh, meshTarget)) {
+            // Still queued. Peer visible but no session: retry the handshake with backoff.
+            if (meshTarget != null && isConnected(mesh, meshTarget) && !isReady(mesh, meshTarget)) {
                 kickHandshake(conversationID, meshTarget, immediate = false)
             }
         }
@@ -363,8 +362,9 @@ class MessageRouter private constructor(
             val meshTarget = resolution.meshPeerID ?: due.peerId.takeIf { ContactIdentityResolver.isMeshPeerId(it) }
             val nostrTarget = resolution.noiseKeyHex ?: due.peerId
             val path = sendOnBestPath(due.content, due.recipientNickname, due.messageId, due.peerId, meshTarget, nostrTarget, due.tried)
-            if (path == null) {
-                Log.d(TAG, "No receipt and no untried path; giving up msg_id=${due.messageId.take(8)}…")
+            // Every path tried: give up. Otherwise wait for an untried path; WATCH_TTL_MS ends the wait.
+            if (path == null && due.tried.containsAll(RoutePath.entries)) {
+                Log.d(TAG, "No receipt on any path; giving up msg_id=${due.messageId.take(8)}…")
                 watch.giveUp(due.messageId)
             }
         }

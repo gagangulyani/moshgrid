@@ -5,6 +5,7 @@ import android.os.Build
 import com.bitchat.android.identity.SecureIdentityStateManager
 import com.bitchat.android.mesh.MeshService
 import com.bitchat.android.mesh.PeerInfo
+import com.bitchat.android.model.BitchatMessage
 import com.bitchat.android.model.DeliveryStatus
 import com.bitchat.android.mosh.MessageStatusTimes
 import org.junit.After
@@ -62,6 +63,8 @@ class MessageRouterTest {
 
         MessageRouter.disableSchedulerForTesting = true
         MessageRouter.resetForTesting()
+        AppStateStore.resumePrivateConversationsAfterPanic()
+        AppStateStore.clear()
         fakeTime = 1_000_000L
         expired.clear()
 
@@ -83,6 +86,7 @@ class MessageRouterTest {
         MessageRouter.disableSchedulerForTesting = false
         ContactDirectory.identityManagerProvider = { SecureIdentityStateManager(it) }
         MessageStatusTimes.clear()
+        AppStateStore.clear()
     }
 
     @Test
@@ -251,8 +255,13 @@ class MessageRouterTest {
         router.tickOutbox()
 
         assertEquals(1, nostrSends.size)
-        assertEquals(0, router.watch.size)
         verify(mesh, times(1)).sendPrivateMessageVia(any(), any(), any(), any(), any())
+
+        // Wi-Fi was never tried, so the entry waits; WATCH_TTL_MS after the last copy ends it.
+        monoTime = start + 6_000 + DeliveryWatch.WATCH_TTL_MS + 1
+        router.tickOutbox()
+        assertEquals(1, nostrSends.size)
+        assertEquals(0, router.watch.size)
     }
 
     @Test
@@ -288,6 +297,9 @@ class MessageRouterTest {
         }
 
         assertTrue(nostrSends.isEmpty())
+        monoTime = start + DeliveryWatch.WATCH_TTL_MS + 1
+        router.tickOutbox()
+        assertTrue(nostrSends.isEmpty())
         assertEquals(0, router.watch.size)
     }
 
@@ -320,6 +332,118 @@ class MessageRouterTest {
         verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-queued")
         assertEquals(1, router.watch.size)
     }
+
+    @Test
+    fun `handshake keeps retrying while a mutual friend's internet is down`() {
+        peerConnectedNoSession()
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = false).copy(internetAllowed = true, nostrReachable = true) }
+        assertEquals(MessageRouter.RouteResult.QUEUED, router.sendPrivate("hi", peerID, "peer", "msg-hs-net"))
+        verify(mesh, times(1)).initiateNoiseHandshake(peerID)
+
+        fakeTime += 6_000
+        router.tickOutbox()
+        verify(mesh, times(2)).initiateNoiseHandshake(peerID)
+    }
+
+    @Test
+    fun `handshake keeps retrying when the flush could not send`() {
+        peerConnectedNoSession()
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true) }
+        whenever(mesh.sendPrivateMessageVia(any(), any(), any(), any(), any())).thenReturn(false)
+        assertEquals(MessageRouter.RouteResult.QUEUED, router.sendPrivate("hi", peerID, "peer", "msg-hs-refused"))
+        verify(mesh, times(1)).initiateNoiseHandshake(peerID)
+
+        fakeTime += 6_000
+        router.tickOutbox()
+        verify(mesh, times(2)).initiateNoiseHandshake(peerID)
+    }
+
+    @Test
+    fun `overdue copy waits for the internet instead of giving up`() {
+        var links = snapshot(bleReady = true)
+        router.linkSnapshot = { _, _ -> links }
+        val start = monoTime
+        router.sendPrivate("hi", peerID, "peer", "msg-wait")
+
+        links = snapshot(bleReady = false).copy(internetAllowed = true, nostrReachable = true)
+        for (at in listOf(6_000L, 8_000L, 10_000L)) {
+            monoTime = start + at
+            router.tickOutbox()
+        }
+        assertTrue(nostrSends.isEmpty())
+        assertEquals(1, router.watch.size)
+
+        links = snapshot(bleReady = false, internet = true)
+        monoTime = start + 12_000
+        router.tickOutbox()
+        monoTime = start + 14_000
+        router.tickOutbox()
+
+        assertEquals(1, nostrSends.size)
+        assertEquals("msg-wait", nostrSends[0][3])
+        verify(mesh, times(1)).sendPrivateMessageVia(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `gives up once every path was tried`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true, wifiReady = true, internet = true) }
+        val start = monoTime
+        router.sendPrivate("hi", peerID, "peer", "msg-all")
+
+        monoTime = start + 6_000
+        router.tickOutbox() // Bluetooth copy
+        monoTime = start + 12_000
+        router.tickOutbox() // internet copy
+        monoTime = start + 24_000
+        router.tickOutbox() // nothing left
+
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.WIFI_AWARE, "hi", peerID, "peer", "msg-all")
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-all")
+        assertEquals(1, nostrSends.size)
+        assertEquals(0, router.watch.size)
+    }
+
+    @Test
+    fun `internet send from a flush marks the message sent`() {
+        AppStateStore.addPrivateMessage(peerID, storedMessage("msg-flush-net", DeliveryStatus.Sending))
+        var links = snapshot(bleReady = false)
+        router.linkSnapshot = { _, _ -> links }
+        assertEquals(MessageRouter.RouteResult.QUEUED, router.sendPrivate("hi", peerID, "peer", "msg-flush-net"))
+
+        links = snapshot(bleReady = false, internet = true)
+        router.tickOutbox()
+
+        assertEquals(1, nostrSends.size)
+        assertEquals(DeliveryStatus.Sent, statusOf("msg-flush-net"))
+    }
+
+    @Test
+    fun `internet re-send does not downgrade a delivered message`() {
+        val delivered = DeliveryStatus.Delivered("peer", Date(1))
+        AppStateStore.addPrivateMessage(peerID, storedMessage("msg-delivered", delivered))
+        var links = snapshot(bleReady = true)
+        router.linkSnapshot = { _, _ -> links }
+        router.sendPrivate("hi", peerID, "peer", "msg-delivered")
+
+        links = snapshot(bleReady = false, internet = true)
+        monoTime += DeliveryWatch.NEARBY_CONFIRM_MS
+        router.tickOutbox()
+
+        assertEquals(1, nostrSends.size)
+        assertEquals(delivered, statusOf("msg-delivered"))
+    }
+
+    private fun storedMessage(id: String, status: DeliveryStatus) = BitchatMessage(
+        id = id,
+        sender = "me",
+        content = "hi",
+        timestamp = Date(1),
+        isPrivate = true,
+        deliveryStatus = status
+    )
+
+    private fun statusOf(id: String): DeliveryStatus? =
+        AppStateStore.privateMessages.value.values.flatten().single { it.id == id }.deliveryStatus
 
     private fun snapshot(
         bleReady: Boolean,
