@@ -13,7 +13,9 @@ class ChangesTest {
     @Test fun parsesNewestFirstWithHighlights() {
         val all = Changes.parse(json)
         assertTrue(all.size >= 17)
-        assertEquals("1.6.0", all.first().version)
+        // The newest entry is the version being built, so a release can't ship without its history.
+        val versionName = Regex("""versionName = "([^"]+)"""").find(File("build.gradle.kts").readText())!!.groupValues[1]
+        assertEquals(versionName.removeSuffix("-moshgrid"), all.first().version)
         assertTrue(all.all { it.highlights.isNotEmpty() && it.highlights.size <= 5 && it.details.isNotEmpty() })
     }
 
@@ -26,6 +28,7 @@ class ChangesTest {
     @Test fun showsWhatsNewOnlyAfterAnUpdate() {
         assertTrue(Changes.showAfterUpdate(lastSeen = "1.5.0", current = "1.6.0-moshgrid"))
         assertEquals(false, Changes.showAfterUpdate(lastSeen = null, current = "1.6.0"))        // fresh install: no pop-up
+        assertTrue(Changes.showAfterUpdate(lastSeen = "1.6.0", current = "1.7.0"))              // 1.7.0 drops the suffix
         assertEquals(false, Changes.showAfterUpdate(lastSeen = "1.6.0", current = "1.6.0-moshgrid"))
     }
 

@@ -66,8 +66,9 @@ object MoshFlash {
         when (f.kind) {
             FindFlash.ASK -> if (book.onAsk(from, f)) notifyAsk(context, from, f)
             FindFlash.STOP -> {
+                // Only this ask's prompt goes: a late stop for an older ask must not hide a newer one.
+                if (book.stopClearsPrompt(from, f.flashId)) NotificationManagerCompat.from(context).cancel(notificationId(from))
                 val ended = book.onStop(from, f.flashId)
-                NotificationManagerCompat.from(context).cancel(notificationId(from))
                 if (ended && _active.value?.flashId == f.flashId) _active.value = null
                 updateOut(from, f.flashId, OutState.STOPPED)
             }
@@ -76,10 +77,18 @@ object MoshFlash {
         }
     }
 
-    /** "Flash my screen": start the flash and tell the seeker. */
+    /**
+     * "Flash my screen": start the flash and tell the seeker. [flashId] must match the waiting ask, so
+     * another app opening MoshGrid with a made-up extra can't start it. Null only from the debug hook.
+     */
     @Synchronized
-    fun accept(context: Context, from: String): Boolean {
-        val ask = book.accept(from) ?: return false
+    fun accept(context: Context, from: String, flashId: String?): Boolean {
+        val id = flashId ?: book.pending(from)?.flashId ?: return false
+        val (ask, replaced) = book.acceptReplacing(from, id) ?: return false
+        // Flashing for someone else until now: tell them it stopped.
+        replaced?.takeIf { it.first != from || it.second.flashId != ask.flashId }?.let { (peer, f) ->
+            MoshRuntime.sender.send(FindFlash(f.flashId, FindFlash.STOP, 0, System.currentTimeMillis()), peer)
+        }
         NotificationManagerCompat.from(context).cancel(notificationId(from))
         _active.value = Active(from, nameOf(from), ask.flashId, ask.color)
         MoshRuntime.sender.send(FindFlash(ask.flashId, FindFlash.FLASHING, ask.color, System.currentTimeMillis()), from)
@@ -105,14 +114,15 @@ object MoshFlash {
     /** Called about once a second by the flash page: the flash ends by itself after 10 minutes. */
     @Synchronized
     fun checkExpiry() {
-        if (_active.value != null && book.active() == null) endMine()
+        if (_active.value != null && book.expired()) endMine()
     }
 
     /** The notification (or its "Flash my screen" button) opened the app. */
     fun onOpenedFromNotification(context: Context, intent: Intent?) {
         val from = intent?.getStringExtra(EXTRA_FLASH_FROM) ?: return
-        intent.removeExtra(EXTRA_FLASH_FROM)
-        accept(context, from)
+        val flashId = intent.getStringExtra(EXTRA_FLASH_ID)
+        intent.removeExtra(EXTRA_FLASH_FROM); intent.removeExtra(EXTRA_FLASH_ID)
+        if (flashId != null) accept(context, from, flashId)
     }
 
     private fun updateOut(peer: String, flashId: String, state: OutState) {
@@ -141,7 +151,7 @@ object MoshFlash {
         val id = notificationId(from)
         // Straight to the activity (no trampoline, Android 12+): opening it is the one-tap "yes".
         val flash = PendingIntent.getActivity(context, id,
-            Intent(context, MainActivity::class.java).putExtra(EXTRA_FLASH_FROM, from)
+            Intent(context, MainActivity::class.java).putExtra(EXTRA_FLASH_FROM, from).putExtra(EXTRA_FLASH_ID, f.flashId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notNow = PendingIntent.getBroadcast(context, id,
@@ -169,6 +179,7 @@ object MoshFlash {
 
     const val CHANNEL_ID = "mosh_find_flash"
     const val EXTRA_FLASH_FROM = "moshgrid_flash_from"
+    const val EXTRA_FLASH_ID = "moshgrid_flash_id"
     private const val NOTIFICATION_BASE = 0x464C0000
 }
 

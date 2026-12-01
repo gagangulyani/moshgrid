@@ -69,4 +69,32 @@ class FlashBookTest {
         assertEquals("f1", book.end()?.second?.flashId)
         assertNull(book.active())
     }
+
+    @Test fun `ending after the 10 minutes still returns the flash so the seeker is told`() {
+        book.onAsk(jo, ask()); book.accept(jo)
+        now += 600_001
+        assertEquals("f1", book.end()?.second?.flashId)
+    }
+
+    @Test fun `accepting a second friend returns the flash it replaces`() {
+        val sam = "8899aabbccddeeff"
+        book.onAsk(jo, ask("f1")); book.accept(jo)
+        book.onAsk(sam, ask("f2"))
+        val (accepted, replaced) = book.acceptReplacing(sam, "f2")!!
+        assertEquals("f2", accepted.flashId)
+        assertEquals(jo to "f1", replaced?.let { it.first to it.second.flashId })
+    }
+
+    @Test fun `accept needs the flash id of the pending ask`() {
+        book.onAsk(jo, ask("f1"))
+        assertNull(book.acceptReplacing(jo, "other"))
+        assertEquals("f1", book.pending(jo)?.flashId)
+    }
+
+    @Test fun `a stop for an older ask leaves the newer prompt`() {
+        book.onAsk(jo, ask("f2"))
+        assertFalse(book.onStop(jo, "f1"))
+        assertEquals("f2", book.pending(jo)?.flashId)
+        assertFalse(book.stopClearsPrompt(jo, "f1"))
+    }
 }

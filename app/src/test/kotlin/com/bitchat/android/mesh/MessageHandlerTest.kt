@@ -437,6 +437,17 @@ class MessageHandlerTest {
     }
 
     @Test
+    fun `a copy opened by a transport that has no handler any more is handled here`() = runBlocking {
+        val plaintext = NoisePayload(NoisePayloadType.DELIVERED, "id-z".toByteArray()).encode()
+        CrossTransportNoise.register("WIFI") { _, _ -> NoiseDecryptionResult(plaintext, authenticatedSession) }
+        handler.transportId = "BLE"
+        whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(null)
+
+        assertTrue(handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link")))
+        verify(delegate).onDeliveryAckReceived("id-z", peerID)
+    }
+
+    @Test
     fun `a second copy of an opened packet is dropped without proving liveness or counting as a failure`() = runBlocking {
         val plaintext = NoisePayload(NoisePayloadType.DELIVERED, "id-y".toByteArray()).encode()
         handler.transportId = "BLE"

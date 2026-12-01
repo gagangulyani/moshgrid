@@ -18,6 +18,12 @@ class CloseModeTest {
         assertFalse(CloseMode().update(gpsClose = false, gpsStale = true, band = SignalBand.NEARBY, nowMs = 0))
     }
 
+    @Test fun `a flash I asked for keeps it on`() {
+        val m = CloseMode()
+        m.update(true, false, SignalBand.NONE, 0)
+        assertTrue(m.update(false, false, SignalBand.NEARBY, 60_000, flashOn = true))
+    }
+
     @Test fun `it stays on for 20 s after the reason goes`() {
         val m = CloseMode()
         m.update(true, false, SignalBand.NONE, 0)

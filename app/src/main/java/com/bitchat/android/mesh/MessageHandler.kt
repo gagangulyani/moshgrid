@@ -84,7 +84,8 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                     val by = outcome.byTransportId
                     // Sealed under the other transport's session: that transport handles it, so acks,
                     // peer state and nicknames use the session and peers it belongs to.
-                    if (by != null && by != transportId) return CrossTransportNoise.handOff(by, routed, outcome.result)
+                    // If that transport is gone, handle it here rather than lose it (the key is already remembered).
+                    if (by != null && by != transportId && CrossTransportNoise.handOff(by, routed, outcome.result)) return true
                     outcome.result
                 }
                 // Already handled through another copy; a copy proves nothing new about liveness.

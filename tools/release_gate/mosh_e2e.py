@@ -76,7 +76,8 @@ class Phone:
 
     def nodes(self) -> list[tuple[str, list[int], str]]:
         # One adb round trip: dump, then print it (was two).
-        xml = self.sh("uiautomator dump /sdcard/mosh_e2e.xml >/dev/null && cat /sdcard/mosh_e2e.xml")
+        # The old file is removed first, so a failed dump can never be read as the current screen.
+        xml = self.sh("rm -f /sdcard/mosh_e2e.xml; uiautomator dump /sdcard/mosh_e2e.xml >/dev/null && cat /sdcard/mosh_e2e.xml")
         out = []
         for n in re.findall(r"<node [^>]*>", xml):
             t = (re.search(r' text="([^"]*)"', n) or [0, ""])[1] or (re.search(r'content-desc="([^"]*)"', n) or [0, ""])[1]
@@ -300,10 +301,6 @@ def cancel_all(r: Run):
     both(r, lambda p: p.hook("mosh_help", action="cancel"))
 
 
-def bluetooth_link_impossible(r: Run) -> bool:
-    """Two emulators have no Bluetooth link to each other; checks that need one are skipped, not failed or waited out."""
-    return r.a.is_emulator() and r.b.is_emulator()
-
 
 def help_seen(r: Run, receiver: Phone, sender: Phone):
     return receiver.state_of(sender).get("help_active")
@@ -402,10 +399,6 @@ def sc_back_to_bluetooth(r: Run):
     def mesh():
         rt = a.hook("mosh_help", action="raise").get("routes", {}).get(b.peer_id)
         return rt if rt in ("MESH", "MESH_AND_NOSTR") else None
-    if bluetooth_link_impossible(r) and not wait(mesh, 30, 10):
-        r.skip("sends go over Bluetooth again", "two emulators have no Bluetooth link to each other")
-        a.hook("mosh_help", action="cancel")
-        return
     r.check("sends go over Bluetooth again", wait(mesh, 240, 30))
     a.hook("mosh_help", action="cancel")
     wait(lambda: not help_seen(r, b, a), 120)
@@ -1410,8 +1403,7 @@ def sc_fallback_to_internet(r: Run):
 
     def order():
         return a.hook("route_state", peer=b.peer_id).get("order", [])
-    first = wait(lambda: (lambda o: o if o[:1] == ["BLUETOOTH"] else None)(order()),
-                 20 if bluetooth_link_impossible(r) else 120, 5)
+    first = wait(lambda: (lambda o: o if o[:1] == ["BLUETOOTH"] else None)(order()), 120, 5)
     if not first:
         r.skip("fallback over the relay", f"A never listed B over Bluetooth (no Bluetooth link between these devices): {order()}")
         return
@@ -1426,8 +1418,9 @@ def sc_fallback_to_internet(r: Run):
 
         def my_ids() -> set[str]:
             return {x.get("id") for x in a.hook("chat_media", peer=b.peer_id).get("messages", []) if x.get("type") == "Message"}
-        before = my_ids()
+        # The chat's history loads when it opens, so take "before" with the chat open.
         open_chat(a, b)
+        before = my_ids()
         a.tap("Message"); a.sh(f"input text {text}"); time.sleep(0.5); a.tap("Send")
         sent_at = time.time()
         a.sh("input keyevent 4")

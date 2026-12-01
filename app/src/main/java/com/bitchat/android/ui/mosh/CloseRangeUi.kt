@@ -85,6 +85,7 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
         onDispose { release?.invoke() }
     }
     val heading by rememberUpdatedState(compass.headingDeg)
+    val compassUsable by rememberUpdatedState(compass.available && !compass.needsCalibration)
     val headings = remember { ArrayDeque<Pair<Long, Double>>() }
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var sweepStart by remember { mutableStateOf<Long?>(null) }
@@ -95,6 +96,8 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
             now = SystemClock.elapsedRealtime()
             heading?.let { h -> headings.addLast(now to h) }
             while (headings.isNotEmpty() && now - headings.first().first > SweepBearing.TURN_MS + 2_000) headings.removeFirst()
+            // A sweep with an unsure compass would give a confident wrong arrow: stop it.
+            if (!compassUsable) sweepStart = null
             sweepStart?.let { start ->
                 val turned = headings.filter { it.first >= start }
                 sweepSectors = turned.map { SweepBearing.sectorOf(it.second) }.toSet().size
@@ -168,8 +171,6 @@ private fun FlashAsk(peerID: String, name: String) {
     var failed by remember { mutableStateOf(false) }
     var wall by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(mine?.state) { while (true) { wall = System.currentTimeMillis(); delay(1_000) } }
-    // Leaving the page (found them, or gave up) stops their flash.
-    DisposableEffect(peerID) { onDispose { MoshFlash.stopAsking(peerID) } }
     val colourName = FLASH_COLOURS.firstOrNull { it.first == (mine?.color ?: colour) }?.second?.lowercase() ?: ""
     Text("Make $name's phone flash", fontSize = 16.sp, fontWeight = FontWeight.Bold)
     Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {

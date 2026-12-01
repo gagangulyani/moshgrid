@@ -1013,8 +1013,14 @@ private fun FindingView(
     // Inside GPS error the arrow can't know a direction: switch to Bluetooth signal guidance (friends only).
     val signal = rememberCloseRangeReading(peerID)
     val closeMode = remember { com.bitchat.android.mosh.CloseMode() }
+    val flashOut by com.bitchat.android.mosh.MoshFlash.outgoing.collectAsState()
+    val flashOn = peerID != null && flashOut[peerID]?.state.let {
+        it == com.bitchat.android.mosh.MoshFlash.OutState.ASKING || it == com.bitchat.android.mosh.MoshFlash.OutState.FLASHING
+    }
     val closeRange = peerID != null && closeMode.update(close, stale || target == null || me == null,
-        signal?.band ?: com.bitchat.android.mosh.SignalBand.NONE, android.os.SystemClock.elapsedRealtime())
+        signal?.band ?: com.bitchat.android.mosh.SignalBand.NONE, android.os.SystemClock.elapsedRealtime(), flashOn)
+    // Leaving this page (found them, or gave up) stops a flash I asked for; switching views inside it doesn't.
+    if (peerID != null) DisposableEffect(peerID) { onDispose { com.bitchat.android.mosh.MoshFlash.stopAsking(peerID) } }
     // Buzz once when they come within 20 m, then switch off.
     LaunchedEffect(buzz, close) {
         if (buzz && close && !stale) { vibrate(context); buzz = false }

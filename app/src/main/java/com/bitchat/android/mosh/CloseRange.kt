@@ -202,8 +202,9 @@ object CloseRangeSignal {
 class CloseMode {
     private var lastReasonMs: Long? = null
 
-    fun update(gpsClose: Boolean, gpsStale: Boolean, band: SignalBand, nowMs: Long): Boolean {
-        if ((gpsClose && !gpsStale) || band == SignalBand.CLOSE || band == SignalBand.VERY_CLOSE) lastReasonMs = nowMs
+    /** [flashOn]: a flash I asked for is on its way or on; the friend is being looked for right now. */
+    fun update(gpsClose: Boolean, gpsStale: Boolean, band: SignalBand, nowMs: Long, flashOn: Boolean = false): Boolean {
+        if ((gpsClose && !gpsStale) || band == SignalBand.CLOSE || band == SignalBand.VERY_CLOSE || flashOn) lastReasonMs = nowMs
         val last = lastReasonMs ?: return false
         return nowMs - last <= HOLD_MS
     }

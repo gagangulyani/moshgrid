@@ -56,7 +56,8 @@ fun FlashScreen(flash: MoshFlash.Active) {
     }
     val torch = remember { Torch(context) }
     var elapsed by remember { mutableLongStateOf(0L) }
-    var visible by remember { mutableLongStateOf(1L) }
+    val lifecycleNow = LocalLifecycleOwner.current.lifecycle
+    var visible by remember { mutableLongStateOf(if (lifecycleNow.currentState.isAtLeast(Lifecycle.State.STARTED)) 1L else 0L) }
     val on = flashFrameOn(elapsed, reduced)
     val colour = Color(0xFF000000.toInt() or flash.color)
 

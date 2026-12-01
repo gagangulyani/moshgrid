@@ -31,22 +31,36 @@ class FlashBook(private val clock: () -> Long) {
 
     @Synchronized fun pending(from: String): FindFlash? = pending[from]
 
-    @Synchronized fun accept(from: String): FindFlash? {
-        val ask = pending.remove(from) ?: return null
+    /** True when a stop for [flashId] is about the ask now waiting (so its prompt should go). */
+    @Synchronized fun stopClearsPrompt(from: String, flashId: String): Boolean = pending[from]?.flashId == flashId
+
+    @Synchronized fun accept(from: String): FindFlash? = pending[from]?.let { acceptReplacing(from, it.flashId)?.first }
+
+    /**
+     * Starts the flash for the ask [flashId] from [from] (it must be the one waiting), and returns it
+     * with the flash it replaces, if any (that friend must be told it stopped).
+     */
+    @Synchronized fun acceptReplacing(from: String, flashId: String): Pair<FindFlash, Pair<String, FindFlash>?>? {
+        val ask = pending[from]?.takeIf { it.flashId == flashId } ?: return null
+        pending.remove(from)
+        val replaced = active?.let { it.first to it.second }
         active = Triple(from, ask, clock())
-        return ask
+        return ask to replaced
     }
 
     @Synchronized fun decline(from: String): FindFlash? = pending.remove(from)
 
     @Synchronized fun active(): Pair<String, FindFlash>? {
         val a = active ?: return null
-        if (clock() - a.third > MAX_FLASH_MS) { active = null; return null }
+        if (clock() - a.third > MAX_FLASH_MS) return null
         return a.first to a.second
     }
 
-    /** Ends the flash that is on, if any, and returns it (to tell the seeker). */
-    @Synchronized fun end(): Pair<String, FindFlash>? = active().also { active = null }
+    /** Ends the flash that is on (or just ran out), if any, and returns it (to tell the seeker). */
+    @Synchronized fun end(): Pair<String, FindFlash>? = active?.let { it.first to it.second }.also { active = null }
+
+    /** The flash ran past [MAX_FLASH_MS] and must be ended. */
+    @Synchronized fun expired(): Boolean = active?.let { clock() - it.third > MAX_FLASH_MS } == true
 
     private fun remember(set: LinkedHashSet<String>, key: String): Boolean {
         val added = set.add(key)

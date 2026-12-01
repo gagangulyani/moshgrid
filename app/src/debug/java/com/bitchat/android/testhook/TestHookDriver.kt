@@ -315,7 +315,7 @@ object TestHookDriver {
                 ok("flash_state").put("asked", asked).put("flashing_here", active != null)
                     .put("out", com.bitchat.android.mosh.MoshFlash.outgoing.value[peer]?.state?.name ?: "")
             }
-            "flash_accept" -> ok("flash_accept").put("accepted", com.bitchat.android.mosh.MoshFlash.accept(context, intent.requiredString("peer")))
+            "flash_accept" -> ok("flash_accept").put("accepted", com.bitchat.android.mosh.MoshFlash.accept(context, intent.requiredString("peer"), null))
             "flash_stop" -> { com.bitchat.android.mosh.MoshFlash.endMine(); ok("flash_stop") }
             "ring_answer" -> {
                 com.bitchat.android.mosh.MoshRings.answer(context, intent.getStringExtra("reply")?.toIntOrNull() ?: com.bitchat.android.mosh.Ring.REPLY_ON_MY_WAY)
