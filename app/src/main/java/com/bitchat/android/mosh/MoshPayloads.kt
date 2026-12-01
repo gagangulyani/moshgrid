@@ -301,8 +301,8 @@ object MoshCodec {
             p.name.isNotBlank() && fits(p.name, MAX_LABEL_BYTES) && p.atMs > 0
         is Ring -> validId(p.ringId) && p.kind in Ring.RING..Ring.RECEIVED && p.reason in 0..3 && p.reply in 0..2 &&
             (p.groupId.isEmpty() || validId(p.groupId)) && p.atMs > 0
-        is FindFlash -> validId(p.flashId) && p.kind in FindFlash.ASK..FindFlash.NOT_NOW &&
-            p.color in FindFlash.PALETTE && p.atMs > 0
+        is FindFlash -> validId(p.flashId) && p.kind in FindFlash.ASK..FindFlash.NOT_NOW && p.atMs > 0 &&
+            (p.color in FindFlash.PALETTE || (p.color == 0 && (p.kind == FindFlash.STOP || p.kind == FindFlash.NOT_NOW)))
         // A JPEG starts FF D8 FF. Whether it really decodes to a small square is checked before it is kept.
         is ProfilePhoto -> p.updatedAtMs > 0 && p.jpeg.size <= MAX_PHOTO_BYTES && (p.jpeg.isEmpty() ||
             (p.jpeg.size >= 3 && p.jpeg[0] == 0xFF.toByte() && p.jpeg[1] == 0xD8.toByte() && p.jpeg[2] == 0xFF.toByte()))

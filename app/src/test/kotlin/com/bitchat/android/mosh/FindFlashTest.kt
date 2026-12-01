@@ -35,6 +35,14 @@ class FindFlashTest {
         assertNull(MoshCodec.decode(NoisePayload(NoisePayloadType.FIND_FLASH, bytes("0102663100" + "00123456" + "0000018bcfe56800"))))
     }
 
+    @Test fun `a stop or not-now may carry no colour`() {
+        listOf(FindFlash.STOP, FindFlash.NOT_NOW).forEach { k ->
+            val f = ask.copy(kind = k, color = 0)
+            assertEquals(f, MoshCodec.decode(MoshCodec.encode(f)))
+        }
+        assertNull(MoshCodec.decode(NoisePayload(NoisePayloadType.FIND_FLASH, bytes("0102663101" + "00000000" + "0000018bcfe56800"))))
+    }
+
     @Test fun `trailing bytes are rejected`() {
         assertNull(MoshCodec.decode(NoisePayload(NoisePayloadType.FIND_FLASH, bytes("0102663100" + "00ff2d55" + "0000018bcfe56800" + "00"))))
     }
