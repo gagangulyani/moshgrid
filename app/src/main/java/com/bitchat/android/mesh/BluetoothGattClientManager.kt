@@ -84,7 +84,7 @@ class BluetoothGattClientManager(
     private var lastScanStartTime = 0L
     private var lastScanStopTime = 0L
     @Volatile private var isCurrentlyScanning = false
-    private val scanRateLimit = 5000L // Minimum 5 seconds between scan start attempts
+    private val scanRateLimit = 6500L // Android allows 5 scan starts per 30 s; stay under it
 
     // Self-healing scan state.
     // scanningDesired distinguishes "we want to be scanning but it isn't running" (a fault to recover
@@ -390,6 +390,14 @@ class BluetoothGattClientManager(
             serviceData.joinToString("") { "%02x".format(it) }
         } else {
             null
+        }
+
+        // Close-range Find reads signal from adverts, including those of friends we're already linked to.
+        (peerID ?: connectionTracker.addressPeerMap[deviceAddress])?.let { id ->
+            if (com.bitchat.android.mosh.CloseRangeSignal.isWatched(id)) {
+                val tx = scanRecord?.txPowerLevel?.takeIf { it != Int.MIN_VALUE }
+                com.bitchat.android.mosh.CloseRangeSignal.onScan(id, rssi, tx, android.os.SystemClock.elapsedRealtime())
+            }
         }
 
         if (peerID != null) {

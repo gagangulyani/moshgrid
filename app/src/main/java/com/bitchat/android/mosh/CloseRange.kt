@@ -118,3 +118,64 @@ object SweepBearing {
         return Result.Bearing((Math.toDegrees(atan2(y, x)) + 360) % 360)
     }
 }
+
+data class CloseRangeReading(val band: SignalBand, val trend: Trend, val smoothed: Double?)
+
+/** One reading, already corrected for the sender's transmit level. */
+data class SignalSample(val atMs: Long, val rssi: Int)
+
+/**
+ * Bluetooth signal for the friends whose Find view is open. The Bluetooth scanner reports every
+ * MoshGrid advert here; anything not watched is dropped at once, and nothing is ever stored or sent.
+ */
+object CloseRangeSignal {
+    /** Readings are corrected to this transmit level (Android's medium level is about −7 dBm). */
+    const val REFERENCE_TX_DBM = -7
+    private const val KEEP_SAMPLES_MS = 30_000L
+
+    private class Watched(var holders: Int) {
+        var trend = SignalTrend()
+        var txDbm: Int? = null
+        val samples = ArrayDeque<SignalSample>()
+    }
+
+    private val watched = HashMap<String, Watched>()
+
+    /** Start keeping readings for [peerID]; call the result to stop. Calling it twice is harmless. */
+    @Synchronized fun watch(peerID: String): () -> Unit {
+        watched.getOrPut(peerID) { Watched(0) }.holders++
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        return { if (done.compareAndSet(false, true)) unwatch(peerID) }
+    }
+
+    @Synchronized private fun unwatch(peerID: String) {
+        val w = watched[peerID] ?: return
+        if (--w.holders <= 0) watched.remove(peerID)
+    }
+
+    @Synchronized fun isWatched(peerID: String): Boolean = peerID in watched
+
+    /** From the Bluetooth scanner. [txDbm] is the advertised transmit level, null from older phones. */
+    @Synchronized fun onScan(peerID: String, rssi: Int, txDbm: Int?, atMs: Long) {
+        val w = watched[peerID] ?: return
+        val tx = txDbm?.takeIf { it in -40..20 }
+        // Their transmit level follows their power mode; a change is not them moving, so start the trend afresh.
+        if (tx != w.txDbm) { if (w.txDbm != null || w.samples.isNotEmpty()) { w.trend = SignalTrend(); w.samples.clear() }; w.txDbm = tx }
+        val corrected = if (tx != null) rssi - tx + REFERENCE_TX_DBM else rssi
+        if (corrected !in SignalTrend.MIN_RSSI..SignalTrend.MAX_RSSI) return
+        w.trend.add(corrected, atMs)
+        w.samples.addLast(SignalSample(atMs, corrected))
+        while (w.samples.isNotEmpty() && atMs - w.samples.first().atMs > KEEP_SAMPLES_MS) w.samples.removeFirst()
+    }
+
+    @Synchronized fun reading(peerID: String, nowMs: Long): CloseRangeReading? {
+        val w = watched[peerID] ?: return null
+        return CloseRangeReading(w.trend.band(nowMs), w.trend.trend(nowMs), w.trend.smoothed(nowMs))
+    }
+
+    /** Readings that arrived after [sinceMs], oldest first (for "turn to find"). */
+    @Synchronized fun samplesSince(peerID: String, sinceMs: Long): List<SignalSample> =
+        watched[peerID]?.samples?.filter { it.atMs > sinceMs }.orEmpty()
+
+    @Synchronized fun resetForTesting() = watched.clear()
+}

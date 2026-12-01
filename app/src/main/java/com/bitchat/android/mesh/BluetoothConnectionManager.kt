@@ -175,7 +175,9 @@ class BluetoothConnectionManager(
                 if (modeChanged && isGattServerEnabled()) {
                     serverManager.restartAdvertising()
                 }
-                clientManager.applyPowerProfile(profile)
+                // A running scan keeps the settings it was started with, so a mode change (for
+                // example the close-range boost) must restart it to take effect.
+                if (modeChanged) clientManager.restartScanning() else clientManager.applyPowerProfile(profile)
             }
         }
         // Observe debug settings to enforce role state while active

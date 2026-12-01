@@ -96,7 +96,7 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
     @Volatile private var isAppInBackground = true
     @Volatile private var hasDirectPeers = false
     @Volatile private var shutdown = false
-    private val closeRangeBoost = CloseRangeBoost { refreshProfile() }
+    private val closeRangeBoost = CloseRangeBoost(onChange = { refreshProfile() })
 
     /**
      * Close-range Find: scan and advertise at full speed while the panel (or a friend's flash) is on
@@ -419,20 +419,36 @@ internal object PowerProfileResolver {
     )
 }
 
-/** Reference count for the close-range boost; [onChange] runs when it turns on or off. */
-internal class CloseRangeBoost(private val onChange: () -> Unit = {}) {
+/**
+ * Reference count for the close-range boost; [onChange] runs when it turns on or off. The boost
+ * stays on [holdMs] after the last release, so flickering in and out of close range does not
+ * restart scanning each time (Android allows 5 scan starts per 30 s).
+ */
+internal class CloseRangeBoost(
+    private val holdMs: Long = HOLD_MS,
+    private val schedule: (Long, () -> Unit) -> Unit = { ms, run ->
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(run, ms)
+    },
+    private val onChange: () -> Unit = {},
+) {
     private var holders = 0
-    val active: Boolean get() = synchronized(this) { holders > 0 }
+    private var on = false
+    val active: Boolean get() = synchronized(this) { on }
 
     fun acquire(): () -> Unit {
-        val changed = synchronized(this) { holders++ == 0 }
+        val changed = synchronized(this) { holders++; if (on) false else { on = true; true } }
         if (changed) onChange()
         val released = java.util.concurrent.atomic.AtomicBoolean(false)
         return {
             if (released.compareAndSet(false, true)) {
-                val off = synchronized(this) { --holders == 0 }
-                if (off) onChange()
+                synchronized(this) { holders-- }
+                schedule(holdMs) {
+                    val off = synchronized(this) { if (holders == 0 && on) { on = false; true } else false }
+                    if (off) onChange()
+                }
             }
         }
     }
+
+    companion object { const val HOLD_MS = 15_000L }
 }

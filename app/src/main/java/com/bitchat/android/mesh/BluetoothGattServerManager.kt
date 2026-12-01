@@ -386,9 +386,11 @@ class BluetoothGattServerManager(
 
         val settings = powerManager.getAdvertiseSettings()
         
+        // TX level is included (3 bytes; 24 of 31 used) so close-range Find can tell a friend's
+        // power-mode change from them moving: their TX level follows their power mode.
         val data = AdvertiseData.Builder()
             .addServiceUuid(ParcelUuid(AppConstants.Mesh.Gatt.SERVICE_UUID))
-            .setIncludeTxPowerLevel(false)
+            .setIncludeTxPowerLevel(true)
             .setIncludeDeviceName(false)
             .build()
             

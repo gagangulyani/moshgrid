@@ -107,8 +107,35 @@ class PowerProfileResolverTest {
     }
 
     @Test
+    fun `boost stays on for the hold time after the last release`() {
+        val pending = mutableListOf<Pair<Long, () -> Unit>>()
+        var changes = 0
+        val boost = CloseRangeBoost(holdMs = 15_000L, schedule = { ms, run -> pending += ms to run }) { changes++ }
+        val release = boost.acquire()
+        release()
+        assertTrue(boost.active)
+        assertEquals(15_000L, pending.single().first)
+        pending.single().second()
+        assertFalse(boost.active)
+        assertEquals(2, changes)
+    }
+
+    @Test
+    fun `acquiring again during the hold keeps the boost without a restart`() {
+        val pending = mutableListOf<() -> Unit>()
+        var changes = 0
+        val boost = CloseRangeBoost(holdMs = 15_000L, schedule = { _, run -> pending += run }) { changes++ }
+        boost.acquire()()
+        val again = boost.acquire()
+        pending.forEach { it() }
+        assertTrue(boost.active)
+        assertEquals(1, changes)
+        again()
+    }
+
+    @Test
     fun `boost counter stays on until every holder releases, and a release twice counts once`() {
-        val boost = CloseRangeBoost()
+        val boost = CloseRangeBoost(holdMs = 0L, schedule = { _, run -> run() })
         val a = boost.acquire(); val b = boost.acquire()
         a(); a()
         assertTrue(boost.active)
