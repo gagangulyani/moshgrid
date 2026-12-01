@@ -315,6 +315,15 @@ class MediaSendingManager(
                 return
             }
 
+        // MoshGrid: a friend seen over Bluetooth earlier is still listed after they walk away or our
+        // Bluetooth goes off; waiting for a handshake then never sends. Bluetooth only when connected now.
+        val meshConnected = runCatching { meshService.getPeerInfo(recipient.meshPeerID)?.isConnected == true }.getOrDefault(false)
+        val bluetoothOn = appContext?.let { ctx ->
+            runCatching { ctx.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled == true }.getOrDefault(false) &&
+                (!com.bitchat.android.mosh.MoshRuntime.isInitialised || com.bitchat.android.mosh.MoshRuntime.prefs.bluetooth)
+        } ?: true
+        if (mediaPrefersRelay(meshConnected, bluetoothOn) && sendPrivateFileOverRelay(toPeerID, payload, filePath, messageType)) return
+
         val pending = PendingAutomaticPrivateMedia(
             requestId = UUID.randomUUID().toString(),
             conversationID = recipient.conversationID,
@@ -856,3 +865,6 @@ class MediaSendingManager(
         bytes.size.toString(16)
     }
 }
+
+/** MoshGrid: photos and voice notes go over Bluetooth only to a friend connected right now; otherwise the relay. */
+internal fun mediaPrefersRelay(meshConnected: Boolean, bluetoothOn: Boolean): Boolean = !(meshConnected && bluetoothOn)

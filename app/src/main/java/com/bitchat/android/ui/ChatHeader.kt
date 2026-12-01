@@ -1,5 +1,7 @@
 package com.bitchat.android.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -133,7 +135,9 @@ private fun HeaderIconButton(
         modifier = modifier
             .size(HeaderTapTarget)
             .clip(CircleShape)
-            .pressScaleClickable(onClick = onClick, onClickLabel = contentDescription),
+            .pressScaleClickable(onClick = onClick, onClickLabel = contentDescription)
+            // The icon inside carries no label, so the button itself is named for screen readers.
+            .then(if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier),
         contentAlignment = Alignment.Center
     ) {
         content()

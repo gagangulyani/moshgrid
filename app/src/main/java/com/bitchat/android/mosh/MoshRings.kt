@@ -35,7 +35,7 @@ object MoshRings {
     private val ringers = LinkedHashMap<String, Pair<String, Long>>()
     private val seen = LinkedHashSet<String>()
 
-    sealed interface RingResult { object Sent : RingResult; data class TooSoon(val atMs: Long) : RingResult; object HelpOn : RingResult; object NotReachable : RingResult }
+    sealed interface RingResult { data object Sent : RingResult; data class TooSoon(val atMs: Long) : RingResult; data object HelpOn : RingResult; data object NotReachable : RingResult }
 
     /** Ring a friend. Off the main thread is fine; the send itself is queued. */
     @Synchronized

@@ -919,12 +919,12 @@ def sc_chat_page(r: Run):
     a, b = r.a, r.b
     open_chat(a, b)
     tx = a.texts()
-    r.check("chat header has Ring", f"Ring {b.name}" in tx, tx[:14])
+    r.check("chat header has Ring", f"Ring {b.name}" in tx, tx)
     r.check("chat header has a back arrow", "Back to chats" in tx, tx[:14])
     r.check("name opens the profile", a.tap(b.name))
     time.sleep(2)
     tx = a.texts()
-    r.check("profile shows the location switch", any(t.startswith(f"Share my location with {b.name}") for t in tx), tx[:16])
+    r.check("profile shows the location switch", any(t.startswith(f"Share my location with {b.name}") for t in tx), tx)
     a.sh("input keyevent 4"); time.sleep(1)
     r.check("back from the profile returns to the chat", f"Ring {b.name}" in a.texts())
     a.sh("input keyevent 4"); time.sleep(1)
@@ -936,7 +936,9 @@ def sc_status_panel(r: Run):
     a, b = r.a, r.b
     open_chat(a, b)
     a.tap("Message"); a.sh("input text e2e_status"); time.sleep(1); a.tap("Send"); time.sleep(8)
-    r.check("no status word under the bubble", "Delivered" not in a.texts() and "Sent" not in a.texts())
+    # The tick icon carries "Delivered" for screen readers (content-desc); a visible word would be text=.
+    shown = [n for _, _, n in a.nodes() if re.search(r' text="(Delivered|Sent|Seen)"', n)]
+    r.check("no status word under the bubble", not shown, shown[:3])
     r.check("tap my message", a.tap("e2e_status", starts=True))
     time.sleep(1.5)
     tx = a.texts()
