@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -191,6 +192,68 @@ class NostrDirectMessageHandlerTest {
         } finally {
             dataManager.removeGeohashBlockedUser(sender.publicKeyHex.lowercase())
         }
+    }
+
+    @Test
+    fun `duplicate internet copy is acked once when not yet acked`() {
+        val seenStore = mock<SeenMessageStore>()
+        // The first copy came over Bluetooth, so no internet ack is on record.
+        whenever(seenStore.hasDelivered(any())).thenReturn(false)
+        whenever(seenStore.hasBeenReadLocally(any())).thenReturn(false)
+        val id = deliverTwice(seenStore)
+        verify(seenStore, times(2)).markDelivered(id)
+    }
+
+    @Test
+    fun `duplicate internet copy already acked is not acked again`() {
+        val seenStore = mock<SeenMessageStore>()
+        whenever(seenStore.hasDelivered(any())).thenReturn(false, true)
+        whenever(seenStore.hasBeenReadLocally(any())).thenReturn(false)
+        val id = deliverTwice(seenStore)
+        verify(seenStore, times(1)).markDelivered(id)
+    }
+
+    /** Delivers two gift wraps carrying the same private message ID; returns that ID. */
+    private fun deliverTwice(seenStore: SeenMessageStore): String {
+        val application = RuntimeEnvironment.getApplication()
+        val state = ChatState(scope).apply { setNickname("recipient") }
+        val dataManager = DataManager(application)
+        val privateChatManager = PrivateChatManager(
+            state = state,
+            messageManager = MessageManager(state),
+            dataManager = dataManager,
+            noiseSessionDelegate = mock<NoiseSessionDelegate>()
+        )
+        val handler = NostrDirectMessageHandler(
+            application = application,
+            state = state,
+            privateChatManager = privateChatManager,
+            updateDeliveryStatus = { _, _ -> },
+            scope = scope,
+            repo = GeohashRepository(application, state, dataManager, scope),
+            dataManager = dataManager,
+            seenStoreProvider = { seenStore }
+        )
+        val sender = NostrIdentity.generate()
+        val recipient = NostrIdentity.generate()
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        val id = "dup-message"
+        fun wrap() = privateMessageGiftWrap(
+            content = requireNotNull(NostrEmbeddedBitChat.encodePMForNostrNoRecipient(content = "synthetic", messageID = id)),
+            sender = sender,
+            recipient = recipient,
+            rumorCreatedAt = now - 60,
+            giftWrapCreatedAt = now - 5
+        )
+        handler.onGiftWrap(wrap(), "", recipient)
+        waitForMessage(state, id)
+        handler.onGiftWrap(wrap(), "", recipient)
+        kotlinx.coroutines.runBlocking {
+            withTimeout(5_000) {
+                while (org.mockito.Mockito.mockingDetails(seenStore).invocations.count { it.method.name == "hasDelivered" } < 2) delay(10)
+            }
+        }
+        return id
     }
 
     private fun waitForMessage(state: ChatState, messageId: String) {

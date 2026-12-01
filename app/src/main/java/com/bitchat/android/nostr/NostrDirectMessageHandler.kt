@@ -118,6 +118,13 @@ class NostrDirectMessageHandler(
         }
     }
 
+    /** Sends a delivery ack over Nostr unless one was already sent for [messageID]. */
+    private fun ackDeliveryOnce(messageID: String, senderPubkey: String, recipientIdentity: NostrIdentity) {
+        if (seenStore.hasDelivered(messageID)) return
+        NostrTransport.getInstance(application).sendDeliveryAckGeohash(messageID, senderPubkey, recipientIdentity)
+        seenStore.markDelivered(messageID)
+    }
+
     private suspend fun processNoisePayload(
         payload: NoisePayload,
         conversationID: String,
@@ -130,7 +137,11 @@ class NostrDirectMessageHandler(
             NoisePayloadType.PRIVATE_MESSAGE -> {
                 val pm = PrivateMessagePacket.decode(payload.data) ?: return
                 val existingMessages = state.getPrivateChatsValue()[conversationID] ?: emptyList()
-                if (existingMessages.any { it.id == pm.messageID }) return
+                if (existingMessages.any { it.id == pm.messageID }) {
+                    // A late internet copy of a message that came another way (its ack may have been lost): ack once.
+                    ackDeliveryOnce(pm.messageID, senderPubkey, recipientIdentity)
+                    return
+                }
 
                 val favoriteControl = FavoriteControlMessage.parse(pm.content)
                 if (favoriteControl != null) {
@@ -142,11 +153,7 @@ class NostrDirectMessageHandler(
                         senderPubkey
                     )
                     if (!admitted) return
-                    if (!seenStore.hasDelivered(pm.messageID)) {
-                        val nostrTransport = NostrTransport.getInstance(application)
-                        nostrTransport.sendDeliveryAckGeohash(pm.messageID, senderPubkey, recipientIdentity)
-                        seenStore.markDelivered(pm.messageID)
-                    }
+                    ackDeliveryOnce(pm.messageID, senderPubkey, recipientIdentity)
                     return
                 }
 
@@ -175,11 +182,7 @@ class NostrDirectMessageHandler(
                 }
                 if (!admitted) return
 
-                if (!seenStore.hasDelivered(pm.messageID)) {
-                    val nostrTransport = NostrTransport.getInstance(application)
-                    nostrTransport.sendDeliveryAckGeohash(pm.messageID, senderPubkey, recipientIdentity)
-                    seenStore.markDelivered(pm.messageID)
-                }
+                ackDeliveryOnce(pm.messageID, senderPubkey, recipientIdentity)
 
                 if (isViewing && !suppressUnread) {
                     val nostrTransport = NostrTransport.getInstance(application)
@@ -239,10 +242,7 @@ class NostrDirectMessageHandler(
                     com.bitchat.android.features.file.FileUtils.deleteStoredMediaPaths(application, listOf(savedPath))
                     return
                 }
-                if (!seenStore.hasDelivered(messageId)) {
-                    NostrTransport.getInstance(application).sendDeliveryAckGeohash(messageId, senderPubkey, recipientIdentity)
-                    seenStore.markDelivered(messageId)
-                }
+                ackDeliveryOnce(messageId, senderPubkey, recipientIdentity)
             }
             NoisePayloadType.FILE_TRANSFER -> {
                 // Properly handle encrypted file transfer
