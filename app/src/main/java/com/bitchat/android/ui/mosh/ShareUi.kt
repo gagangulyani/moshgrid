@@ -268,7 +268,7 @@ internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
                     Scan.Problem("That's your own friend code", "Scan someone else's code.")
                 else Scan.Friend(qr)
             }
-            MoshInvites.open(text) -> { scanHaptic(view); null } // The invite dialog takes it from here.
+            MoshInvites.open(context, text) -> { scanHaptic(view); null } // The invite dialog takes it from here.
             else -> Scan.Problem("That isn't a MoshGrid code", "Point at a friend code, a socials code or an invite link from MoshGrid.")
         }).also { if (it is Scan.Friend || it is Scan.Socials) scanHaptic(view) }
     }

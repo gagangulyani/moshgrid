@@ -183,6 +183,10 @@ object TestHookDriver {
             }
             // Debug only (1.6 E2E): my friend QR text, and feeding a scanned QR text through the app's add path
             // (the emulator camera can't film a real code).
+            "mosh_short_link" -> {
+                val u = com.bitchat.android.mosh.MoshInvites.shortLink(context)
+                if (u == null) err("mosh_short_link", "no short link (internet off or keys not ready)") else ok("mosh_short_link").put("link", u)
+            }
             "my_qr" -> {
                 val nick = context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null) ?: "anon"
                 val npub = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context)?.npub

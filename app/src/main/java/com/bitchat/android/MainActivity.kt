@@ -76,7 +76,7 @@ class MainActivity : OrientationAwareActivity() {
         intent?.data?.let { uri ->
             val isInvite = (uri.scheme == "moshgrid" && uri.host == "add") ||
                 (uri.scheme == "https" && uri.host == com.bitchat.android.mosh.InviteLink.HOST && uri.path?.trimEnd('/') == "/add")
-            if (isInvite) com.bitchat.android.mosh.MoshInvites.open(uri.toString())
+            if (isInvite) com.bitchat.android.mosh.MoshInvites.open(this, uri.toString())
             // A socials code opened with the phone camera (https://moshgrid.vercel.app/s#…) shows the card in the app.
             if (uri.scheme == "https" && uri.host == com.bitchat.android.mosh.InviteLink.HOST && uri.path?.trimEnd('/') == "/s") {
                 if (!com.bitchat.android.mosh.MoshSocials.open(uri.toString())) {

@@ -1102,6 +1102,27 @@ def sc_safety_and_about(r: Run):
     a.sh("input keyevent 4")
 
 
+def sc_short_invite_link(r: Run):
+    """1.6: A's short invite link (/add#8 letters) opens on B, B's request reaches A, A accepts: friends again."""
+    a, b = r.a, r.b
+    link = a.hook("mosh_short_link").get("link", "")
+    r.check("A has a short invite link", link.startswith("https://moshgrid.vercel.app/add#") and len(link) <= 41, link)
+    a.hook("favorite_set", peer=b.peer_id, enabled=False)
+    b.hook("favorite_set", peer=a.peer_id, enabled=False)
+    time.sleep(3)
+    r.check("not friends before the invite", not a.state_of(b).get("is_friend"))
+    b.sh(f"am start -a android.intent.action.VIEW -d '{link}' -p {PKG}")
+    r.check("B is asked to add A (looked up on the relay)", wait(lambda: any(t.startswith(f"Add {a.name}") for t in b.texts()), 30, 3),
+            b.texts()[:12])
+    b.tap("Send request")
+    r.check("A's phone shows a notification for B's request",
+            wait(lambda: f"{b.name} wants to add you" in a.sh("dumpsys notification --noredact"), 150, 10))
+    a.launch(); a.tab("People"); time.sleep(2)
+    r.check("A accepts on the People tab", a.tap("Accept"))
+    r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
+    r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -1133,6 +1154,7 @@ SCENARIOS = {
     "ring_again": sc_ring_again,
     "qr_add_over_internet": sc_qr_add_over_internet,
     "safety_and_about": sc_safety_and_about,
+    "short_invite_link": sc_short_invite_link,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,

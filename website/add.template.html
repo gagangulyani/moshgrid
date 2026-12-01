@@ -54,7 +54,13 @@
   // The code lives in the fragment, so it never reaches this website's server.
   var code = location.hash.slice(1);
   var ok = /^[A-Za-z0-9_-]{100,220}$/.test(code);
-  if (ok) {
+  // Short links (1.6): 8 letters and digits; the app looks the invite up on MoshGrid's relay.
+  var short = /^[2-9A-HJ-NP-Z]{8}$/i.test(code);
+  if (short) {
+    document.getElementById("open").href = "moshgrid://add#" + code.toUpperCase();
+    document.getElementById("title").textContent = "Add your friend on MoshGrid";
+    document.getElementById("lead").textContent = "Open this in MoshGrid to send a friend request. It needs internet for a moment to find the invite. Short links work for 4 days.";
+  } else if (ok) {
     document.getElementById("open").href = "moshgrid://add#" + code;
     try {
       var b = atob(code.replace(/-/g, "+").replace(/_/g, "/"));

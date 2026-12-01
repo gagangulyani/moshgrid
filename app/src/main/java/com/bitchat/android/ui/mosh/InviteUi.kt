@@ -56,14 +56,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun inviteText(link: InviteLink) =
-    "Add me on MoshGrid so we can find each other at the gig, even with no signal: ${link.url()}"
+private fun inviteText(url: String) =
+    "Add me on MoshGrid so we can find each other at the gig, even with no signal: $url"
+
+/** The message to send: my short link when the relay can hold it (1.6), else the long link. Off the main thread. */
+private suspend fun myInviteMessage(context: Context, longOnly: Boolean = false): String? {
+    val link = myLinkOrToast(context) ?: return null
+    val short = if (longOnly) null else withContext(Dispatchers.IO) {
+        runCatching { MoshInvites.shortLink(context) }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("short_link_failed", it) }.getOrNull()
+    }
+    return inviteText(short ?: link.url())
+}
 
 /** Opens the share sheet with my invite link (setup's last step, and Add a friend). */
-internal suspend fun shareMyInvite(context: Context) {
-    val link = myLinkOrToast(context) ?: return
+internal suspend fun shareMyInvite(context: Context, longOnly: Boolean = false) {
+    val text = myInviteMessage(context, longOnly) ?: return
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, inviteText(link)), "Send your invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        .putExtra(Intent.EXTRA_TEXT, text), "Send your invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** Builds my link off the main thread (it needs the Keystore), then hands it over. */
@@ -89,18 +98,16 @@ fun InviteCard() {
     }
 
     AddCard(Icons.Outlined.Link, "Not together yet?", "They install MoshGrid, tap your link, you accept.") {
-        PillButton("Send invite link", primary = true) {
-            scope.launch {
-                val link = myLinkOrToast(context) ?: return@launch
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, inviteText(link)), "Send your invite"))
-            }
-        }
+        PillButton("Send invite link", primary = true) { scope.launch { shareMyInvite(context) } }
         PillButton("Text a contact", primary = false) {
             runCatching { pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
                 .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("contact_pick_failed", it); Toast.makeText(context, "No contacts app found.", Toast.LENGTH_SHORT).show() }
         }
         if (!MoshRuntime.prefs.internet) Text("Invites need Internet on, for both of you.", fontSize = 13.sp, color = MoshColors.Amber)
+        else Text("The link works for 4 days. No signal where they are? Send the long link instead, it works for 7.",
+            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Send the long link", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.clickable(role = Role.Button) { scope.launch { shareMyInvite(context, longOnly = true) } }.heightIn(min = 44.dp).padding(vertical = 12.dp))
     }
 
     contact?.let { (name, number) ->
@@ -112,10 +119,10 @@ fun InviteCard() {
                 TextButton(onClick = {
                     contact = null
                     scope.launch {
-                        val link = myLinkOrToast(context) ?: return@launch
+                        val text = myInviteMessage(context) ?: return@launch
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))
-                                .putExtra("sms_body", inviteText(link)))
+                                .putExtra("sms_body", text))
                         }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it); Toast.makeText(context, "No messaging app found.", Toast.LENGTH_SHORT).show() }
                     }
                 }) { Text("Text message") }
@@ -124,12 +131,12 @@ fun InviteCard() {
                 TextButton(onClick = {
                     contact = null
                     scope.launch {
-                        val link = myLinkOrToast(context) ?: return@launch
+                        val text = myInviteMessage(context) ?: return@launch
                         val digits = number.filter { it.isDigit() }
                         // WhatsApp's link needs the full international number; otherwise let the person choose the app.
                         val intent = if (number.trim().startsWith("+") && digits.length >= 8)
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(inviteText(link))))
-                        else Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteText(link)), "Send your invite")
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(text)))
+                        else Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send your invite")
                         runCatching { context.startActivity(intent) }.onFailure {
                             com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it)
                             Toast.makeText(context, "No app found to send it with.", Toast.LENGTH_SHORT).show()

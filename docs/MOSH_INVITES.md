@@ -96,3 +96,18 @@ Scanning a friend code used to need a Bluetooth link ("isn't nearby"). Since 1.6
 - Anything else (unknown number, other signer, an empty token) is dropped. Golden vector:
   `AddedQrTest.addedQrGoldenVector`. Apps before 1.6 reject kind 3 (fail closed); the scanner then still
   shows them as added, and they can add back by scanning the scanner's code.
+
+## Short links (1.6)
+
+`https://moshgrid.vercel.app/add#K7QX2M9P`: 8 symbols from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0/O, 1/I),
+about 40 bits. The code stays after `#`, so the website never sees it.
+
+- Making one: the phone publishes its current invite (the long link's code, unchanged) to MoshGrid's own relay
+  as a Nostr event of kind 30078 with tags `["d","moshgrid-invite:<code>"]` and `["expiration", now + 4 days]`,
+  signed with the user's own MoshGrid Nostr key. The same token keeps the same code (no republishing).
+- Opening one: the app asks the own relay for kind 30078 with that d-tag, waits 4 s, and accepts only if every
+  valid answer is the same invite and each is signed by the Nostr key inside that invite (`ShortLinks.pick`).
+  Two different invites under one code (someone squatting it) means the link is refused. Nothing back means
+  "expired or no signal". Then it continues exactly as a long link (same token, same Accept step).
+- Life: 4 days (the relay deletes older events). The long link stays available ("Send the long link") and
+  works offline for 7 days. Tests: `ShortLinksTest`.

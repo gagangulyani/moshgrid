@@ -43,12 +43,60 @@ object MoshInvites {
         book = InviteBook(System::currentTimeMillis, { n -> ByteArray(n).also { rng.nextBytes(it) } }, PrefsInvites(securePrefs))
     }
 
-    /** From a tapped link (https://…/add#… or moshgrid://add#…). False if it is not a valid invite. */
-    fun open(text: String): Boolean {
-        val link = InviteLink.parse(text) ?: return false
-        _opened.value = link
+    /**
+     * From a tapped link (https://…/add#… or moshgrid://add#…), long or short (1.6). False if it is not an invite.
+     * A short link is looked up on MoshGrid's relay first; the dialog opens when it arrives.
+     */
+    fun open(context: Context, text: String): Boolean {
+        InviteLink.parse(text)?.let { _opened.value = it; return true }
+        val code = ShortLinks.parse(text) ?: return false
+        resolveShort(context.applicationContext, code)
         return true
     }
+
+    private fun resolveShort(app: Context, code: String) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val toast = { msg: String -> main.post { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() } }
+        if (!MoshRuntime.isInitialised || !nostrAllowed(MoshRuntime.prefs)) { toast("This invite needs Internet on. Turn it on in Network and tap the link again."); return }
+        val mgr = com.bitchat.android.nostr.NostrRelayManager.getInstance(app)
+        val got = java.util.Collections.synchronizedList(mutableListOf<com.bitchat.android.nostr.NostrEvent>())
+        val filter = com.bitchat.android.nostr.NostrFilter.Builder().kinds(ShortLinks.KIND).tag("d", ShortLinks.dTag(code)).limit(5).build()
+        val sub = mgr.subscribe(filter, handler = { ev -> got += ev },
+            targetRelayUrls = listOf(com.bitchat.android.nostr.DefaultNostrRelays.own()))
+        // Give the relay a moment to send everything it has for this code, then decide once.
+        main.postDelayed({
+            mgr.unsubscribe(sub)
+            val link = ShortLinks.pick(got.toList(), code, System.currentTimeMillis() / 1000)
+            if (link != null) _opened.value = link
+            else toast(if (got.isEmpty()) "This invite link has expired or there's no signal. Ask your friend for a new one."
+                       else "This invite link has a problem. Ask your friend to send a new one.")
+        }, SHORT_LOOKUP_MS)
+    }
+
+    /**
+     * My short invite link (1.6), or null when Internet is off or the relay can't be told (callers fall back to the
+     * long link). The same token keeps the same code, so sending the link twice doesn't publish twice. Off the main thread.
+     */
+    fun shortLink(context: Context): String? {
+        if (!MoshRuntime.isInitialised || !nostrAllowed(MoshRuntime.prefs)) return null
+        val link = myLink(context) ?: return null
+        val prefs = context.getSharedPreferences("moshgrid_short_links", Context.MODE_PRIVATE)
+        val tokenKey = link.token.joinToString("") { "%02x".format(it) }
+        val now = System.currentTimeMillis() / 1000
+        prefs.getString(tokenKey, null)?.split('|')?.takeIf { it.size == 2 }?.let { (code, at) ->
+            // Reuse while it has at least a day left on the relay.
+            if (now - (at.toLongOrNull() ?: 0) < ShortLinks.LIFE_SEC - 24 * 3600) return ShortLinks.url(code)
+        }
+        val identity = NostrIdentityBridge.getCurrentNostrIdentity(context) ?: return null
+        val code = ShortLinks.newCode()
+        val event = identity.signEvent(ShortLinks.unsignedEvent(code, link, now, identity.publicKeyHex))
+        com.bitchat.android.nostr.NostrRelayManager.getInstance(context).sendEvent(event,
+            relayUrls = listOf(com.bitchat.android.nostr.DefaultNostrRelays.own()))
+        prefs.edit().clear().putString(tokenKey, "$code|$now").apply()
+        return ShortLinks.url(code)
+    }
+
+    private const val SHORT_LOOKUP_MS = 4_000L
 
     fun dismissOpened() { _opened.value = null }
 
