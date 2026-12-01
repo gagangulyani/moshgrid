@@ -187,6 +187,19 @@ object TestHookDriver {
                 val u = com.bitchat.android.mosh.MoshInvites.shortLink(context)
                 if (u == null) err("mosh_short_link", "no short link (internet off or keys not ready)") else ok("mosh_short_link").put("link", u)
             }
+            // Debug only (1.6 E2E): two synthetic peers' Help alerts at made-up points, then their cancels.
+            "fake_help_two" -> {
+                val now = System.currentTimeMillis()
+                val peers = listOf("e2e0000000000001", "e2e0000000000002")
+                peers.forEachIndexed { i, p ->
+                    val change = if (intent.getStringExtra("clear") == "true")
+                        com.bitchat.android.mosh.MoshRuntime.store.apply(p, com.bitchat.android.mosh.HelpCancel("e2e-help-$i", now))
+                    else com.bitchat.android.mosh.MoshRuntime.store.apply(p,
+                        com.bitchat.android.mosh.HelpAlert("e2e-help-$i", 0.5 + i * 0.0005, 0.25, 6f, "E2E note $i", now - i * 60_000L))
+                    change.toString()
+                }
+                ok("fake_help_two").put("active", com.bitchat.android.mosh.MoshRuntime.store.activeHelp.value.size)
+            }
             "my_qr" -> {
                 val nick = context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null) ?: "anon"
                 val npub = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context)?.npub

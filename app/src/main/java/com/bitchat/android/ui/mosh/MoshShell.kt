@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
@@ -97,6 +98,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     var newGroup by remember { mutableStateOf(false) }
     LaunchedEffect(openGroup) { if (openGroup != null) { groupOpen = openGroup.first; groupInfo = false; page = null } }
     var showHelp by remember { mutableStateOf(false) }
+    var helpList by remember { mutableStateOf(false) }
     var messageAll by remember { mutableStateOf(false) }
     val goPeople = { showHelp = false; page = null; groupOpen = null; tab = HomeTab.PEOPLE }
     LaunchedEffect(openFriends) { if (openFriends != null) goPeople() }
@@ -154,9 +156,11 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             val age = if (mins < 3) null else "Updated $mins min ago"
             val note = help.values.maxByOrNull { it.raisedAtMs }?.note?.takeIf { it.isNotBlank() }?.let { "Look for: $it" }
             val line = listOfNotNull(note, age).joinToString(" · ").ifEmpty { null }
-            Banner("$names asked for help", line, Tone.HELP, action = "Find",
+            // Two or more at once (1.6): the banner opens a list, so nobody is hidden behind the newest.
+            Banner(if (help.size > 1) "${help.size} friends asked for help" else "$names asked for help",
+                if (help.size > 1) names else line, Tone.HELP, action = if (help.size > 1) "See all" else "Find",
                 onClose = { hiddenHelp = hiddenHelp + help.mapValues { it.value.raisedAtMs } }) {
-                goFind(help.maxByOrNull { it.value.raisedAtMs }?.key, false)
+                if (help.size > 1) helpList = true else goFind(help.maxByOrNull { it.value.raisedAtMs }?.key, false)
             }
         }
         val requests by com.bitchat.android.mosh.MoshInvites.requests.collectAsState()
@@ -271,6 +275,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             }
         }
     }
+    if (helpList) HelpListSheet(help, MoshRuntime.myLocation.collectAsState().value, clockNow,
+        onFind = { peer -> helpList = false; goFind(peer, false) }, onDismiss = { helpList = false })
     if (messageAll) MessageAllDialog(onDismiss = { messageAll = false }) { text ->
         messageAll = false
         val mates = MoshRuntime.mutualFriends()
@@ -649,4 +655,38 @@ private fun MessageAllDialog(onDismiss: () -> Unit, onSend: (String) -> Unit) {
         },
         confirmButton = { TextButton(onClick = { onSend(text.trim()) }, enabled = text.isNotBlank()) { Text("Send") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+/** Two or more friends need help (1.6, board A4): each one with distance, what to look for, age, and Find. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun HelpListSheet(help: Map<String, com.bitchat.android.mosh.HelpAlert>, me: com.bitchat.android.mosh.LocationUpdate?, now: Long,
+                          onFind: (String) -> Unit, onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("${help.size} friends need help", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Newest first. Tap Find for an arrow to them.", fontSize = 14.sp, color = cs.onSurfaceVariant)
+            help.entries.sortedByDescending { it.value.raisedAtMs }.forEach { (peer, h) ->
+                val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
+                val mins = ((now - h.raisedAtMs).coerceAtLeast(0) / 60_000)
+                val dist = me?.takeIf { !com.bitchat.android.mosh.HelpRepeater.isLocationUnknown(h) }
+                    ?.let { m -> com.bitchat.android.mosh.distanceM(m.lat, m.lon, h.lat, h.lon).toInt() }
+                Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    MoshAvatar(name, peer, 44.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(name, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = MoshColors.Red)
+                        Text(listOfNotNull(dist?.let { if (it < 1000) "$it m away" else "%.1f km away".format(it / 1000.0) },
+                            if (mins < 1) "just now" else "$mins min ago").joinToString(" · "), fontSize = 13.sp, color = cs.onSurfaceVariant)
+                        if (h.note.isNotBlank()) Text("Look for: ${h.note}", fontSize = 14.sp)
+                    }
+                    Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(MoshColors.Red)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { onFind(peer) }.padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center) { Text("Find", color = Color.White, fontWeight = FontWeight.ExtraBold) }
+                }
+            }
+        }
+    }
 }

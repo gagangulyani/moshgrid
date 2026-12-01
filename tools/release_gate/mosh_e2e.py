@@ -1167,6 +1167,24 @@ def sc_group_ring(r: Run):
     a.sh("input keyevent 4")
 
 
+def sc_help_list(r: Run):
+    """1.6: two friends need help at once: the banner says so and opens a list with both, each with Find."""
+    a = r.a
+    res = a.hook("fake_help_two")
+    try:
+        r.check("two alerts active", res.get("active", 0) >= 2, res)
+        a.launch(); a.tab("Chats"); time.sleep(2)
+        tx = a.texts()
+        r.check("banner: 2 friends asked for help", any(t.startswith("2 friends asked for help") for t in tx), tx[:10])
+        r.check("banner opens the list", a.tap("See all"))
+        time.sleep(1.5)
+        tx = a.texts()
+        r.check("list shows both notes and Find", "Look for: E2E note 0" in tx and "Look for: E2E note 1" in tx and tx.count("Find") >= 2, tx[:20])
+        a.sh("input keyevent 4")
+    finally:
+        a.hook("fake_help_two", clear="true")
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -1201,6 +1219,7 @@ SCENARIOS = {
     "short_invite_link": sc_short_invite_link,
     "message_long_press": sc_message_long_press,
     "group_ring": sc_group_ring,
+    "help_list": sc_help_list,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,
