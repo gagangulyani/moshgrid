@@ -19,13 +19,14 @@ import java.util.UUID
 
 /**
  * Ring: make a friend's phone ring loudly so they pick it up (Slack's "notify anyway").
- * Message (quiet) < Ring (amber bell, 30 s, 3 per friend per hour, can be switched off) < Help
+ * Message (quiet) < Ring (amber bell, 30 s, ring again once it ends; the receiver can silence a friend for an hour or switch rings off) < Help
  * (red, repeats, never limited). Help always wins: no Ring while my Help is on, and a friend's
  * Help silences their ring. See docs/MOSH_RING.md.
  */
 object MoshRings {
     /** What I see after ringing someone: ringing, picked up (with their reply), or no answer. */
-    data class Outgoing(val ringId: String, val startedMs: Long, val answeredReply: Int? = null, val stopped: Boolean = false)
+    data class Outgoing(val ringId: String, val startedMs: Long, val answeredReply: Int? = null, val stopped: Boolean = false,
+                        val receivedMs: Long? = null, val quiet: Boolean = false)
 
     private val book = RingBook(System::currentTimeMillis)
     private val _outgoing = MutableStateFlow<Map<String, Outgoing>>(emptyMap())
@@ -34,6 +35,10 @@ object MoshRings {
     /** Friends ringing me right now: peerID to (ringId, ring time). One alarm for all of them. */
     private val ringers = LinkedHashMap<String, Pair<String, Long>>()
     private val seen = LinkedHashSet<String>()
+    /** Friends whose phone has confirmed a ring (1.6 or newer): silence from them after 20 s means "not reached". */
+    private val confirmers = HashSet<String>()
+
+    @Synchronized fun confirms(peerID: String): Boolean = peerID in confirmers
 
     sealed interface RingResult { data object Sent : RingResult; data class TooSoon(val atMs: Long) : RingResult; data object HelpOn : RingResult; data object NotReachable : RingResult }
 
@@ -70,6 +75,13 @@ object MoshRings {
         silence(context)
     }
 
+    /** "Silence 1 h" on the alert: rings from everyone ringing me now arrive quietly for an hour. */
+    @Synchronized
+    fun silenceForAnHour(context: Context) {
+        ringers.keys.forEach { book.silence(it) }
+        silence(context)
+    }
+
     /** Their Help arrived: Help rings instead, so their ring goes quiet. */
     @Synchronized
     fun onHelpFrom(context: Context, from: String) {
@@ -91,6 +103,12 @@ object MoshRings {
             Ring.ANSWERED -> _outgoing.value[from]?.takeIf { it.ringId == r.ringId }?.let {
                 _outgoing.value = _outgoing.value + (from to it.copy(answeredReply = r.reply))
             }
+            Ring.RECEIVED -> {
+                confirmers += from
+                _outgoing.value[from]?.takeIf { it.ringId == r.ringId && it.receivedMs == null }?.let {
+                    _outgoing.value = _outgoing.value + (from to it.copy(receivedMs = System.currentTimeMillis(), quiet = r.reply == Ring.RECEIVED_QUIET))
+                }
+            }
             Ring.STOP -> if (ringers[from]?.first == r.ringId) {
                 ringers.remove(from)
                 if (ringers.isEmpty()) NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) else show(context, ring = false)
@@ -100,15 +118,18 @@ object MoshRings {
                 if (!RingBook.isFresh(r.atMs, now)) return
                 if (MoshRuntime.friends.status(from) != FriendStatus.FRIEND) return
                 if (MoshRuntime.store.activeHelp.value.containsKey(from)) return   // their Help is already ringing
-                // Rings switched off, or a 4th in an hour: a normal notification, no alarm.
-                val loud = MoshRuntime.prefs.letFriendsRing && book.acceptIncoming(from)
+                // Rings switched off, or this friend silenced for the hour: a normal notification, no alarm.
+                val loud = MoshRuntime.prefs.letFriendsRing && !book.isSilenced(from)
                 ringers[from] = r.ringId to now
                 show(context, ring = loud)
+                // Tell the ringer it reached this phone (and whether it is ringing out loud).
+                MoshRuntime.sender.send(Ring(r.ringId, Ring.RECEIVED, Ring.REASON_NONE,
+                    if (loud) Ring.RECEIVED_LOUD else Ring.RECEIVED_QUIET, r.groupId, now), from)
             }
         }
     }
 
-    /** One notification for everyone ringing me. A new ring restarts the 30 s; a 4th in an hour is quiet. */
+    /** One notification for everyone ringing me. A new ring restarts the 30 s; a silenced friend rings quietly. */
     private fun show(context: Context, ring: Boolean) {
         if (ringers.isEmpty()) return
         val names = ringers.keys.map { MoshRuntime.friends.displayName(it) ?: "A friend" }
@@ -138,7 +159,7 @@ object MoshRings {
             .setTimeoutAfter(RingBook.ringUntil(ringers.values.map { it.second }, now) - now)
             .addAction(action(Ring.REPLY_OK, "I'm OK"))
             .addAction(action(Ring.REPLY_ON_MY_WAY, "On my way"))
-            .addAction(action(REPLY_SILENCE, "Silence"))
+            .addAction(action(REPLY_SILENCE, if (names.size == 1) "Silence ${names[0]} 1 h" else "Silence 1 h"))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
         // Keeps sounding (up to the timeout) instead of one beep: the point is that they hear it.
@@ -168,7 +189,7 @@ object MoshRings {
     }
 
     /** Debug/test only: clears limits and state. */
-    @Synchronized internal fun resetForTest() { ringers.clear(); seen.clear(); _outgoing.value = emptyMap() }
+    @Synchronized internal fun resetForTest() { ringers.clear(); seen.clear(); confirmers.clear(); _outgoing.value = emptyMap() }
 
     const val CHANNEL_ID = "mosh_ring"
     const val CHANNEL_ID_DND = "mosh_ring_dnd"
@@ -182,6 +203,6 @@ object MoshRings {
 class RingActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val reply = intent.getIntExtra(MoshRings.EXTRA_REPLY, MoshRings.REPLY_SILENCE)
-        if (reply == MoshRings.REPLY_SILENCE) MoshRings.silence(context) else MoshRings.answer(context, reply)
+        if (reply == MoshRings.REPLY_SILENCE) MoshRings.silenceForAnHour(context) else MoshRings.answer(context, reply)
     }
 }

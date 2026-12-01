@@ -95,12 +95,39 @@ object MoshInvites {
                 }
                 if (isNew) notify(context, "${p.name.trim()} wants to add you", "Open MoshGrid to accept or decline.")
             }
+            FriendInvite.ADDED_QR -> {
+                val me = VerificationService.myNoiseKeyHex()
+                if (!MoshRuntime.isInitialised) return
+                if (b.onAddedQr(sender, p, MoshRuntime.qrNonces::wasIssued, me, ::isFriendKey)) {
+                    requestFrom(p.noiseKeyHex)?.name?.let { requestShown(context, it) }
+                } else if (isFriendKey(p.noiseKeyHex)) {
+                    // They scanned me and I had already added them: we're friends both ways now.
+                    fillBlankName(context, p.noiseKeyHex, p.name)
+                }
+            }
             FriendInvite.ACCEPT -> {
                 val match = b.onAccept(sender, p) ?: return
                 befriend(context, match.link.noiseKeyHex, match.link.nostrPubHex, p.name.trim(), theyAddedUs = true)
                 notify(context, "${p.name.trim()} added you", "You're friends now.")
             }
         }
+    }
+
+    /**
+     * I scanned a friend code but we have no Bluetooth link (1.6): add them from the code (its signature was
+     * checked by [VerificationService.verifyScannedQR]) and tell them over the internet, with the code's
+     * one-time number as proof that I scanned it. False if the code has no internet key or I'm not ready.
+     */
+    fun addFromQr(context: Context, qr: VerificationService.VerificationQR): Boolean {
+        val me = VerificationService.myNoiseKeyHex() ?: return false
+        val myNostr = NostrIdentityBridge.getCurrentNostrIdentity(context)?.publicKeyHex?.lowercase() ?: return false
+        val theirNostr = qr.npub?.let { ContactIdentityResolver.nostrPubkeyHex(it) } ?: return false
+        val nonce = runCatching { android.util.Base64.decode(qr.nonceB64, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING) }
+            .getOrNull()?.takeIf { it.size >= FriendInvite.TOKEN_BYTES }?.copyOf(FriendInvite.TOKEN_BYTES) ?: return false
+        if (qr.noiseKeyHex.equals(me, ignoreCase = true)) return false
+        befriend(context, qr.noiseKeyHex.lowercase(), theirNostr, qr.nickname.trim().ifBlank { "Friend" }, theyAddedUs = false)
+        val p = FriendInvite(FriendInvite.ADDED_QR, nonce, me, myNostr, myName(context), System.currentTimeMillis())
+        return NostrTransport.getInstance(context).sendMoshPayload(MoshCodec.encode(p), qr.noiseKeyHex.lowercase(), theirNostr)
     }
 
     /**

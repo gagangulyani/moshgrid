@@ -72,12 +72,14 @@ data class GroupReceipt(val groupId: String, val messageId: String, val read: Bo
  */
 /**
  * Ring: make a friend's phone ring loudly (kind [RING]), their answer ([ANSWERED], with [reply]),
- * or the ringer giving up ([STOP]). [groupId] and [reason] are for group rings (UI later); empty / 0
+ * the ringer giving up ([STOP]), or the ringing phone saying it is ringing now ([RECEIVED], 1.6: [reply]
+ * is [RECEIVED_LOUD] or [RECEIVED_QUIET] when rings from the ringer are silenced or switched off there). [groupId] and [reason] are for group rings (UI later); empty / 0
  * for one friend. See docs/MOSH_RING.md.
  */
 data class Ring(val ringId: String, val kind: Int, val reason: Int, val reply: Int, val groupId: String, val atMs: Long) : MoshPayload {
     companion object {
-        const val RING = 0; const val ANSWERED = 1; const val STOP = 2
+        const val RING = 0; const val ANSWERED = 1; const val STOP = 2; const val RECEIVED = 3
+        const val RECEIVED_LOUD = 0; const val RECEIVED_QUIET = 1
         const val REASON_NONE = 0; const val REASON_REGROUP = 1; const val REASON_CHECK_CHAT = 2; const val REASON_MEETING_POINT = 3
         const val REPLY_NONE = 0; const val REPLY_OK = 1; const val REPLY_ON_MY_WAY = 2
     }
@@ -109,6 +111,11 @@ class FriendInvite(
         const val REQUEST = 0; const val ACCEPT = 1
         /** I scanned your code in person and added you (Bluetooth only, see docs/MOSH_INVITES.md). No token. */
         const val ADDED = 2
+        /**
+         * 1.6: I scanned your friend code with no Bluetooth link and added you over the internet. [token] is
+         * the one-time number from your QR code (only your screen showed it); see docs/MOSH_INVITES.md.
+         */
+        const val ADDED_QR = 3
         const val TOKEN_BYTES = 16
         val NO_TOKEN: ByteArray get() = ByteArray(TOKEN_BYTES)
     }
@@ -269,10 +276,11 @@ object MoshCodec {
             when (p.kind) { GroupMessage.TEXT -> p.text.isNotBlank(); GroupMessage.LEFT -> p.text.isEmpty(); else -> false }
         is GroupReceipt -> validId(p.groupId) && validId(p.messageId)
         is FriendInvite -> (p.kind == FriendInvite.REQUEST || p.kind == FriendInvite.ACCEPT ||
-            (p.kind == FriendInvite.ADDED && p.token.all { it == 0.toByte() })) &&
+            (p.kind == FriendInvite.ADDED && p.token.all { it == 0.toByte() }) ||
+            (p.kind == FriendInvite.ADDED_QR && !p.token.all { it == 0.toByte() })) &&
             p.token.size == FriendInvite.TOKEN_BYTES && HEX_KEY.matches(p.noiseKeyHex) && HEX_KEY.matches(p.nostrPubHex) &&
             p.name.isNotBlank() && fits(p.name, MAX_LABEL_BYTES) && p.atMs > 0
-        is Ring -> validId(p.ringId) && p.kind in Ring.RING..Ring.STOP && p.reason in 0..3 && p.reply in 0..2 &&
+        is Ring -> validId(p.ringId) && p.kind in Ring.RING..Ring.RECEIVED && p.reason in 0..3 && p.reply in 0..2 &&
             (p.groupId.isEmpty() || validId(p.groupId)) && p.atMs > 0
         // A JPEG starts FF D8 FF. Whether it really decodes to a small square is checked before it is kept.
         is ProfilePhoto -> p.updatedAtMs > 0 && p.jpeg.size <= MAX_PHOTO_BYTES && (p.jpeg.isEmpty() ||

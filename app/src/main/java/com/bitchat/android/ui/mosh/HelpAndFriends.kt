@@ -273,7 +273,7 @@ fun FriendsScreen(onAddFriend: () -> Unit, onChat: (String) -> Unit, onFind: (St
             var ring by remember { mutableStateOf(MoshRuntime.prefs.letFriendsRing) }
             Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(MoshShapes.Tile).background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp)) {
                 MoshSwitchRow("Let friends ring me",
-                    if (ring) "A friend can make your phone ring for 30 s, up to 3 times an hour. Help always rings."
+                    if (ring) "A friend can make your phone ring for 30 s. Silence one friend for an hour from the alert. Help always rings."
                     else "Rings arrive as a normal notification. Help always rings.",
                     ring, onChange = { on -> MoshRuntime.prefs.letFriendsRing = on; ring = on })
             }

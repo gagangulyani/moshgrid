@@ -18,26 +18,60 @@ class RingTest {
         assertEquals(r, MoshCodec.decode(MoshCodec.encode(r)))
         val a = Ring("r1", Ring.ANSWERED, Ring.REASON_NONE, Ring.REPLY_ON_MY_WAY, "g1", 5)
         assertEquals(a, MoshCodec.decode(MoshCodec.encode(a)))
-        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(Ring("r1", 3, 0, 0, "", 5))))   // unknown kind
+        val got = Ring("r1", Ring.RECEIVED, Ring.REASON_NONE, Ring.RECEIVED_LOUD, "", 0x0102030405060708)
+        assertEquals("01" + "027231" + "03" + "00" + "00" + "00" + "0102030405060708", MoshCodec.encode(got).data.joinToString("") { "%02x".format(it) })
+        assertEquals(got, MoshCodec.decode(MoshCodec.encode(got)))
+        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(Ring("r1", 4, 0, 0, "", 5))))   // unknown kind
         assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(Ring("", Ring.RING, 0, 0, "", 5)))) // no id
     }
 
-    @Test fun three_rings_per_friend_per_hour_then_wait() {
+    @Test fun ring_again_once_the_last_ring_ends() {
         val b = book()
-        repeat(3) { assertTrue(b.canRing("jo")); b.noteSent("jo"); now += 60_000 }
-        assertFalse(b.canRing("jo"))
-        assertTrue(b.canRing("sam"))                                  // per friend
-        assertEquals(10_000_000L + 60 * 60_000L, b.nextAllowedAt("jo"))
-        now = 10_000_000L + 60 * 60_000L
-        assertTrue(b.canRing("jo"))
-        assertNull(b.nextAllowedAt("jo"))
+        assertTrue(b.canRing("jo")); b.noteSent("jo")
+        now += 10_000
+        assertFalse(b.canRing("jo"))                                   // still ringing
+        assertEquals(10_000_000L + RingBook.RING_MS, b.nextAllowedAt("jo"))
+        assertTrue(b.canRing("sam"))                                   // per friend
+        now = 10_000_000L + RingBook.RING_MS
+        assertTrue(b.canRing("jo")); b.noteSent("jo")
+        now += RingBook.RING_MS
+        repeat(5) { assertTrue(b.canRing("jo")); b.noteSent("jo"); now += RingBook.RING_MS }   // no hourly cap
     }
 
-    @Test fun incoming_fourth_ring_in_an_hour_is_quiet() {
+    @Test fun silenced_friend_rings_quietly_for_an_hour() {
         val b = book()
-        repeat(3) { assertTrue(b.acceptIncoming("jo")); now += 60_000 }
-        assertFalse(b.acceptIncoming("jo"))
-        assertTrue(b.acceptIncoming("sam"))
+        assertFalse(b.isSilenced("jo"))
+        b.silence("jo")
+        assertTrue(b.isSilenced("jo"))
+        assertFalse(b.isSilenced("sam"))
+        now += RingBook.SILENCE_MS - 1
+        assertTrue(b.isSilenced("jo"))
+        now += 1
+        assertFalse(b.isSilenced("jo"))
+    }
+
+    @Test fun status_line_says_whether_it_reached_the_phone() {
+        val t0 = now
+        fun line(at: Long, received: Long? = null, quiet: Boolean = false, answered: Int? = null, stopped: Boolean = false, confirms: Boolean = true) =
+            RingBook.statusLine("Ben", t0, at, received, quiet, answered, stopped, confirms)
+        assertEquals("Sending ring to Ben… 0:05", line(t0 + 5_000))
+        assertEquals("Ringing on Ben's phone · 0:12", line(t0 + 12_000, received = t0 + 2_000))
+        assertEquals("Reached Ben's phone, but rings from you are silenced there.", line(t0 + 12_000, received = t0 + 2_000, quiet = true))
+        assertEquals("Not reached yet. Ben may have no signal and no Bluetooth.", line(t0 + 21_000))
+        assertEquals("Ring sent. Ben's MoshGrid may be older and can't confirm.", line(t0 + 21_000, confirms = false))
+        assertEquals("No answer from Ben.", line(t0 + 31_000, received = t0 + 2_000))
+        assertEquals("Ben: On my way", line(t0 + 8_000, received = t0 + 2_000, answered = Ring.REPLY_ON_MY_WAY))
+        assertEquals("Ben: I'm OK", line(t0 + 8_000, answered = Ring.REPLY_OK))
+        assertEquals("Ben picked up", line(t0 + 8_000, answered = Ring.REPLY_NONE))
+        assertEquals("You stopped ringing Ben.", line(t0 + 8_000, stopped = true))
+        // A late RECEIVED (relay delivered after 20 s) flips "Not reached" to ringing.
+        assertEquals("Ringing on Ben's phone · 0:25", line(t0 + 25_000, received = t0 + 24_000))
+    }
+
+    @Test fun ringing_state_ends_with_the_ring() {
+        assertTrue(RingBook.isRinging(startedMs = now, nowMs = now + 29_000, answered = false, stopped = false))
+        assertFalse(RingBook.isRinging(startedMs = now, nowMs = now + 30_000, answered = false, stopped = false))
+        assertFalse(RingBook.isRinging(startedMs = now, nowMs = now + 5_000, answered = true, stopped = false))
     }
 
     @Test fun stale_rings_do_not_alarm() {

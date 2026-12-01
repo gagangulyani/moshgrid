@@ -25,7 +25,7 @@ all-zero key or no expiry make it invalid.
 
 | Type | Value | Payload |
 |------|-------|---------|
-| `FRIEND_INVITE` | `0x48` | a request (kind 0), an accept (kind 1), or "I added you in person" (kind 2, Bluetooth only) |
+| `FRIEND_INVITE` | `0x48` | a request (kind 0), an accept (kind 1), "I added you in person" (kind 2, Bluetooth only), or "I scanned your code" over the internet (kind 3, 1.6) |
 
 ```
 FRIEND_INVITE = 01 u8(kind) token(16) key(noise) key(nostr) str(name) u64(atMs)
@@ -82,3 +82,17 @@ Bluetooth, inside our Noise session: my noise key, my Nostr key, my name, a toke
 - The scanner repeats kind 2 every 10 minutes for 24 hours while we are on Bluetooth together and
   they haven't added back.
 - Golden vector: `AddedInPersonTest.added_payload_golden`.
+
+## Scanned your code, over the internet (kind 3, 1.6)
+
+Scanning a friend code used to need a Bluetooth link ("isn't nearby"). Since 1.6, when there is none:
+
+- The scanner adds the code's owner straight from the code (its Ed25519 signature is checked first) and
+  sends `FRIEND_INVITE` kind 3 (`ADDED_QR`) over the relay to the code's npub. The token is the first 16
+  bytes of the code's one-time number (`nonceB64`), which only the owner's screen showed.
+- The owner's phone keeps the one-time numbers of the codes it showed for 24 hours (`QrNonceBook`,
+  persisted). It accepts kind 3 only when the token is one of them and the event is signed by the Nostr
+  key the payload names; then it shows "<name> added you" with Add back, as for kind 2.
+- Anything else (unknown number, other signer, an empty token) is dropped. Golden vector:
+  `AddedQrTest.addedQrGoldenVector`. Apps before 1.6 reject kind 3 (fail closed); the scanner then still
+  shows them as added, and they can add back by scanning the scanner's code.

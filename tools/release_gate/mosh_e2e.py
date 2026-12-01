@@ -1010,6 +1010,8 @@ def sc_ring_over_internet(r: Run):
         res = a.hook("ring", peer=b.peer_id)
         r.check("ring sent", res.get("result") == "Sent", res)
         r.check("B's phone rings", wait(lambda: b.hook("ring_state").get("ringing") is True, 90, 3))
+        r.check("A sees it ringing on B's phone", wait(lambda: a.hook("ring_state", peer=b.peer_id).get("received") is True, 60, 3),
+                a.hook("ring_state", peer=b.peer_id))
         b.hook("ring_answer", reply="2")
         r.check("A sees On my way", wait(lambda: a.hook("ring_state", peer=b.peer_id).get("answered") == 2, 90, 3))
         r.check("B's ring stops after answering", not b.hook("ring_state").get("ringing"))
@@ -1017,12 +1019,49 @@ def sc_ring_over_internet(r: Run):
         _internet_only(r, False)
 
 
-def sc_ring_limit(r: Run):
-    """1.5.0: 3 rings per friend per hour; the 4th is refused with a time."""
+def sc_ring_again(r: Run):
+    """1.6: no hourly cap. A second ring during the first is refused; once it ends (30 s) A can ring again."""
     a, b = r.a, r.b
-    results = [a.hook("ring", peer=b.peer_id).get("result", "") for _ in range(3)]
+    first = a.hook("ring", peer=b.peer_id).get("result", "")
+    during = a.hook("ring", peer=b.peer_id).get("result", "")
+    r.check("first ring sent", first == "Sent", first)
+    r.check("a second ring while it rings is refused", during.startswith("TooSoon"), during)
+    time.sleep(32)
+    again = [a.hook("ring", peer=b.peer_id).get("result", "")]
+    time.sleep(32)
+    again.append(a.hook("ring", peer=b.peer_id).get("result", ""))
+    time.sleep(32)
+    again.append(a.hook("ring", peer=b.peer_id).get("result", ""))
+    r.check("A can ring again after each ring ends (no hourly cap)", again == ["Sent"] * 3, again)
     b.hook("ring_answer", reply="1")
-    r.check("4th ring in an hour is refused", any(x.startswith("TooSoon") for x in results), results)
+
+
+def sc_qr_add_over_internet(r: Run):
+    """1.6: B scans A's friend code with Bluetooth off; A gets "B added you" over the internet; Add back makes them friends."""
+    a, b = r.a, r.b
+    a.hook("favorite_set", peer=b.peer_id, enabled=False)
+    b.hook("favorite_set", peer=a.peer_id, enabled=False)
+    time.sleep(3)
+    r.check("not friends before the scan", not a.state_of(b).get("is_friend") and not b.state_of(a).get("is_friend"))
+    _internet_only(r, True)
+    try:
+        qr = a.hook("my_qr").get("qr", "")
+        r.check("A has a friend code", qr.startswith("bitchat://") or "verify" in qr, qr[:40])
+        res = b.hook("scan_qr", qr=qr)
+        r.check("B's scan adds A with no Bluetooth", res.get("added") is True, res)
+        r.check("A's phone shows a notification: B added you",
+                wait(lambda: f"{b.name} added you" in a.sh("dumpsys notification --noredact"), 120, 5))
+        a.launch(); a.tab("Chats"); time.sleep(2)
+        r.check("A's request card opens", a.tap("View"))
+        time.sleep(2)
+        r.check("A taps Add back", a.tap("Add back"))
+        r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
+        r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
+        r.check("no Verified notification on either phone",
+                not any(x in p.sh("dumpsys notification --noredact") for p in (a, b) for x in ("Mutual verification", "You verified")))
+    finally:
+        _internet_only(r, False)
+        a.sh("input keyevent 4")
 
 
 SCENARIOS = {
@@ -1053,7 +1092,8 @@ SCENARIOS = {
     "photo_over_internet": sc_photo_over_internet,
     "voice_over_internet": sc_voice_over_internet,
     "ring_over_internet": sc_ring_over_internet,
-    "ring_limit": sc_ring_limit,
+    "ring_again": sc_ring_again,
+    "qr_add_over_internet": sc_qr_add_over_internet,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,

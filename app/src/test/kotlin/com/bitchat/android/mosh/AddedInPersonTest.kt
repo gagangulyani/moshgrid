@@ -23,7 +23,7 @@ class AddedInPersonTest {
         val p = added()
         assertEquals(p, MoshCodec.decode(MoshCodec.encode(p)))
         assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(FriendInvite(FriendInvite.ADDED, ByteArray(16) { 1 }, priya, priyaNostr, "Priya", now))))
-        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(FriendInvite(3, FriendInvite.NO_TOKEN, priya, priyaNostr, "Priya", now))))
+        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(FriendInvite(4, FriendInvite.NO_TOKEN, priya, priyaNostr, "Priya", now))))
     }
 
     @Test fun added_payload_golden() {

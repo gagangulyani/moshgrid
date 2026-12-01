@@ -158,6 +158,17 @@ class InviteBook(
         return putInPerson(p.noiseKeyHex, p.nostrPubHex, p.name.trim(), myNoiseKeyHex, isFriend, replaceName = true)
     }
 
+    /**
+     * 1.6: someone scanned my friend code and added me over the internet. Only accepted when it is signed by the
+     * Nostr key it names and carries a one-time number my own QR code showed ([issued]).
+     */
+    @Synchronized
+    fun onAddedQr(senderNostrHex: String, p: FriendInvite, issued: (ByteArray) -> Boolean, myNoiseKeyHex: String?,
+                  isFriend: (String) -> Boolean): Boolean {
+        if (p.kind != FriendInvite.ADDED_QR || !p.nostrPubHex.equals(senderNostrHex, ignoreCase = true) || !issued(p.token)) return false
+        return putInPerson(p.noiseKeyHex, p.nostrPubHex, p.name.trim(), myNoiseKeyHex, isFriend, replaceName = true)
+    }
+
     /** An older app's "[FAVORITED]" note over Bluetooth from someone I haven't added: a request with no name yet. */
     @Synchronized
     fun onFavoritedNearby(noiseKeyHex: String, nostrPubHex: String, myNoiseKeyHex: String?, isFriend: (String) -> Boolean): Boolean =

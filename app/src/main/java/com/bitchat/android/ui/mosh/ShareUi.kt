@@ -297,9 +297,9 @@ private fun ScanSocials(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
             title = { Text("Add ${r.qr.nickname.ifBlank { "them" }} as a friend?") },
             text = { Text("That's a friend code, not a socials code. Friends can see where you are and get your Help alerts once you both accept.") },
             confirmButton = { TextButton(onClick = {
-                val ok = chatViewModel.beginQRVerification(r.qr)
+                val ok = chatViewModel.addFriendFromQr(r.qr)
                 Toast.makeText(context, if (ok) "Friend request sent to ${r.qr.nickname}." else
-                    "${r.qr.nickname} isn't nearby. Stand close together and scan again.", Toast.LENGTH_LONG).show()
+                    "Couldn't reach ${r.qr.nickname}. Turn on Bluetooth or Internet and scan again.", Toast.LENGTH_LONG).show()
                 done()
             }) { Text("Add friend") } },
             dismissButton = { TextButton(onClick = done) { Text("Cancel") } })

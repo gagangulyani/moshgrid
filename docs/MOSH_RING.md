@@ -1,31 +1,35 @@
 # Ring
 
 Make a friend's phone ring loudly so they pick it up (like Slack's "notify anyway").
-Alert ladder: Message (quiet) < Ring (amber bell, 30 s, limited, can be switched off) < Help
+Alert ladder: Message (quiet) < Ring (amber bell, 30 s, can be silenced or switched off) < Help
 (red, repeats, carries location, never limited, can't be switched off).
 
 ## Wire: `RING` (0x4A), friends only
 
 ```
 RING = u8 version(1) | str ringId | u8 kind | u8 reason | u8 reply | str groupId | u64 atMs
-kind:   0 ring, 1 answered, 2 stop
+kind:   0 ring, 1 answered, 2 stop, 3 received (1.6: "it is ringing on this phone")
 reason: 0 none, 1 regroup, 2 check the chat, 3 meeting point   (group rings, UI later)
-reply:  0 picked up, 1 I'm OK, 2 On my way                     (kind 1 only)
+reply:  kind 1: 0 picked up, 1 I'm OK, 2 On my way
+        kind 3: 0 ringing out loud, 1 arrived quietly (rings from you silenced or switched off)
 groupId: empty for one friend
 ```
 
 Sent like Help: Bluetooth and the internet both (the receiver drops the duplicate by ringId+kind).
-Golden vector: `RingTest.ring_payload_golden_and_round_trip`. Older apps drop 0x4A; the ringer
-then sees "No answer", which asks them to update.
+Golden vector: `RingTest.ring_payload_golden_and_round_trip`. Apps older than 1.5 drop 0x4A;
+1.5 apps never send kind 3 (they reject it as unknown, fail closed). The ringer's line says what is known:
+"Sending ring…", "Ringing on Jo's phone" (kind 3 arrived), "Not reached yet" (no kind 3 within 20 s from a
+friend who has confirmed a ring before) or "Ring sent. Jo's MoshGrid may be older and can't confirm."
 
 ## Rules
 
 - Only mutual friends. A ring older than 2 minutes (a late relay) rings nothing.
-- 3 rings per friend per rolling hour; the sender is told when the next is allowed; the receiver
-  turns a 4th into a normal notification.
+- Ring again as soon as the last ring ends (30 s); no hourly cap since 1.6.
+- The receiver protects themselves: "Silence <name> 1 h" on the alert turns that friend's rings into a
+  normal notification for an hour (and kind 3 says so: "rings from you are silenced there").
 - "Let friends ring me" (Friends page, on by default): off means rings arrive as a normal notification.
 - Several friends ringing at once: one alarm, one notification ("Jo and Sam are ringing you"),
-  ringing until 30 s after the newest ring. Buttons: I'm OK, On my way, Silence; tapping opens the
+  ringing until 30 s after the newest ring. Buttons: I'm OK, On my way, Silence (1 h); tapping opens the
   chat and counts as picking up. Answers go to every current ringer.
 - Help wins: no Ring button while my own Help is on; a friend's Help silences their ring.
 - No `USE_FULL_SCREEN_INTENT`: a ring is never more intrusive than Help.

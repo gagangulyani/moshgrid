@@ -105,6 +105,9 @@ object VerificationService {
         }
     }
 
+    /** MoshGrid: told about each one-time number a friend QR of mine carries (see QrNonceBook). */
+    @Volatile var onQrNonceIssued: ((ByteArray) -> Unit)? = null
+
     fun buildMyQRString(nickname: String, npub: String?): String? {
         val service = encryptionServiceRef?.get() ?: return null
         val cache = Cache.last
@@ -119,6 +122,8 @@ object VerificationService {
         val ts = System.currentTimeMillis() / 1000L
         val nonce = ByteArray(16)
         SecureRandom().nextBytes(nonce)
+        // MoshGrid: remember it, so someone who scans this code can add me over the internet (ADDED_QR).
+        onQrNonceIssued?.invoke(nonce)
         val nonceB64 = Base64.encodeToString(
             nonce,
             Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING

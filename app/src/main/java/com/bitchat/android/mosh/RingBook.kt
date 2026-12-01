@@ -1,42 +1,34 @@
 package com.bitchat.android.mosh
 
 /**
- * Ring limits, per friend and per rolling hour, kept by both sides: I can ring a friend
- * [MAX_PER_HOUR] times an hour; a friend's extra rings arrive as a quiet notification, not an alarm.
+ * Ring timing, per friend. Since 1.6 there is no hourly cap: I can ring a friend again as soon as the
+ * last ring ends ([RING_MS]). The friend being rung protects themselves with "Silence <name> 1 h"
+ * ([silence]) or the global "Let friends ring me" switch.
  */
 class RingBook(private val clock: () -> Long) {
-    private val sent = HashMap<String, ArrayDeque<Long>>()
-    private val received = HashMap<String, ArrayDeque<Long>>()
+    private val lastSent = HashMap<String, Long>()
+    private val silencedUntil = HashMap<String, Long>()
 
-    @Synchronized fun canRing(peer: String): Boolean = recent(sent, peer).size < MAX_PER_HOUR
+    @Synchronized fun canRing(peer: String): Boolean = nextAllowedAt(peer) == null
 
-    @Synchronized fun noteSent(peer: String) { recent(sent, peer).addLast(clock()) }
+    @Synchronized fun noteSent(peer: String) { lastSent[peer] = clock() }
 
-    /** When the next ring to [peer] is allowed, or null when it is allowed now. */
+    /** When the next ring to [peer] is allowed (the current one ends), or null when it is allowed now. */
     @Synchronized fun nextAllowedAt(peer: String): Long? {
-        val q = recent(sent, peer)
-        return if (q.size < MAX_PER_HOUR) null else q.first() + HOUR_MS
+        val at = lastSent[peer] ?: return null
+        return (at + RING_MS).takeIf { it > clock() }
     }
 
-    /** True if this incoming ring may sound the alarm (and counts it). */
-    @Synchronized fun acceptIncoming(peer: String): Boolean {
-        val q = recent(received, peer)
-        if (q.size >= MAX_PER_HOUR) return false
-        q.addLast(clock())
-        return true
-    }
+    /** Rings from [peer] arrive quietly for [SILENCE_MS]. */
+    @Synchronized fun silence(peer: String) { silencedUntil[peer] = clock() + SILENCE_MS }
 
-    private fun recent(map: HashMap<String, ArrayDeque<Long>>, peer: String): ArrayDeque<Long> {
-        val q = map.getOrPut(peer) { ArrayDeque() }
-        val now = clock()
-        while (q.isNotEmpty() && now - q.first() >= HOUR_MS) q.removeFirst()
-        return q
-    }
+    @Synchronized fun isSilenced(peer: String): Boolean = (silencedUntil[peer] ?: 0L) > clock()
 
     companion object {
-        const val MAX_PER_HOUR = 3
-        const val HOUR_MS = 60 * 60_000L
         const val RING_MS = 30_000L
+        const val SILENCE_MS = 60 * 60_000L
+        /** No RECEIVED by now: the ring hasn't reached their phone (yet). */
+        const val CONFIRM_MS = 20_000L
         /** A ring older than this (a relay delivering late) rings nothing. */
         const val FRESH_MS = 2 * 60_000L
 
@@ -44,5 +36,30 @@ class RingBook(private val clock: () -> Long) {
 
         /** The alarm stops 30 s after the newest ring; never longer. */
         fun ringUntil(ringAtMs: List<Long>, nowMs: Long): Long = (ringAtMs.maxOrNull() ?: nowMs) + RING_MS
+
+        fun isRinging(startedMs: Long, nowMs: Long, answered: Boolean, stopped: Boolean): Boolean =
+            !answered && !stopped && nowMs - startedMs < RING_MS
+
+        /**
+         * What the ringer sees in the chat. [receivedMs]: when their phone said it is ringing (null: not yet);
+         * [confirms]: this friend has confirmed a ring before (a 1.6 phone), so silence after 20 s means "not reached".
+         */
+        fun statusLine(name: String, startedMs: Long, nowMs: Long, receivedMs: Long?, quiet: Boolean,
+                       answeredReply: Int?, stopped: Boolean, confirms: Boolean): String {
+            val s = ((nowMs - startedMs) / 1000).coerceAtLeast(0)
+            val clock = "0:%02d".format(s.coerceAtMost(59))
+            return when {
+                answeredReply == Ring.REPLY_OK -> "$name: I'm OK"
+                answeredReply == Ring.REPLY_ON_MY_WAY -> "$name: On my way"
+                answeredReply != null -> "$name picked up"
+                stopped -> "You stopped ringing $name."
+                nowMs - startedMs >= RING_MS && receivedMs != null -> "No answer from $name."
+                receivedMs != null && quiet -> "Reached $name's phone, but rings from you are silenced there."
+                receivedMs != null -> "Ringing on $name's phone · $clock"
+                nowMs - startedMs < CONFIRM_MS -> "Sending ring to $name… $clock"
+                confirms -> "Not reached yet. $name may have no signal and no Bluetooth."
+                else -> "Ring sent. $name's MoshGrid may be older and can't confirm."
+            }
+        }
     }
 }

@@ -35,12 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bitchat.android.mosh.MoshRings
 import com.bitchat.android.mosh.MoshRuntime
-import com.bitchat.android.mosh.Ring
 import com.bitchat.android.mosh.RingBook
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private val RingAmber = Color(0xFFFFC266)
 
@@ -50,7 +46,7 @@ fun ringWithFeedback(context: Context, peerID: String) {
     when (val r = MoshRings.ring(context, peerID)) {
         MoshRings.RingResult.Sent -> Unit
         is MoshRings.RingResult.TooSoon -> Toast.makeText(context,
-            "You can ring $name again at ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(r.atMs))}.", Toast.LENGTH_LONG).show()
+            "Still ringing $name. Ring again in ${((r.atMs - System.currentTimeMillis()) / 1000).coerceAtLeast(1)} s.", Toast.LENGTH_SHORT).show()
         MoshRings.RingResult.HelpOn -> Toast.makeText(context, "Your Help is on, so your friends are already alerted.", Toast.LENGTH_LONG).show()
         MoshRings.RingResult.NotReachable -> Toast.makeText(context, "Can't reach $name right now. Turn on Bluetooth or Internet.", Toast.LENGTH_LONG).show()
     }
@@ -76,7 +72,7 @@ fun rememberRingAction(peerID: String?): (() -> Unit)? {
     return { if (MoshRuntime.prefs.ringExplained) ringWithFeedback(context, peerID) else asking = true }
 }
 
-/** In the chat after I ring: "Ringing Jo… 0:12 [Stop]", then "Jo picked up" / "Jo: On my way" / "No answer". */
+/** In the chat after I ring: whether it reached their phone ("Ringing on Jo's phone · 0:12 [Stop]"), then their answer. */
 @Composable
 fun RingStatusLine(peerID: String?) {
     if (peerID == null) return
@@ -89,15 +85,8 @@ fun RingStatusLine(peerID: String?) {
     if (elapsed > 10 * 60_000L) return
     val name = MoshRuntime.friends.displayName(peerID) ?: "Your friend"
     val cs = MaterialTheme.colorScheme
-    val ringing = o.answeredReply == null && !o.stopped && elapsed < RingBook.RING_MS
-    val text = when {
-        o.answeredReply == Ring.REPLY_OK -> "$name: I'm OK"
-        o.answeredReply == Ring.REPLY_ON_MY_WAY -> "$name: On my way"
-        o.answeredReply != null -> "$name picked up"
-        o.stopped -> "You stopped ringing $name."
-        ringing -> "Ringing $name… 0:%02d".format(elapsed / 1000)
-        else -> "No answer from $name. If their MoshGrid is older than 1.5, ask them to update."
-    }
+    val ringing = RingBook.isRinging(o.startedMs, now, o.answeredReply != null, o.stopped)
+    val text = RingBook.statusLine(name, o.startedMs, now, o.receivedMs, o.quiet, o.answeredReply, o.stopped, MoshRings.confirms(peerID))
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
         .background(cs.surface, MoshShapes.Pill).padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

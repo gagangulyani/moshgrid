@@ -181,6 +181,19 @@ object TestHookDriver {
                 }
                 ok("chat_media").put("messages", arr)
             }
+            // Debug only (1.6 E2E): my friend QR text, and feeding a scanned QR text through the app's add path
+            // (the emulator camera can't film a real code).
+            "my_qr" -> {
+                val nick = context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null) ?: "anon"
+                val npub = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context)?.npub
+                val qr = com.bitchat.android.services.VerificationService.buildMyQRString(nick, npub)
+                if (qr == null) err("my_qr", "no QR") else ok("my_qr").put("qr", qr)
+            }
+            "scan_qr" -> {
+                val qr = com.bitchat.android.services.VerificationService.verifyScannedQR(intent.requiredString("qr"))
+                val vm = com.bitchat.android.ui.ChatViewModel.currentRef?.get()
+                if (qr == null || vm == null) err("scan_qr", "bad QR or no chat model") else ok("scan_qr").put("added", vm.addFriendFromQr(qr))
+            }
             "ring" -> {
                 val r = com.bitchat.android.mosh.MoshRings.ring(context, intent.requiredString("peer"))
                 ok("ring").put("result", r.toString())
@@ -190,6 +203,9 @@ object TestHookDriver {
                 val ringing = nm?.activeNotifications?.any { it.id == com.bitchat.android.mosh.MoshRings.NOTIFICATION_ID } == true
                 val out = com.bitchat.android.mosh.MoshRings.outgoing.value[intent.getStringExtra("peer") ?: ""]
                 ok("ring_state").put("ringing", ringing).put("answered", out?.answeredReply ?: -9)
+                    .put("received", out?.receivedMs != null).put("quiet", out?.quiet == true)
+                    .put("line", out?.let { o -> com.bitchat.android.mosh.RingBook.statusLine("X", o.startedMs, System.currentTimeMillis(), o.receivedMs, o.quiet,
+                        o.answeredReply, o.stopped, com.bitchat.android.mosh.MoshRings.confirms(intent.getStringExtra("peer") ?: "")) } ?: "")
             }
             "ring_answer" -> {
                 com.bitchat.android.mosh.MoshRings.answer(context, intent.getStringExtra("reply")?.toIntOrNull() ?: com.bitchat.android.mosh.Ring.REPLY_ON_MY_WAY)

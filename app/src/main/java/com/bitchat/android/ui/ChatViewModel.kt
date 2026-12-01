@@ -1295,6 +1295,13 @@ class ChatViewModel(
         return verificationHandler.beginQRVerification(qr)
     }
 
+    /**
+     * MoshGrid: add the friend whose code I scanned. Over Bluetooth when they're connected (proves both keys),
+     * else over the internet (1.6, ADDED_QR). False only when neither works.
+     */
+    fun addFriendFromQr(qr: VerificationService.VerificationQR): Boolean =
+        beginQRVerification(qr) || com.bitchat.android.mosh.MoshInvites.addFromQr(getApplication(), qr)
+
     // MARK: - Debug and Troubleshooting
     
     fun getDebugStatus(): String {

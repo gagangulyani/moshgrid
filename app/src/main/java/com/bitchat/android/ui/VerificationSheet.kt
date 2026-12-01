@@ -165,7 +165,7 @@ fun VerificationSheet(
                                 qr = pending,
                                 onAdd = {
                                     scanned = null
-                                    if (viewModel.beginQRVerification(pending)) {
+                                    if (viewModel.addFriendFromQr(pending)) {
                                         addedName = pending.nickname
                                         selectedTab = 0
                                     } else {
@@ -446,7 +446,7 @@ private fun ScanProblemContent(
                 )
             }
             ScanProblem.OwnCode -> ProblemText("That's your own code", "Point the camera at your friend's phone.")
-            ScanProblem.NotNearby -> ProblemText("Can't reach $who yet", "Stand close with Bluetooth on, then scan again.")
+            ScanProblem.NotNearby -> ProblemText("Can't reach $who yet", "Turn on Bluetooth or Internet, then scan again.")
         }
         Spacer(Modifier.height(8.dp))
         PrimaryPill("Scan again", onScanAgain)

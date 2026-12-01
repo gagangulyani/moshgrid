@@ -15,6 +15,8 @@ object MoshRuntime {
     lateinit var friends: FriendRegistry
         private set
     lateinit var prefs: MoshPrefs
+    /** One-time numbers my friend QR codes showed (1.6: adding by QR over the internet). */
+    lateinit var qrNonces: QrNonceBook
         private set
     lateinit var sender: MoshSender
         private set
@@ -35,6 +37,12 @@ object MoshRuntime {
         val app = context.applicationContext
         appContext = app
         prefs = MoshPrefs.of(app)
+        val nonceStore = app.getSharedPreferences("moshgrid_qr_nonces", Context.MODE_PRIVATE)
+        qrNonces = QrNonceBook(System::currentTimeMillis,
+            HashMap(nonceStore.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap())) { m ->
+            nonceStore.edit().clear().apply { m.forEach { (k, v) -> putLong(k, v) } }.apply()
+        }
+        com.bitchat.android.services.VerificationService.onQrNonceIssued = { qrNonces.remember(it) }
         // Help and friends' last locations are sensitive: encrypted at rest. Falls back to private
         // plain storage only if the Android Keystore is broken on this phone (Help must still work).
         val helpPrefs = secureHelpPrefs(app)
