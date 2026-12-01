@@ -65,18 +65,18 @@ fun quotedText(m: BitchatMessage): String = when (m.type) {
  */
 fun resolveQuotes(messages: List<BitchatMessage>, isMine: (BitchatMessage) -> Boolean, nameOf: (BitchatMessage) -> String): Map<String, QuoteView> {
     val out = HashMap<String, QuoteView>()
-    val seen = ArrayList<Pair<String, String>>(messages.size)
+    val index = ReplyQuote.Index()
     val byId = HashMap<String, BitchatMessage>(messages.size)
     for (m in messages) {
         if (m.type == BitchatMessageType.Message && m.content.startsWith(ReplyQuote.MARK)) {
             ReplyQuote.parse(m.content)?.let { p ->
-                ReplyQuote.resolve(p, seen)?.let { (id, _) ->
+                index.resolve(p)?.let { (id, _) ->
                     val target = byId.getValue(id)
                     out[m.id] = QuoteView(if (isMine(target)) "You" else nameOf(target), ReplyQuote.snippetOf(quotedText(target)), id, p.body)
                 }
             }
         }
-        seen += m.id to quotedText(m)
+        index.add(m.id, quotedText(m))
         byId[m.id] = m
     }
     return out

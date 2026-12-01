@@ -13,9 +13,9 @@ object MoshRuntime {
     @Volatile private var appContext: Context? = null
 
     lateinit var friends: FriendRegistry
+        private set
     /** Heals one-way friendships from proof (see FriendHeal). */
     @Volatile var friendHeal: FriendHeal? = null
-        private set
     lateinit var prefs: MoshPrefs
     /** One-time numbers my friend QR codes showed (1.6: adding by QR over the internet). */
     lateinit var qrNonces: QrNonceBook
@@ -192,6 +192,8 @@ object MoshRuntime {
             MoshFlash.wipe()
             OfflineMaps.wipe(app)
             HelpNotifier.cancel(app, store.activeHelp.value.keys)
+            // Every MoshGrid notification goes too ("is OK now", "is your friend now", requests): they show names.
+            runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
             store.wipe()
             prefs.clear()
             MoshNetworkGate.apply(app, prefs)

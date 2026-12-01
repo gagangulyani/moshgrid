@@ -1167,7 +1167,9 @@ def sc_message_long_press(r: Run):
         t = chat_texts(b, a)
         return t if has_text(t, "e2eanswer") and sum("e2elong" in x for x in t) >= 2 and not any(x.startswith("↩") for x in t) else None
     got = wait(b_sees, 60, 10)
-    r.check("B gets the reply with its quote box, naming A", got and a.name in got, (got or [])[-14:])
+    # The chat title is A's name too, so the quote box naming A shows as a second node with that name (or merged with the snippet).
+    r.check("B gets the reply with its quote box, naming A", got and (sum(t == a.name for t in got) >= 2 or
+            any(a.name in t and "e2elong" in t for t in got)), (got or [])[-14:])
     a.long_press("e2eanswer", contains=True)
     time.sleep(1.5); a.tap("Delete for me"); time.sleep(1); a.tap("Delete for me", last=True); time.sleep(2)
     r.check("Delete for me removes it here", not any("e2eanswer" in t for t in a.texts()))
@@ -1190,8 +1192,8 @@ def sc_alert_hold_to_send(r: Run):
             a.texts()[:12])
     r.check("a 1 s hold can be done", hold(1000))
     time.sleep(1)
-    r.check("letting go early sends nothing (no alert on A)", not a.hook("mosh_help", action="status").get("alert_id"),
-            a.hook("mosh_help", action="status"))
+    st = a.hook("mosh_help", action="status")
+    r.check("letting go early sends nothing (no alert on A)", st.get("status") == "ok" and not st.get("alert_id"), st)
     r.check("a 3.6 s hold can be done", hold(3600))
     r.check("holding 3 s turns A's alert on", wait(lambda: a.hook("mosh_help", action="status").get("alert_id"), 10, 1))
     r.check("B gets A's alert", wait(lambda: help_seen(r, b, a), 90, 3))

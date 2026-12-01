@@ -56,8 +56,10 @@ object HelpNotifier {
             HelpChange.NONE -> Unit
             HelpChange.CANCELLED -> {
                 val had = rings.remove(fromPeerID) != null
+                // Cancel first: re-posting silently does not stop a looping (insistent) sound.
+                NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID))
                 // After an alarm, say they're fine rather than just making it vanish.
-                if (had) showOk(context, fromPeerID) else NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID))
+                if (had) showOk(context, fromPeerID)
             }
             HelpChange.NEW -> {
                 val alert = active ?: return
@@ -69,10 +71,11 @@ object HelpNotifier {
             }
             HelpChange.UPDATED -> {
                 val alert = active ?: return
-                val r = rings[fromPeerID]?.takeIf { it.first == alert.alertId }
-                    ?: (alert.alertId to longArrayOf(now, 0L)).also { rings[fromPeerID] = it }
-                // Still sounding from the first minute: re-posting now would cut that short.
-                if (now - r.second[0] < INSISTENT_MS) return
+                val known = rings[fromPeerID]?.takeIf { it.first == alert.alertId }
+                val r = known ?: (alert.alertId to longArrayOf(now, 0L)).also { rings[fromPeerID] = it }
+                // Still sounding from the first minute (this phone posted it): re-posting now would cut that short.
+                // Not known here (app restarted mid-alert): show it now.
+                if (known != null && now - r.second[0] < INSISTENT_MS) return
                 // Ring again with each repeat for the first minutes: one ring in a loud crowd is easy to miss.
                 val ring = now - r.second[0] <= RE_RING_FOR_MS && now - r.second[1] >= RE_RING_EVERY_MS
                 if (ring) r.second[1] = now
@@ -100,7 +103,9 @@ object HelpNotifier {
     private fun quietNow(context: Context, fromPeerID: String, alertId: String) {
         if (rings[fromPeerID]?.first != alertId) return
         val alert = MoshRuntime.store.activeHelp.value[fromPeerID]?.takeIf { it.alertId == alertId } ?: return
-        show(context, fromPeerID, alert, ring = false)
+        // Cancel, then post silently: an update alone doesn't stop the insistent sound.
+        NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID))
+        show(context, fromPeerID, alert, ring = false, silent = true)
     }
 
     private fun showOk(context: Context, fromPeerID: String) {
@@ -116,7 +121,8 @@ object HelpNotifier {
         try { NotificationManagerCompat.from(context).notify(notificationId(fromPeerID), n) } catch (_: SecurityException) { }
     }
 
-    private fun show(context: Context, fromPeerID: String, alert: HelpAlert, ring: Boolean, insistent: Boolean = false) {
+    private fun show(context: Context, fromPeerID: String, alert: HelpAlert, ring: Boolean, insistent: Boolean = false,
+                     silent: Boolean = false) {
         val channel = ensureChannel(context)
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "A friend"
         val where = if (HelpRepeater.isLocationUnknown(alert)) "Location unknown." else "Tap to see where."
@@ -135,6 +141,7 @@ object HelpNotifier {
             .setContentIntent(open)
             .setAutoCancel(false)
             .setOnlyAlertOnce(!ring)
+            .setSilent(silent)
             // Lock screen: who, not the note (a stranger glancing at the phone sees no details).
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(

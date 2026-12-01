@@ -104,9 +104,11 @@ class GroupStore(
         val inIt = r.members.any { it.noiseKeyHex == me }
         if (old == null && !inIt) return false
         val base = old ?: Group(r)
-        // Removed and then added back by the creator: open again. Left on purpose (my key is in `left`): stay closed.
-        // (Kept in `left` rather than a new field: the saved shape must not change, see check_persisted_names.py.)
-        val closed = if (!inIt) true else base.closed && me in base.left
+        // Removed and then added back by the creator: open again. Left on purpose: stay closed. "Left" is my key in
+        // `left` (1.7), or, for groups left on 1.6, a closed group whose saved roster still lists me (a removal
+        // always takes me out of the roster). Not a new field: the saved shape must not change (check_persisted_names.py).
+        val leftByMe = me in base.left || (base.closed && base.roster.members.any { it.noiseKeyHex == me })
+        val closed = if (!inIt) true else base.closed && leftByMe
         put(base.copy(roster = r, closed = closed,
             left = base.left.filter { k -> r.members.any { it.noiseKeyHex == k } }.toSet()))
         // Messages that arrived before the roster.
@@ -188,6 +190,10 @@ class GroupStore(
         put(g.copy(closed = true, left = g.left + (myKeyHex() ?: "")))
         return GroupMessage(groupId, messageId, GroupMessage.LEFT, "", nowMs) to to
     }
+
+    /** Tests only: put a group as it was saved by an older version. */
+    @androidx.annotation.VisibleForTesting
+    @Synchronized internal fun replaceForTest(g: Group) = put(g)
 
     @Synchronized
     fun setMuted(groupId: String, muted: Boolean) { group(groupId)?.let { put(it.copy(muted = muted)) } }

@@ -115,7 +115,12 @@
     }
     return Promise.resolve(fallback());
   }
-  if (!ok && !short) {
+  if (!code) {
+    // Opened in Chrome from an in-app browser: the invite stays behind (it was copied when tapped).
+    document.getElementById("title").textContent = "Your invite was copied";
+    document.getElementById("lead").textContent = "Download MoshGrid below. After installing, open it and tap Got an invite link? Paste it.";
+    document.getElementById("open").style.display = "none";
+  } else if (!ok && !short) {
     document.getElementById("title").textContent = "This invite link is broken";
     document.getElementById("lead").className = "bad";
     document.getElementById("lead").textContent = "Part of the link is missing. Ask your friend to send it again, and copy all of it.";

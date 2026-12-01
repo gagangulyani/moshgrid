@@ -1519,7 +1519,11 @@ class ChatViewModel(
         } catch (_: Exception) { false }
         // The cancel goes out in the background (Bluetooth and the relay); give it time to leave before the
         // keys it is sent with are wiped, or friends keep a live alert for good.
-        if (hadAlert) kotlinx.coroutines.delay(2_000)
+        if (hadAlert) {
+            kotlinx.coroutines.delay(2_000)
+            // Friends' payloads that arrived during the wait (transports are still up) must not survive the erase.
+            runCatching { com.bitchat.android.mosh.MoshRuntime.wipe(getApplication()) }
+        }
         try {
             com.bitchat.android.geohash.LocationChannelManager
                 .getInstance(getApplication())

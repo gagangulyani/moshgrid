@@ -88,7 +88,8 @@ object MoshInvites {
             if (!retry) toast("This invite needs Internet. MoshGrid keeps it and opens it once Internet is on (Network).")
             return
         }
-        if (!lookingUp.compareAndSet(false, true)) return
+        // A second short link while one is being looked up: keep it, so it isn't lost.
+        if (!lookingUp.compareAndSet(false, true)) { pending?.keep(code); return }
         val mgr = com.bitchat.android.nostr.NostrRelayManager.getInstance(app)
         val got = java.util.Collections.synchronizedList(mutableListOf<com.bitchat.android.nostr.NostrEvent>())
         val filter = com.bitchat.android.nostr.NostrFilter.Builder().kinds(ShortLinks.KIND).tag("d", ShortLinks.dTag(code)).limit(5).build()
@@ -368,7 +369,7 @@ object MoshInvites {
         favs.updateFavoriteStatus(key, fill, true)
     }
 
-    private fun myName(context: Context): String =
+    internal fun myName(context: Context): String =
         context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null)
             ?.trim()?.take(32)?.ifBlank { null } ?: "A friend"
 

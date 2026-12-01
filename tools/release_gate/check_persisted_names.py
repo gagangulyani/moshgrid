@@ -18,6 +18,7 @@ SAVED = [
     "com.bitchat.android.mosh.GroupSnapshot", "com.bitchat.android.mosh.Group", "com.bitchat.android.mosh.GroupRoster",
     "com.bitchat.android.mosh.GroupMember", "com.bitchat.android.mosh.GroupMessage", "com.bitchat.android.mosh.StoredGroupMessage",
     "com.bitchat.android.mosh.MemberStatus",
+    "kotlin.Pair",  # GroupSnapshot.orphans is a list of pairs
 ]
 PREFIXES = ["com.bitchat.android.mosh.BroadcastBook", "com.bitchat.android.mosh.MoshAnnouncements",
             "com.bitchat.android.services.SeenMessageStore"]
@@ -45,6 +46,11 @@ def main(old_path, new_path):
     old, new = fields(old_path), fields(new_path)
     wanted = [c for c in old if c in SAVED or any(c == p or c.startswith(p + "$") for p in PREFIXES)]
     problems = []
+    if not wanted:
+        problems.append("no saved classes found in the old mapping (wrong file?)")
+    for c in SAVED:
+        if c not in old and c in new and new[c]:
+            print(f"WARN {c}: not in the old mapping (kept or new); its stored names start now")
     for c in wanted:
         before, after = old[c], new.get(c)
         if after is None:

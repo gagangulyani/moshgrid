@@ -37,15 +37,37 @@ object ReplyQuote {
         return if (plain.length > MAX) plain.take(MAX - 1) + "…" else plain
     }
 
+    /**
+     * The messages of one chat, oldest first, by snippet: each snippet is worked out once, and an exact
+     * match is a map lookup (only a cut "…" snippet scans), so long chats with many replies stay smooth.
+     */
+    class Index {
+        private val exact = HashMap<String, String>()
+        private val all = ArrayList<Pair<String, String>>()
+
+        fun add(id: String, text: String) {
+            val s = snippetOf(text)
+            exact[s] = id
+            all += id to s
+        }
+
+        /** The newest message whose snippet is [quoted]; null if none. */
+        fun find(quoted: String): String? {
+            exact[quoted]?.let { return it }
+            if (!quoted.endsWith("…")) return null
+            val prefix = quoted.dropLast(1)
+            return all.lastOrNull { it.second.startsWith(prefix) }?.first
+        }
+
+        /** The (message id, quoted name hint) for [p], trying each way its line could split. */
+        fun resolve(p: Parsed): Pair<String, String>? =
+            p.candidates.firstNotNullOfOrNull { (name, snip) -> find(snip)?.let { it to name } }
+    }
+
     /** The newest message (id, text), oldest first in [messages], whose snippet is [snippet]; null if none. */
     fun findQuoted(messages: List<Pair<String, String>>, snippet: String): String? =
-        messages.lastOrNull { (_, text) -> matches(snippetOf(text), snippet) }?.first
+        Index().apply { messages.forEach { (id, t) -> add(id, t) } }.find(snippet)
 
-    /** The (message id, quoted name hint) for [p], trying each way its line could split. */
     fun resolve(p: Parsed, messages: List<Pair<String, String>>): Pair<String, String>? =
-        p.candidates.firstNotNullOfOrNull { (name, snip) -> findQuoted(messages, snip)?.let { it to name } }
-
-    private fun matches(own: String, quoted: String): Boolean =
-        own == quoted || (quoted.endsWith("…") && own.startsWith(quoted.dropLast(1))) ||
-            (own.endsWith("…") && quoted.endsWith("…") && own == quoted)
+        Index().apply { messages.forEach { (id, t) -> add(id, t) } }.resolve(p)
 }

@@ -381,19 +381,19 @@ private fun groupReplyLine(g: Group, m: StoredGroupMessage): String {
 /** Quotes in this group's messages, by fromKeyHex + id, resolved against real earlier messages. */
 private fun groupQuotes(g: Group, me: String?): Map<String, com.bitchat.android.ui.QuoteView> {
     val out = HashMap<String, com.bitchat.android.ui.QuoteView>()
-    val seen = ArrayList<Pair<String, String>>()
+    val index = com.bitchat.android.mosh.ReplyQuote.Index()
     val byKey = HashMap<String, StoredGroupMessage>()
     for (m in g.messages) {
         val key = m.fromKeyHex + m.id
         if (m.kind == GroupMessage.TEXT) {
             com.bitchat.android.mosh.ReplyQuote.parse(m.text)?.let { p ->
-                com.bitchat.android.mosh.ReplyQuote.resolve(p, seen)?.let { (target, _) ->
+                index.resolve(p)?.let { (target, _) ->
                     val t = byKey.getValue(target)
                     val who = if (t.fromKeyHex == me) "You" else g.roster.members.firstOrNull { it.noiseKeyHex == t.fromKeyHex }?.name ?: "Someone"
                     out[key] = com.bitchat.android.ui.QuoteView(who, com.bitchat.android.mosh.ReplyQuote.snippetOf(t.text), target, p.body)
                 }
             }
-            seen += key to m.text
+            index.add(key, m.text)
             byKey[key] = m
         }
     }
@@ -413,6 +413,8 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
     val view = androidx.compose.ui.platform.LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val palette = com.bitchat.android.ui.theme.LocalBitchatPalette.current
+    // My name in this app, so @mentions of me stand out in groups too.
+    val myName = remember { com.bitchat.android.mosh.MoshInvites.myName(context) }
     val cs = MaterialTheme.colorScheme
     val bg = if (mine) androidx.compose.ui.graphics.lerp(cs.background, cs.primary, 0.16f) else cs.surface
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -438,12 +440,15 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
                 com.bitchat.android.ui.formatTextMessageBody(
                     com.bitchat.android.model.BitchatMessage(sender = from?.first ?: "", content = quote?.body ?: m.text,
                         timestamp = java.util.Date(m.sentAtMs)),
-                    currentUserNickname = "", palette = palette, contentColor = cs.onSurface, linkColor = cs.secondary,
+                    currentUserNickname = myName, palette = palette, contentColor = cs.onSurface, linkColor = cs.secondary,
                     includeTimestamp = false)
             }
             com.bitchat.android.core.ui.component.text.AnnotatedClickableText(
-                text = body, annotationTags = listOf("url_click"),
-                onAnnotationClick = { tag, item -> if (tag == "url_click") com.bitchat.android.ui.openMessageUrl(context, item) else false },
+                text = body, annotationTags = listOf("url_click", "geohash_click"),
+                onAnnotationClick = { tag, item -> when (tag) {
+                    "url_click" -> com.bitchat.android.ui.openMessageUrl(context, item)
+                    "geohash_click" -> { com.bitchat.android.ui.navigateToGeohash(context, item); true }
+                    else -> false } },
                 onLongPress = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong() },
                 onPlainTap = onTap,
                 style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),

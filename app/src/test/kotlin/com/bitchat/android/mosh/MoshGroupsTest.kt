@@ -86,6 +86,16 @@ class MoshGroupsTest {
         assertFalse(s.group("g-1")!!.closed)
     }
 
+    @Test fun `a group left on 1_6 (no key in left) stays closed after updating`() {
+        val s = store()
+        s.applyRoster(priya.noiseKeyHex, true, roster())
+        s.leave("g-1", "bye", 150)
+        // 1.6 left groups without adding my key to `left`.
+        s.replaceForTest(s.group("g-1")!!.copy(left = emptySet()))
+        s.applyRoster(priya.noiseKeyHex, true, roster(at = 300))
+        assertTrue(s.group("g-1")!!.closed)
+    }
+
     @Test fun `a group I left stays closed even if a later roster still lists me`() {
         val s = store()
         s.applyRoster(priya.noiseKeyHex, true, roster())
