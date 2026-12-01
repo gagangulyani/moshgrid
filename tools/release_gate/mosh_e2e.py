@@ -1202,6 +1202,40 @@ def sc_announcement(r: Run):
     r.check("card gone after dismissing", "E2E gates open at 6" not in b.texts())
 
 
+def sc_message_friends(r: Run):
+    """1.6.1: Message friends lets me tick who gets it; one friend gets a plain message, everyone gets "To all friends"."""
+    a, b = r.a, r.b
+    # Synthetic friends (made-up names, synthetic coordinates) so A has more than one friend to pick from.
+    a.hook("mosh_demo", lat="0.5", lon="0.25")
+    time.sleep(2)
+
+    def open_dialog():
+        a.launch(); a.tab("People"); time.sleep(1.5)
+        a.tap("Message friends"); time.sleep(1.5)
+
+    open_dialog()
+    tx = a.texts()
+    r.check("dialog lists friends to tick", all(n in tx for n in (b.name, "Priya", "Jo")) and "Untick all" in tx, tx[:20])
+    a.tap("e.g. Leaving at 11, meet at the gate")
+    a.sh("input text e2eonlyben"); time.sleep(1)
+    a.sh("input keyevent 111"); time.sleep(0.5)  # close the keyboard so the list can be tapped
+    a.tap("Untick all"); time.sleep(0.5); a.tap(b.name); time.sleep(0.5)
+    r.check("only Ben ticked", f"Send to {b.name}" in a.texts() and f"1 of " in " ".join(a.texts()), a.texts()[-12:])
+    a.tap(f"Send to {b.name}"); time.sleep(3)
+    got = wait(lambda: any(t.startswith("e2eonlyben") for t in (open_chat(b, a) or b.texts())), 60, 10)
+    r.check("Ben gets a plain message (no 'To all friends')", got and not any("friends: e2eonlyben" in t for t in b.texts()))
+    b.sh("input keyevent 4")
+    open_dialog()
+    a.tap("e.g. Leaving at 11, meet at the gate"); a.sh("input text e2etoall"); time.sleep(1)
+    a.sh("input keyevent 111"); time.sleep(0.5)
+    sends = [t for t in a.texts() if t.startswith("Send to ")]
+    r.check("everyone ticked to start", bool(sends) and sends[0] != f"Send to {b.name}", sends)
+    a.tap(sends[0] if sends else "Send"); time.sleep(3)
+    r.check("Ben gets it marked 'To all friends'",
+            wait(lambda: any("To all friends: e2etoall" in t for t in (open_chat(b, a) or b.texts())), 60, 10))
+    b.sh("input keyevent 4")
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -1241,6 +1275,7 @@ SCENARIOS = {
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,
+    "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
     "wipe": sc_wipe,                     # destructive, needs mesh_lab setup afterwards
 }
 

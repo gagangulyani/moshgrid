@@ -154,7 +154,7 @@ fun PeopleScreen(
                         }
                     }
                 }
-                if (mutual > 1) item { PeopleRow(Icons.Outlined.Link, MoshColors.Acid, "Message all friends", "One message, to each friend", null, onMessageAll) }
+                if (mutual > 1) item { PeopleRow(Icons.Outlined.Link, MoshColors.Acid, "Message friends", "One message to the friends you pick", null, onMessageAll) }
             }
             item {
                 PeopleRow(Icons.Outlined.QrCode, MoshColors.Pink, "Swap socials", "With someone new · they don't need MoshGrid",

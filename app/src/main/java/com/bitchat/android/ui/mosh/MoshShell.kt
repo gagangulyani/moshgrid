@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -293,11 +294,15 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     whatsNew?.let { v -> WhatsNewDialog(v) { whatsNew = null } }
     if (helpList) HelpListSheet(help, MoshRuntime.myLocation.collectAsState().value, clockNow,
         onFind = { peer -> helpList = false; goFind(peer, false) }, onDismiss = { helpList = false })
-    if (messageAll) MessageAllDialog(onDismiss = { messageAll = false }) { text ->
-        messageAll = false
-        val mates = MoshRuntime.mutualFriends()
-        mates.forEach { chatViewModel.sendPrivateTo(it.peerID, "To all friends: $text") }
-        android.widget.Toast.makeText(context, "Sent to ${mates.size} friends.", android.widget.Toast.LENGTH_SHORT).show()
+    if (messageAll) {
+        val mates = remember { MoshRuntime.mutualFriends() }
+        MessageFriendsDialog(mates, onDismiss = { messageAll = false }) { text, picked ->
+            messageAll = false
+            val body = com.bitchat.android.mosh.MessageFriends.text(text, picked.size, mates.size)
+            picked.forEach { chatViewModel.sendPrivateTo(it.peerID, body) }
+            android.widget.Toast.makeText(context, if (picked.size == 1) "Sent to ${picked[0].displayName}." else "Sent to ${picked.size} friends.",
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     // Sheets that open over any screen: adding a friend by QR code, and a private chat.
     if (showVerification) {
@@ -674,20 +679,44 @@ private fun Banner(title: String, line: String?, tone: Tone, action: String = "O
     }
 }
 
-/** "Message all friends" (1.6): one text, sent to each friend as their own private message. */
+/** "Message friends" (1.6.1): one text to the friends I tick (all to start), each as their own private message. */
 @Composable
-private fun MessageAllDialog(onDismiss: () -> Unit, onSend: (String) -> Unit) {
+private fun MessageFriendsDialog(friends: List<com.bitchat.android.mosh.Friend>, onDismiss: () -> Unit,
+                                 onSend: (String, List<com.bitchat.android.mosh.Friend>) -> Unit) {
     var text by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf(friends.map { it.peerID }.toSet()) }
+    val chosen = friends.filter { it.peerID in picked }
     androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Message all friends") },
+        title = { Text("Message friends") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Each friend gets it in their own chat with you, marked \"To all friends\".", fontSize = 14.sp)
+                Text("Each friend you tick gets it in their own chat with you.", fontSize = 14.sp)
                 androidx.compose.material3.OutlinedTextField(text, { text = it.take(280) }, placeholder = { Text("e.g. Leaving at 11, meet at the gate") },
                     modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${chosen.size} of ${friends.size} friends", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { picked = if (chosen.size == friends.size) emptySet() else friends.map { it.peerID }.toSet() }) {
+                        Text(if (chosen.size == friends.size) "Untick all" else "Tick all")
+                    }
+                }
+                Column(Modifier.heightIn(max = 260.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    friends.forEach { f ->
+                        val on = f.peerID in picked
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(value = on, role = androidx.compose.ui.semantics.Role.Checkbox) { picked = if (it) picked + f.peerID else picked - f.peerID },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = on, onCheckedChange = null)
+                            Text(f.displayName, fontSize = 16.sp, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSend(text.trim()) }, enabled = text.isNotBlank()) { Text("Send") } },
+        confirmButton = {
+            TextButton(onClick = { onSend(text.trim(), chosen) }, enabled = text.isNotBlank() && chosen.isNotEmpty()) {
+                Text(if (chosen.size == 1) "Send to ${chosen[0].displayName}" else "Send to ${chosen.size}")
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
