@@ -89,6 +89,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     val addFriend = { page = Page.ADD_FRIEND }
     // The one profile page, over everything (from Friends, a chat header or Find).
     var profileOpen by remember { mutableStateOf<String?>(null) }
+    // Safety code page, over the profile.
+    var safetyFor by remember { mutableStateOf<String?>(null) }
     // Groups: the open chat, its info page, and the new-group page.
     var groupOpen by remember { mutableStateOf<String?>(null) }
     var groupInfo by remember { mutableStateOf(false) }
@@ -210,7 +212,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             page == Page.MAPS -> MoshPage("Offline maps", { page = null }) { OfflineMapsScreen() }
             page == Page.PROBLEMS -> MoshPage("Crash reports", { page = null }) { ProblemsPage() }
             page == Page.REPORT -> MoshPage("Report a problem", { page = null }) { ReportPage() }
-            page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage() }
+            page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage(onReport = { page = Page.REPORT }) }
             page == Page.LINKS -> MoshPage("My links", { page = null }) { EditLinksPage() }
             page == Page.MET -> MoshPage("People I met", { page = null }) { PeopleMetPage() }
             else -> Column(Modifier.fillMaxSize()) {
@@ -305,9 +307,20 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 onMessage = { profileOpen = null; chatViewModel.showPrivateChatSheet(peer) },
                 onFind = { profileOpen = null; closeChat(); goFind(peer, false) },
                 onRing = if (ownHelpOn) null else ringAction(peer)?.let { f -> { f(peer) } },
-                onSafetyCode = { chatViewModel.showSecurityVerificationSheet() },
+                onSafetyCode = { safetyFor = peer },
                 onBlock = { chatViewModel.blockFriend(peer) },
                 onRemoved = { profileOpen = null; closeChat() })
+        }
+    }
+    safetyFor?.let { peer ->
+        Box(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+            androidx.activity.compose.BackHandler { safetyFor = null }
+            MoshPage("Safety code", { safetyFor = null }) {
+                SafetyCodePage(peer, onRemove = {
+                    MoshRuntime.friendFor(peer)?.let { MoshRuntime.removeFriend(context, it) }
+                    safetyFor = null; profileOpen = null
+                })
+            }
         }
     }
 }
@@ -453,41 +466,65 @@ private fun appVersion(context: android.content.Context): String =
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
         ?.removeSuffix("-moshgrid") ?: ""
 
-/** Version, how it works in three lines, and the licence. */
+/**
+ * About (1.6, cleaner): who and which version, the update card first (the thing people come here for),
+ * then one-line rows; how it works and the maker's details open on a tap instead of filling the page.
+ */
 @Composable
-private fun AboutPage() {
+private fun AboutPage(onReport: () -> Unit) {
     val context = LocalContext.current
     val version = remember { appVersion(context) }
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("MoshGrid", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-        Text("Version $version", fontSize = 15.sp, color = cs.onSurfaceVariant)
-        UpdateRow()
-        listOf(
-            "Phones pass messages to each other over Bluetooth, so it works with no signal.",
-            "With signal, messages also go over the internet to friends out of range.",
-            "Everything is locked so only the friend it's for can open it.",
-        ).forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
-        Text("Open source (GPL-3.0), based on bitchat-android.", fontSize = 14.sp, color = cs.onSurfaceVariant)
-        MoshActionRow("Source code", "On GitHub", Icons.Outlined.Info) { openWeb(context, "https://github.com/gagangulyani/moshgrid") }
-        MoshActionRow("Privacy policy", "What MoshGrid collects and why", Icons.Outlined.Info) { openWeb(context, PRIVACY_URL) }
-        MoshActionRow("Terms of use", "The rules for using MoshGrid", Icons.Outlined.Info) { openWeb(context, TERMS_URL) }
-        Text("Made by Gagan Deep Singh", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 12.dp))
-        Text("Product engineer and indie hacker, based in Noida. I built MoshGrid so friends can find each other at gigs and festivals, even when the phone network gives up.",
-            fontSize = 15.sp, color = cs.onSurfaceVariant)
-        MoshActionRow("LinkedIn", "linkedin.com/in/gagan-gulyani", null) { openWeb(context, "https://www.linkedin.com/in/gagan-gulyani") }
-        MoshActionRow("X", "x.com/GaganGulyani", null) { openWeb(context, "https://x.com/GaganGulyani") }
-        MoshActionRow("Instagram", "instagram.com/life_of_gulyani", null) { openWeb(context, "https://www.instagram.com/life_of_gulyani") }
-        MoshActionRow("Email", "gagangulyanig@gmail.com", null) {
-            runCatching {
-                context.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:gagangulyanig@gmail.com"))
-                    .putExtra(Intent.EXTRA_SUBJECT, "MoshGrid").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }.onFailure {
-                com.bitchat.android.mosh.MoshMonitor.failed("open_link_failed", it)
-                android.widget.Toast.makeText(context, "No email app found. Write to gagangulyanig@gmail.com", android.widget.Toast.LENGTH_LONG).show()
+    var how by remember { mutableStateOf(false) }
+    var maker by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(top = 4.dp)) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.bitchat.android.R.mipmap.ic_launcher), contentDescription = null,
+                modifier = Modifier.size(56.dp).clip(MoshShapes.Tile))
+            Column {
+                Text("MoshGrid $version", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Find your friends when the network gives up", fontSize = 15.sp, color = cs.onSurfaceVariant)
             }
         }
+        Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            UpdateRow()
+        }
+        Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            MoshActionRow("How it works", if (how) null else "Three lines", Icons.Outlined.Info) { how = !how }
+            if (how) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "Phones pass messages to each other over Bluetooth, so it works with no signal.",
+                    "With signal, messages also go over the internet to friends out of range.",
+                    "Everything is locked so only the friend it's for can open it.",
+                ).forEach { Text(it, fontSize = 15.sp, color = cs.onSurfaceVariant) }
+            }
+            MoshActionRow("Privacy policy", null, Icons.Outlined.Info) { openWeb(context, PRIVACY_URL) }
+            MoshActionRow("Terms of use", null, Icons.Outlined.Info) { openWeb(context, TERMS_URL) }
+            MoshActionRow("Open source", "GPL-3.0 · based on bitchat-android", Icons.Outlined.Info) { openWeb(context, "https://github.com/gagangulyani/moshgrid") }
+            MoshActionRow("Report a problem", null, Icons.Outlined.ChatBubbleOutline, onReport)
+        }
+        Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            MoshActionRow("Made by Gagan Deep Singh", if (maker) null else "Contact and links", null) { maker = !maker }
+            if (maker) {
+                Text("Product engineer and indie hacker, based in Noida. I built MoshGrid so friends can find each other at gigs and festivals, even when the phone network gives up.",
+                    fontSize = 14.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                MoshActionRow("Email", "gagangulyanig@gmail.com", null) {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:gagangulyanig@gmail.com"))
+                            .putExtra(Intent.EXTRA_SUBJECT, "MoshGrid").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure {
+                        com.bitchat.android.mosh.MoshMonitor.failed("open_link_failed", it)
+                        android.widget.Toast.makeText(context, "No email app found. Write to gagangulyanig@gmail.com", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+                MoshActionRow("LinkedIn", null, null) { openWeb(context, "https://www.linkedin.com/in/gagan-gulyani") }
+                MoshActionRow("X", null, null) { openWeb(context, "https://x.com/GaganGulyani") }
+                MoshActionRow("Instagram", null, null) { openWeb(context, "https://www.instagram.com/life_of_gulyani") }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
     }
 }
 

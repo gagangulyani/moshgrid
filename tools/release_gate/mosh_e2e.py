@@ -1076,6 +1076,32 @@ def sc_qr_add_over_internet(r: Run):
         a.sh("input keyevent 4")
 
 
+def _safety_words(p: Phone, friend: Phone) -> list[str]:
+    p.launch(); p.tab("People"); time.sleep(1.5)
+    p.tap(friend.name); time.sleep(2)
+    p.tap("Safety code", starts=True); time.sleep(2)
+    tx = p.texts()
+    i = tx.index("Compare these 6 words") if "Compare these 6 words" in tx else -1
+    words = [t for t in tx[i + 1:] if t.isalpha() and t.islower()][:6] if i >= 0 else []
+    for _ in range(3):
+        p.sh("input keyevent 4"); time.sleep(0.5)
+    return words
+
+
+def sc_safety_and_about(r: Run):
+    """1.6: Safety code explains itself and both phones show the same 6 words; About is short rows."""
+    a, b = r.a, r.b
+    wa, wb = _safety_words(a, b), _safety_words(b, a)
+    r.check("safety code shows 6 words", len(wa) == 6, wa)
+    r.check("both phones show the same 6 words", wa == wb and len(wa) == 6, (wa, wb))
+    open_you_page(a, "About")
+    tx = a.texts()
+    r.check("About shows the update card and short rows", all(x in tx for x in ("How it works", "Privacy policy", "Open source", "Report a problem"))
+            and any(t.startswith("Made by") for t in tx), tx[:20])
+    r.check("About hides the maker bio until tapped", not any("indie hacker" in t for t in tx))
+    a.sh("input keyevent 4")
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -1106,6 +1132,7 @@ SCENARIOS = {
     "ring_over_internet": sc_ring_over_internet,
     "ring_again": sc_ring_again,
     "qr_add_over_internet": sc_qr_add_over_internet,
+    "safety_and_about": sc_safety_and_about,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,

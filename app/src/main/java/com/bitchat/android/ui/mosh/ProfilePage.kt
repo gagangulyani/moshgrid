@@ -107,7 +107,7 @@ fun ProfilePage(
 
         ProfileCard {
             if (shared.isNotEmpty()) ProfileLine(shared.joinToString { it.roster.name }, if (shared.size == 1) "Group you're both in" else "Groups you're both in")
-            ProfileLine("Safety code", "Checked in person. Messages are end-to-end encrypted.", onClick = onSafetyCode)
+            ProfileLine("Safety code", "Compare 6 words to be sure it's really them", onClick = onSafetyCode)
         }
 
         ProfileCard {
