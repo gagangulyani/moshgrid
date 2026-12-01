@@ -658,6 +658,8 @@ fun ChatInputSection(
     colorScheme: ColorScheme,
     showMediaButtons: Boolean,
     recorderFactory: ((String?, String?) -> com.bitchat.android.features.voice.VoiceRecorder)? = null,
+    /** Replaces the usual hint, e.g. "Reply to Priya only" under a broadcast. */
+    placeholder: String? = null,
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -743,6 +745,7 @@ fun ChatInputSection(
             mentionPeerIdentities = mentionPeerIdentities,
             recorderFactory = recorderFactory,
             activePublicTalker = activePublicTalker,
+            placeholder = placeholder,
             modifier = Modifier.fillMaxWidth()
         )
     }

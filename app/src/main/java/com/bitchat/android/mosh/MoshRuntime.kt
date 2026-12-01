@@ -20,6 +20,9 @@ object MoshRuntime {
         private set
     lateinit var sender: MoshSender
         private set
+    /** My sent broadcasts (text and message IDs): encrypted at rest with Help. */
+    lateinit var broadcasts: BroadcastBook
+        private set
     val store: FriendStateStore get() = FriendStateStore.shared
 
     private val _myLocation = MutableStateFlow<LocationUpdate?>(null)
@@ -67,6 +70,7 @@ object MoshRuntime {
         MoshNetworkGate.apply(app, prefs)
         MoshInbox.friends = friends
         MoshGroups.init(app, helpPrefs)
+        broadcasts = BroadcastBook(helpPrefs, System::currentTimeMillis)
         ProfilePhotos.init(helpPrefs)
         MoshInvites.init(helpPrefs)
         MoshGroups.transport = { p, peer, member, allowNet ->
@@ -156,6 +160,7 @@ object MoshRuntime {
         if (isInitialised) {
             help.wipe()
             MoshGroups.wipe()
+            broadcasts.wipe()
             ProfilePhotos.wipe()
             MoshInvites.wipe()
             OfflineMaps.wipe(app)

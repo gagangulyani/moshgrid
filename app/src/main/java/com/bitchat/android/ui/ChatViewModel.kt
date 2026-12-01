@@ -1301,14 +1301,16 @@ class ChatViewModel(
     /**
      * MoshGrid (1.6): "Message friends": the same text to each picked friend as its own private message, through the
      * same durable path as typing it in their chat (Bluetooth or the relay, with ticks), without opening the chats.
+     * [onId] gets the message ID once it is stored (Broadcast keeps it to count who got it); never called if not sent.
      */
-    fun sendPrivateTo(peerID: String, content: String) {
+    fun sendPrivateTo(peerID: String, content: String, onId: (String) -> Unit = {}) {
         if (content.isBlank()) return
         val canonical = com.bitchat.android.services.ContactDirectory.canonicalConversationId(peerID)
         val recipientNickname = nicknameForPeer(canonical)
         viewModelScope.launch {
             privateChatManager.sendPrivateMessageDurably(content, canonical, recipientNickname, state.getNicknameValue(), mesh.myPeerID) {
                     messageContent, peer, recipientNicknameParam, messageId ->
+                onId(messageId)
                 val route = com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh)
                     .sendPrivate(messageContent, peer, recipientNicknameParam, messageId)
                 if (route == com.bitchat.android.services.MessageRouter.RouteResult.NOSTR) {

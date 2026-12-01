@@ -38,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,7 +64,7 @@ import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.ui.ChatViewModel
 
 /** Pages opened from home (⋮ menu, network button, You), shown full screen with a back arrow. */
-private enum class Page { ADD_FRIEND, FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, REPORT, ABOUT, LINKS, MET }
+private enum class Page { ADD_FRIEND, FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, REPORT, ABOUT, LINKS, MET, BROADCAST }
 
 /** How loud an in-app banner is: Help is solid red, problems are amber, the rest are plain tiles. */
 private enum class Tone { HELP, WARN, INFO }
@@ -115,7 +114,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             whatsNew = com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(shellContext), current)
         prefs.edit().putString("seen", com.bitchat.android.mosh.Changes.plain(current)).apply()
     }
-    var messageAll by remember { mutableStateOf(false) }
     val goPeople = { showHelp = false; page = null; groupOpen = null; tab = HomeTab.PEOPLE }
     LaunchedEffect(openFriends) { if (openFriends != null) goPeople() }
     val openCode by PeopleRequests.openFriendCode.collectAsState()
@@ -235,6 +233,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage(onReport = { page = Page.REPORT }) }
             page == Page.LINKS -> MoshPage("My links", { page = null }) { EditLinksPage() }
             page == Page.MET -> MoshPage("People I met", { page = null }) { PeopleMetPage() }
+            page == Page.BROADCAST -> BroadcastPage(chatViewModel, onBack = { page = null })
             else -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     when (tab) {
@@ -271,7 +270,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                         HomeTab.PEOPLE -> PeopleScreen(
                             onScan = { codeScan = true; page = Page.FRIEND_CODE }, onAddFriend = addFriend,
                             onSeeAllRequests = { page = Page.REQUESTS }, onOpenFriend = { profileOpen = it },
-                            onSocials = { page = Page.SOCIALS }, onMessageAll = { messageAll = true },
+                            onSocials = { page = Page.SOCIALS }, onBroadcast = { page = Page.BROADCAST },
                             banners = { Column { banners() } })
                         HomeTab.YOU -> YouScreen(
                             name = chatViewModel.nickname.collectAsState().value,
@@ -294,16 +293,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     whatsNew?.let { v -> WhatsNewDialog(v) { whatsNew = null } }
     if (helpList) HelpListSheet(help, MoshRuntime.myLocation.collectAsState().value, clockNow,
         onFind = { peer -> helpList = false; goFind(peer, false) }, onDismiss = { helpList = false })
-    if (messageAll) {
-        val mates = remember { MoshRuntime.mutualFriends() }
-        MessageFriendsDialog(mates, onDismiss = { messageAll = false }) { text, picked ->
-            messageAll = false
-            val body = com.bitchat.android.mosh.MessageFriends.text(text, picked.size, mates.size)
-            picked.forEach { chatViewModel.sendPrivateTo(it.peerID, body) }
-            android.widget.Toast.makeText(context, if (picked.size == 1) "Sent to ${picked[0].displayName}." else "Sent to ${picked.size} friends.",
-                android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
     // Sheets that open over any screen: adding a friend by QR code, and a private chat.
     if (showVerification) {
         com.bitchat.android.ui.VerificationSheet(isPresented = true, onDismiss = chatViewModel::hideVerificationSheet, viewModel = chatViewModel)
@@ -677,47 +666,6 @@ private fun Banner(title: String, line: String?, tone: Tone, action: String = "O
             }
         }
     }
-}
-
-/** "Message friends" (1.6.1): one text to the friends I tick (all to start), each as their own private message. */
-@Composable
-private fun MessageFriendsDialog(friends: List<com.bitchat.android.mosh.Friend>, onDismiss: () -> Unit,
-                                 onSend: (String, List<com.bitchat.android.mosh.Friend>) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var picked by remember { mutableStateOf(friends.map { it.peerID }.toSet()) }
-    val chosen = friends.filter { it.peerID in picked }
-    androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Message friends") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Each friend you tick gets it in their own chat with you.", fontSize = 14.sp)
-                androidx.compose.material3.OutlinedTextField(text, { text = it.take(280) }, placeholder = { Text("e.g. Leaving at 11, meet at the gate") },
-                    modifier = Modifier.fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${chosen.size} of ${friends.size} friends", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { picked = if (chosen.size == friends.size) emptySet() else friends.map { it.peerID }.toSet() }) {
-                        Text(if (chosen.size == friends.size) "Untick all" else "Tick all")
-                    }
-                }
-                Column(Modifier.heightIn(max = 260.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    friends.forEach { f ->
-                        val on = f.peerID in picked
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(value = on, role = androidx.compose.ui.semantics.Role.Checkbox) { picked = if (it) picked + f.peerID else picked - f.peerID },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.Checkbox(checked = on, onCheckedChange = null)
-                            Text(f.displayName, fontSize = 16.sp, modifier = Modifier.padding(start = 8.dp))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSend(text.trim(), chosen) }, enabled = text.isNotBlank() && chosen.isNotEmpty()) {
-                Text(if (chosen.size == 1) "Send to ${chosen[0].displayName}" else "Send to ${chosen.size}")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 /** Two or more friends need help (1.6, board A4): each one with distance, what to look for, age, and Find. */

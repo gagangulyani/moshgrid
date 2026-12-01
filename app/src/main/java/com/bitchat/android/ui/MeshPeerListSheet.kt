@@ -2085,7 +2085,12 @@ fun PrivateChatSheet(
                         currentChannel = null,
                         nickname = nickname,
                         colorScheme = colorScheme,
-                        showMediaButtons = true
+                        showMediaButtons = true,
+                        // MoshGrid: under a friend's broadcast, make clear a reply goes to them alone.
+                        placeholder = messages.lastOrNull()?.takeIf { m ->
+                            m.isPrivate && m.sender != nickname && m.senderPeerID != viewModel.meshServiceFacade.myPeerID &&
+                                com.bitchat.android.mosh.MessageFriends.parse(m.content) != null
+                        }?.let { "Reply to $displayName only" },
                     )
                 }
 

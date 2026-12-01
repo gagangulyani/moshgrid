@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.Icon
@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -73,7 +74,7 @@ object PeopleRequests {
 @Composable
 fun PeopleScreen(
     onScan: () -> Unit, onAddFriend: () -> Unit, onSeeAllRequests: () -> Unit, onOpenFriend: (String) -> Unit,
-    onSocials: () -> Unit, onMessageAll: () -> Unit, banners: @Composable () -> Unit = {},
+    onSocials: () -> Unit, onBroadcast: () -> Unit, banners: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -154,7 +155,10 @@ fun PeopleScreen(
                         }
                     }
                 }
-                if (mutual > 1) item { PeopleRow(Icons.Outlined.Link, MoshColors.Acid, "Message friends", "One message to the friends you pick", null, onMessageAll) }
+                if (mutual > 1) item {
+                    PeopleRow(Icons.Outlined.Campaign, MoshColors.Amber, "Broadcast to friends", "One message, to everyone you tick", null, onBroadcast,
+                        iconBg = MoshColors.Amber.copy(alpha = 0.16f).compositeOver(cs.background))
+                }
             }
             item {
                 PeopleRow(Icons.Outlined.QrCode, MoshColors.Pink, "Swap socials", "With someone new · they don't need MoshGrid",
@@ -165,12 +169,13 @@ fun PeopleScreen(
 }
 
 @Composable
-private fun PeopleRow(icon: ImageVector, tint: Color, title: String, line: String, trailing: String?, onClick: () -> Unit) {
+private fun PeopleRow(icon: ImageVector, tint: Color, title: String, line: String, trailing: String?, onClick: () -> Unit,
+                      iconBg: Color? = null) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(iconBg ?: cs.surfaceVariant), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f)) {

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.animation.animateColorAsState
@@ -827,8 +828,16 @@ internal fun TextMessageLayout(
 ) {
     val palette = LocalBitchatPalette.current
     val myPeerId = meshService.myPeerID
-    val displayMessage = remember(message, bodyContent) {
-        if (bodyContent == message.content) message else message.copy(content = bodyContent)
+    val isSelf = message.isFromSelf(currentUserNickname, myPeerId)
+    // MoshGrid: a friend's broadcast to several friends shows as an amber bubble, without its prefix.
+    val broadcast = remember(message.content, bodyContent, bubbles, isSelf) {
+        if (bubbles && message.isPrivate && !isSelf && bodyContent == message.content) {
+            com.bitchat.android.mosh.MessageFriends.parse(message.content)
+        } else null
+    }
+    val shownBody = broadcast?.text ?: bodyContent
+    val displayMessage = remember(message, shownBody) {
+        if (shownBody == message.content) message else message.copy(content = shownBody)
     }
     val senderText = remember(message, currentUserNickname, myPeerId, palette) {
         formatTextMessageSender(
@@ -838,7 +847,6 @@ internal fun TextMessageLayout(
             palette = palette,
         )
     }
-    val isSelf = message.isFromSelf(currentUserNickname, myPeerId)
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val handleLongPress: () -> Unit = {
@@ -883,6 +891,7 @@ internal fun TextMessageLayout(
             onNicknameClick = onNicknameClick,
             onLongPress = handleLongPress,
             modifier = modifier,
+            broadcastLabel = broadcast?.let { b -> b.count?.let { "Broadcast to $it friends" } ?: "Broadcast" },
         )
         return
     }
@@ -965,12 +974,14 @@ private fun BubbleTextMessageLayout(
     onNicknameClick: ((String) -> Unit)?,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Set for a received broadcast: amber bubble headed by this label. */
+    broadcastLabel: String? = null,
 ) {
     val palette = LocalBitchatPalette.current
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
 
-    val bubbleColor = moshBubbleColor(isSelf)
+    val bubbleColor = if (broadcastLabel != null) com.bitchat.android.ui.mosh.broadcastWash() else moshBubbleColor(isSelf)
     val bubbleShape = MoshBubbleShape
     // MoshGrid: one tap on your own message shows its status underneath; another tap hides it.
     val chatActions = LocalChatPeerActions.current
@@ -1020,6 +1031,13 @@ private fun BubbleTextMessageLayout(
                     .align(if (isSelf) Alignment.CenterEnd else Alignment.CenterStart)
                     .widthIn(max = maxBubbleWidth)
                     .background(color = bubbleColor, shape = bubbleShape)
+                    .then(
+                        if (broadcastLabel != null) {
+                            Modifier.border(1.dp, com.bitchat.android.ui.mosh.broadcastEdge(), bubbleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1045,6 +1063,26 @@ private fun BubbleTextMessageLayout(
                             overflow = TextOverflow.Ellipsis,
                             style = MessageSenderTextStyle,
                         )
+                    }
+                    if (broadcastLabel != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Campaign,
+                                contentDescription = null,
+                                tint = com.bitchat.android.ui.mosh.MoshColors.Amber,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = broadcastLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = com.bitchat.android.ui.mosh.MoshColors.Amber,
+                            )
+                        }
                     }
 
                     Box(

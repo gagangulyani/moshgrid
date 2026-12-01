@@ -33,6 +33,11 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("ring_explained", false)
         set(v) = prefs.edit().putBoolean("ring_explained", v).apply()
 
+    /** Broadcast: the friends left unticked last time (see broadcastPicks). Empty means everyone is ticked. */
+    var broadcastUnticked: Set<String>
+        get() = prefs.getStringSet(KEY_BROADCAST_UNTICKED, emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet(KEY_BROADCAST_UNTICKED, v).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()
@@ -57,6 +62,7 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         private const val KEY_SHARE_LOCATION = "share_location"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_PAUSED = "paused_friends"
+        private const val KEY_BROADCAST_UNTICKED = "broadcast_unticked"
 
         fun of(context: Context) = MoshPrefs(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
     }

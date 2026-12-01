@@ -413,6 +413,10 @@ object AppStateStore {
             ContactDirectory.aliasesForConversation(conversationID)
     }.getOrDefault(setOf(peerID, conversationID))
 
+    /** A private message's delivery status by ID, while its chat is in memory (null once unloaded or unknown). */
+    fun privateMessageStatus(messageID: String): DeliveryStatus? =
+        _privateMessages.value.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == messageID }?.deliveryStatus }
+
     fun hasSeenMessage(messageID: String): Boolean = synchronized(this) {
         messageID in seenMessageIds
     }
