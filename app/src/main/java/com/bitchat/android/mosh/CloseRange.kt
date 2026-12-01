@@ -193,3 +193,30 @@ object CloseRangeSignal {
 
     @Synchronized fun resetForTesting() = watched.clear()
 }
+
+/**
+ * When the Find page switches to close-range guidance: a fresh GPS fix says they're within GPS
+ * error, or the Bluetooth signal is Close or stronger. It stays on [HOLD_MS] after the reason goes,
+ * so the page (and the scan boost) doesn't flick back and forth at the edge.
+ */
+class CloseMode {
+    private var lastReasonMs: Long? = null
+
+    fun update(gpsClose: Boolean, gpsStale: Boolean, band: SignalBand, nowMs: Long): Boolean {
+        if ((gpsClose && !gpsStale) || band == SignalBand.CLOSE || band == SignalBand.VERY_CLOSE) lastReasonMs = nowMs
+        val last = lastReasonMs ?: return false
+        return nowMs - last <= HOLD_MS
+    }
+
+    companion object { const val HOLD_MS = 20_000L }
+}
+
+/** True when the heading moved faster than [degPerSec] over the last second: body shadow, not distance, is changing. */
+fun turningFast(headings: List<Pair<Long, Double>>, nowMs: Long, degPerSec: Double = 30.0): Boolean {
+    val recent = headings.filter { nowMs - it.first <= 1_000 }
+    if (recent.size < 2) return false
+    var turned = 0.0
+    recent.zipWithNext { a, b -> turned += kotlin.math.abs(((b.second - a.second + 540) % 360) - 180) }
+    val seconds = (recent.last().first - recent.first().first).coerceAtLeast(1) / 1000.0
+    return turned / seconds > degPerSec
+}

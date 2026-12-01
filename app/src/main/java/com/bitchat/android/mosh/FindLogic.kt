@@ -117,6 +117,15 @@ fun fitBox(points: List<Pair<Double, Double>>, minSpanM: Double = 250.0): GeoBox
  * Where someone sits on the compass, as a fraction of its outer ring (0 = centre). Log scale, so
  * friends close by do not bunch up in the middle; 800 m and beyond sit on the edge.
  */
+/**
+ * Where a dot goes on the compass: (fraction of the radius, screen angle in degrees, 0 = top).
+ * Friends inside GPS error ([closeSlot] set) have no knowable direction, so they share the inner
+ * ring at fixed, evenly spaced places that don't turn with the phone (nothing pretends to point).
+ */
+fun radarPlacement(distanceM: Double, bearingDeg: Double, headingDeg: Double, closeSlot: Int?, closeSlots: Int): Pair<Double, Double> =
+    if (closeSlot != null) radarFraction(0.0) to 360.0 * closeSlot / closeSlots.coerceAtLeast(1)
+    else radarFraction(distanceM) to bearingDeg - headingDeg
+
 fun radarFraction(distanceM: Double): Double {
     val d = distanceM.coerceIn(0.0, 800.0)
     return (26 + 124 * Math.log(1 + d / 25) / Math.log(1 + 800.0 / 25)) / 150

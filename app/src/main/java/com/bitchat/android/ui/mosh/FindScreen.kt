@@ -177,7 +177,8 @@ fun FindScreen(
     }
     if (target != null) {
         FindingView("Finding ${target.displayName}", me, locations[target.peerID], now, avatarColor(target.peerID),
-            locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) }) { selected = null }
+            locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) },
+            peerID = target.peerID) { selected = null }
         return
     }
 
@@ -399,7 +400,10 @@ private fun reducedMotion(): Boolean {
 }
 
 private data class Blip(val id: String, val name: String, val color: Color, val distanceM: Double, val bearingDeg: Double,
-                        val stale: Boolean, val place: Boolean)
+                        val stale: Boolean, val place: Boolean, val closeSlot: Int? = null, val closeSlots: Int = 0) {
+    /** (fraction of the radius, screen angle): friends inside GPS error share the inner ring, no direction. */
+    fun placement(headingDeg: Double) = com.bitchat.android.mosh.radarPlacement(distanceM, bearingDeg, headingDeg, closeSlot, closeSlots)
+}
 
 /**
  * The design's compass: rings at 50, 200 and 600 m, a sweep, the way the phone faces at the top,
@@ -435,10 +439,14 @@ private fun CompassView(
     val my = me!!
     val compass = rememberHeading()
     val heading = compass.headingDeg
-    val blips = mates.mapNotNull { f ->
-        val l = locations[f.peerID] ?: return@mapNotNull null
+    val located = mates.mapNotNull { f -> locations[f.peerID]?.let { f to it } }
+    // Inside GPS error a direction would be a guess (the problem with very close friends): no direction for them.
+    val closeIds = located.filter { (_, l) -> now - l.takenAtMs <= 600_000 && guidance(my, l) == Guidance.CloseLookAround }
+        .map { it.first.peerID }
+    val blips = located.map { (f, l) ->
         Blip(f.peerID, f.displayName, avatarColor(f.peerID), distanceM(my.lat, my.lon, l.lat, l.lon),
-            com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, l.lat, l.lon), stale = now - l.takenAtMs > 600_000, place = false)
+            com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, l.lat, l.lon), stale = now - l.takenAtMs > 600_000, place = false,
+            closeSlot = closeIds.indexOf(f.peerID).takeIf { it >= 0 }, closeSlots = closeIds.size)
     } + listOfNotNull(meeting?.let {
         Blip(MEETING, "Meeting point", MoshColors.Acid, distanceM(my.lat, my.lon, it.lat, it.lon),
             com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, it.lat, it.lon), stale = false, place = true)
@@ -504,8 +512,9 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
             .pointerInput(Unit) {
                 detectTapGestures { pos ->
                     val dots = tapBlips.map { b ->
-                        val r = radarFraction(b.distanceM) * 150 * tapK
-                        val a = Math.toRadians(b.bearingDeg - tapHeading)
+                        val (fr, deg) = b.placement(tapHeading)
+                        val r = fr * 150 * tapK
+                        val a = Math.toRadians(deg)
                         b.id to ((165 * tapK + r * Math.sin(a)) to (165 * tapK - r * Math.cos(a)))
                     }
                     nearestBlip(pos.x / density.toDouble(), pos.y / density.toDouble(), dots, 36.0)?.let(tapPick)
@@ -557,17 +566,19 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                     modifier = Modifier.offset(x = (172 * k).dp, y = (165 * k - r + 2).dp))
             }
             blips.forEach { b ->
-                val r = radarFraction(b.distanceM) * 150 * k
-                val a = Math.toRadians(b.bearingDeg - headingDeg)
+                val (fr, deg) = b.placement(headingDeg)
+                val r = fr * 150 * k
+                val a = Math.toRadians(deg)
                 val x = 165 * k + r * Math.sin(a); val y = 165 * k - r * Math.cos(a)
-                val dist = (if (b.stale) "~" else "") + metres(b.distanceM)
+                val dist = if (b.closeSlot != null) "close" else (if (b.stale) "~" else "") + metres(b.distanceM)
                 Column(
                     Modifier.offset(x = (x - 60).dp, y = (y - 24).dp).width(120.dp)
                         .alpha(if (b.stale) 0.5f else 1f)
                         // Finger taps are handled by the compass (nearest dot); this keeps a screen-reader action.
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "${b.name}, $dist, " + directionWords(b.bearingDeg - headingDeg) +
+                            contentDescription = "${b.name}, $dist, " +
+                                (if (b.closeSlot != null) "direction unknown" else directionWords(b.bearingDeg - headingDeg)) +
                                 (if (b.stale) ", old location" else "") + ". Get an arrow."
                             onClick(label = "Get an arrow") { onPick(b.id); true }
                         },
@@ -989,7 +1000,7 @@ private fun BigDistance(d: Double, approx: Boolean = false) {
 private fun FindingView(
     title: String, me: LocationUpdate?, target: LocationUpdate?, now: Long, color: Color,
     locationOn: Boolean, turnOnLocation: () -> Unit, name: String = "", place: Boolean = false,
-    onMessage: (() -> Unit)?, onBack: () -> Unit,
+    onMessage: (() -> Unit)?, peerID: String? = null, onBack: () -> Unit,
 ) {
     val compass = rememberHeading()
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
@@ -999,6 +1010,11 @@ private fun FindingView(
     val g = if (me != null && target != null) guidance(me, target) else null
     val dist = when (g) { is Guidance.Arrow -> g.distanceM; Guidance.CloseLookAround -> 0.0; null -> null }
     val close = g == Guidance.CloseLookAround || (dist != null && dist <= 20)
+    // Inside GPS error the arrow can't know a direction: switch to Bluetooth signal guidance (friends only).
+    val signal = rememberCloseRangeReading(peerID)
+    val closeMode = remember { com.bitchat.android.mosh.CloseMode() }
+    val closeRange = peerID != null && closeMode.update(close, stale || target == null || me == null,
+        signal?.band ?: com.bitchat.android.mosh.SignalBand.NONE, android.os.SystemClock.elapsedRealtime())
     // Buzz once when they come within 20 m, then switch off.
     LaunchedEffect(buzz, close) {
         if (buzz && close && !stale) { vibrate(context); buzz = false }
@@ -1011,6 +1027,7 @@ private fun FindingView(
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
         }
         when {
+            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, Modifier.weight(1f))
             !locationOn -> CentreCard("Your location is off",
                 "Turn it on so MoshGrid can point you to ${if (place) "the meeting point" else name}.",
                 "Turn on location", turnOnLocation, Modifier.weight(1f))
@@ -1091,7 +1108,7 @@ private fun FindingView(
 }
 
 @Composable
-private fun PillButton(label: String, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit) {
+internal fun PillButton(label: String, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit) {
     Box(modifier.height(52.dp).clip(MoshShapes.Pill).background(bg).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
         Text(label, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, textAlign = TextAlign.Center)
@@ -1100,7 +1117,7 @@ private fun PillButton(label: String, bg: Color, fg: Color, modifier: Modifier, 
 
 /** The 17 by 17 dot field; [relativeDeg] null lights only the centre (they are close). */
 @Composable
-private fun DotArrow(relativeDeg: Double?, color: Color, dim: Boolean, description: String, side: androidx.compose.ui.unit.Dp = 300.dp) {
+internal fun DotArrow(relativeDeg: Double?, color: Color, dim: Boolean, description: String, side: androidx.compose.ui.unit.Dp = 300.dp) {
     val dots = remember(relativeDeg?.let { Math.round(it / 2) }) { dotField(relativeDeg ?: 0.0) }
     val grey = Color(0xFF8A8A8A)
     val ink = MaterialTheme.colorScheme.onSurface
@@ -1129,7 +1146,7 @@ private fun vibrate(context: Context) {
     } else v.vibrate(longArrayOf(0, 300, 150, 300), -1)
 }
 
-private data class Compass(val headingDeg: Double?, val available: Boolean, val needsCalibration: Boolean)
+internal data class Compass(val headingDeg: Double?, val available: Boolean, val needsCalibration: Boolean)
 
 /**
  * Where the phone points (0 = north). Rotation vector first, then the magnetometer-only rotation
@@ -1138,7 +1155,7 @@ private data class Compass(val headingDeg: Double?, val available: Boolean, val 
  * straight up or down.
  */
 @Composable
-private fun rememberHeading(): Compass {
+internal fun rememberHeading(): Compass {
     val context = LocalContext.current
     var compass by remember { mutableStateOf(Compass(null, available = false, needsCalibration = false)) }
     DisposableEffect(Unit) {
