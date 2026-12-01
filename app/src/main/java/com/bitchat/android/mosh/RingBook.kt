@@ -37,6 +37,18 @@ class RingBook(private val clock: () -> Long) {
         /** The alarm stops 30 s after the newest ring; never longer. */
         fun ringUntil(ringAtMs: List<Long>, nowMs: Long): Long = (ringAtMs.maxOrNull() ?: nowMs) + RING_MS
 
+        /** Rings come from friends, or (1.6) from a fellow member of the group the ring names. */
+        fun accepts(isFriend: Boolean, groupId: String, senderInThatGroup: Boolean): Boolean =
+            isFriend || (groupId.isNotEmpty() && senderInThatGroup)
+
+        /** What a group ring asks for, in words; null for a plain ring. */
+        fun reasonText(reason: Int): String? = when (reason) {
+            Ring.REASON_REGROUP -> "Meet up now"
+            Ring.REASON_CHECK_CHAT -> "Check the chat"
+            Ring.REASON_MEETING_POINT -> "Go to the meeting point"
+            else -> null
+        }
+
         fun isRinging(startedMs: Long, nowMs: Long, answered: Boolean, stopped: Boolean): Boolean =
             !answered && !stopped && nowMs - startedMs < RING_MS
 

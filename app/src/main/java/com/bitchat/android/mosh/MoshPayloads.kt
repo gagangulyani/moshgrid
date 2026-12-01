@@ -322,7 +322,8 @@ object MoshInbox {
     fun receive(fromPeerID: String, payload: NoisePayload, friends: FriendRegistry? = this.friends,
                 sink: ((String, MoshPayload) -> Unit)? = this.sink): Boolean {
         val friend = friends != null && friends.isFriend(fromPeerID)
-        val member = MoshCodec.isGroupType(payload.type) && groupMember?.invoke(fromPeerID) == true
+        // Group payloads and (1.6) group rings may come from members who aren't friends; MoshRings checks the group.
+        val member = (MoshCodec.isGroupType(payload.type) || payload.type == NoisePayloadType.RING) && groupMember?.invoke(fromPeerID) == true
         if (!friend && !member) return false
         val decoded = MoshCodec.decode(payload) ?: return false
         sink?.invoke(fromPeerID, decoded)

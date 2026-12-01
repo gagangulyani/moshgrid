@@ -32,8 +32,15 @@ object MoshRings {
     private val _outgoing = MutableStateFlow<Map<String, Outgoing>>(emptyMap())
     val outgoing: StateFlow<Map<String, Outgoing>> = _outgoing.asStateFlow()
 
-    /** Friends ringing me right now: peerID to (ringId, ring time). One alarm for all of them. */
-    private val ringers = LinkedHashMap<String, Pair<String, Long>>()
+    /** Someone ringing me right now; [groupId] and [reason] for a group ring. */
+    private data class Ringer(val ringId: String, val atMs: Long, val groupId: String = "", val reason: Int = Ring.REASON_NONE)
+    /** Everyone ringing me right now, by peerID. One alarm for all of them. */
+    private val ringers = LinkedHashMap<String, Ringer>()
+
+    /** A group ring I started (1.6): who it went out to. Each member's state is in [outgoing] under their peerID. */
+    data class GroupRing(val ringId: String, val startedMs: Long, val reason: Int, val members: List<String>)
+    private val _groupRings = MutableStateFlow<Map<String, GroupRing>>(emptyMap())
+    val groupRings: StateFlow<Map<String, GroupRing>> = _groupRings.asStateFlow()
     private val seen = LinkedHashSet<String>()
     /** Friends whose phone has confirmed a ring (1.6 or newer): silence from them after 20 s means "not reached". */
     private val confirmers = HashSet<String>()
@@ -59,6 +66,38 @@ object MoshRings {
         return RingResult.Sent
     }
 
+    /** Ring everyone in [groupId] who allows rings (1.6), with a [reason]. One ring id for all of them. */
+    @Synchronized
+    fun ringGroup(context: Context, groupId: String, reason: Int): RingResult {
+        if (!MoshRuntime.isInitialised) return RingResult.NotReachable
+        if (MoshRuntime.help.activeAlertId != null) return RingResult.HelpOn
+        val key = "g:$groupId"
+        book.nextAllowedAt(key)?.let { return RingResult.TooSoon(it) }
+        val now = System.currentTimeMillis()
+        val r = Ring(UUID.randomUUID().toString(), Ring.RING, reason, Ring.REPLY_NONE, groupId, now)
+        val reached = MoshGroups.sendToMembers(groupId, r)
+        if (reached.isEmpty()) return RingResult.NotReachable
+        book.noteSent(key)
+        _outgoing.value = _outgoing.value + reached.associateWith { Outgoing(r.ringId, now) }
+        _groupRings.value = _groupRings.value + (groupId to GroupRing(r.ringId, now, reason, reached))
+        MoshMonitor.event(context, "group_ring_sent")
+        return RingResult.Sent
+    }
+
+    @Synchronized
+    fun stopGroup(groupId: String) {
+        val g = _groupRings.value[groupId] ?: return
+        val stop = Ring(g.ringId, Ring.STOP, g.reason, Ring.REPLY_NONE, groupId, System.currentTimeMillis())
+        MoshGroups.sendToMembers(groupId, stop)
+        _outgoing.value = _outgoing.value + g.members.mapNotNull { p -> _outgoing.value[p]?.takeIf { it.ringId == g.ringId }?.let { p to it.copy(stopped = true) } }
+    }
+
+    /** A reply to whoever rang: friends through the usual sender, fellow group members through the group. */
+    private fun reply(peer: String, r: Ring) {
+        if (r.groupId.isNotEmpty() && MoshRuntime.friends.status(peer) != FriendStatus.FRIEND) MoshGroups.sendToPeer(peer, r)
+        else MoshRuntime.sender.send(r, peer)
+    }
+
     @Synchronized
     fun stop(context: Context, peerID: String) {
         val o = _outgoing.value[peerID] ?: return
@@ -71,7 +110,7 @@ object MoshRings {
     fun answer(context: Context, reply: Int) {
         val now = System.currentTimeMillis()
         // The reply ("I'm OK" / "On my way") travels in the answer and shows in the ringer's chat.
-        ringers.forEach { (peer, ring) -> MoshRuntime.sender.send(Ring(ring.first, Ring.ANSWERED, Ring.REASON_NONE, reply, "", now), peer) }
+        ringers.forEach { (peer, ring) -> reply(peer, Ring(ring.ringId, Ring.ANSWERED, Ring.REASON_NONE, reply, ring.groupId, now)) }
         silence(context)
     }
 
@@ -109,22 +148,23 @@ object MoshRings {
                     _outgoing.value = _outgoing.value + (from to it.copy(receivedMs = System.currentTimeMillis(), quiet = r.reply == Ring.RECEIVED_QUIET))
                 }
             }
-            Ring.STOP -> if (ringers[from]?.first == r.ringId) {
+            Ring.STOP -> if (ringers[from]?.ringId == r.ringId) {
                 ringers.remove(from)
                 if (ringers.isEmpty()) NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) else show(context, ring = false)
             }
             Ring.RING -> {
                 val now = System.currentTimeMillis()
                 if (!RingBook.isFresh(r.atMs, now)) return
-                if (MoshRuntime.friends.status(from) != FriendStatus.FRIEND) return
+                val friend = MoshRuntime.friends.status(from) == FriendStatus.FRIEND
+                if (!RingBook.accepts(friend, r.groupId, MoshGroups.isMember(r.groupId, from))) return
                 if (MoshRuntime.store.activeHelp.value.containsKey(from)) return   // their Help is already ringing
                 // Rings switched off, or this friend silenced for the hour: a normal notification, no alarm.
                 val loud = MoshRuntime.prefs.letFriendsRing && !book.isSilenced(from)
-                ringers[from] = r.ringId to now
+                ringers[from] = Ringer(r.ringId, now, r.groupId, r.reason)
                 show(context, ring = loud)
                 // Tell the ringer it reached this phone (and whether it is ringing out loud).
-                MoshRuntime.sender.send(Ring(r.ringId, Ring.RECEIVED, Ring.REASON_NONE,
-                    if (loud) Ring.RECEIVED_LOUD else Ring.RECEIVED_QUIET, r.groupId, now), from)
+                reply(from, Ring(r.ringId, Ring.RECEIVED, Ring.REASON_NONE,
+                    if (loud) Ring.RECEIVED_LOUD else Ring.RECEIVED_QUIET, r.groupId, now))
             }
         }
     }
@@ -132,31 +172,35 @@ object MoshRings {
     /** One notification for everyone ringing me. A new ring restarts the 30 s; a silenced friend rings quietly. */
     private fun show(context: Context, ring: Boolean) {
         if (ringers.isEmpty()) return
-        val names = ringers.keys.map { MoshRuntime.friends.displayName(it) ?: "A friend" }
+        val names = ringers.keys.map { MoshRuntime.friends.displayName(it) ?: MoshGroups.memberByPeer(it)?.name ?: "A friend" }
         val title = when (names.size) { 1 -> "${names[0]} is ringing you"; 2 -> "${names[0]} and ${names[1]} are ringing you"; else -> "${names[0]} and ${names.size - 1} others are ringing you" }
         val first = ringers.keys.first()
+        val newest = ringers.values.maxBy { it.atMs }
+        // A group ring says which group and why ("Camp crew: Meet up now") and opens the group.
+        val groupName = newest.groupId.takeIf { it.isNotEmpty() }?.let { id -> MoshGroups.store.groups.value.firstOrNull { it.id == id }?.roster?.name }
+        val line = if (groupName != null) "$groupName: " + (RingBook.reasonText(newest.reason) ?: "pick up") else "Tap to open the chat."
         val now = System.currentTimeMillis()
         val channel = ensureChannel(context)
-        val open = PendingIntent.getActivity(context, NOTIFICATION_ID,
-            Intent(context, MainActivity::class.java)
-                .putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_OPEN_PRIVATE_CHAT, true)
-                .putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_PEER_ID, first)
-                .putExtra(EXTRA_RING_ANSWER, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        val target = Intent(context, MainActivity::class.java).putExtra(EXTRA_RING_ANSWER, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (groupName != null) target.putExtra(GroupNotifier.EXTRA_OPEN_GROUP, newest.groupId)
+        else target.putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_OPEN_PRIVATE_CHAT, true)
+            .putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_PEER_ID, first)
+        val open = PendingIntent.getActivity(context, NOTIFICATION_ID, target,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         fun action(reply: Int, label: String) = NotificationCompat.Action(0, label, PendingIntent.getBroadcast(context, reply,
             Intent(context, RingActionReceiver::class.java).putExtra(EXTRA_REPLY, reply), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText("Tap to open the chat.")
+            .setContentText(line)
             .setColor(0xFFFFC266.toInt())
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setContentIntent(open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(!ring)
-            .setTimeoutAfter(RingBook.ringUntil(ringers.values.map { it.second }, now) - now)
+            .setTimeoutAfter(RingBook.ringUntil(ringers.values.map { it.atMs }, now) - now)
             .addAction(action(Ring.REPLY_OK, "I'm OK"))
             .addAction(action(Ring.REPLY_ON_MY_WAY, "On my way"))
             .addAction(action(REPLY_SILENCE, if (names.size == 1) "Silence ${names[0]} 1 h" else "Silence 1 h"))
@@ -189,7 +233,7 @@ object MoshRings {
     }
 
     /** Debug/test only: clears limits and state. */
-    @Synchronized internal fun resetForTest() { ringers.clear(); seen.clear(); confirmers.clear(); _outgoing.value = emptyMap() }
+    @Synchronized internal fun resetForTest() { ringers.clear(); seen.clear(); confirmers.clear(); _outgoing.value = emptyMap(); _groupRings.value = emptyMap() }
 
     const val CHANNEL_ID = "mosh_ring"
     const val CHANNEL_ID_DND = "mosh_ring_dnd"

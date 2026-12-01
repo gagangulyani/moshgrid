@@ -1123,6 +1123,50 @@ def sc_short_invite_link(r: Run):
     r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
 
 
+def sc_message_long_press(r: Run):
+    """1.6: long-press a message: Reply quotes it, Copy, Delete for me removes it from this phone only."""
+    a, b = r.a, r.b
+    open_chat(a, b)
+    a.tap("Message"); a.sh("input text e2elong"); time.sleep(1); a.tap("Send"); time.sleep(4)
+    r.check("long-press opens the actions", a.long_press("e2elong"))
+    time.sleep(1.5)
+    tx = a.texts()
+    r.check("actions: Reply, Copy, Message info, Delete for me", all(x in tx for x in ("Reply", "Copy", "Message info", "Delete for me")), tx[-12:])
+    a.tap("Reply"); time.sleep(1)
+    r.check("reply bar quotes the message", any(t.startswith("↩ You: e2elong") for t in a.texts()))
+    a.tap("Message"); a.sh("input text e2eanswer"); time.sleep(1); a.tap("Send"); time.sleep(4)
+    r.check("the reply carries the quote", any("e2elong" in t and "e2eanswer" in t for t in a.texts()))
+    r.check("B gets the reply with the quote", wait(lambda: any("e2elong" in t and "e2eanswer" in t
+            for t in (open_chat(b, a) or b.texts())), 60, 10))
+    b.sh("input keyevent 4")
+    a.long_press("e2eanswer") or a.long_press("↩ You: e2elong\ne2eanswer")
+    time.sleep(1.5); a.tap("Delete for me"); time.sleep(1); a.tap("Delete for me", last=True); time.sleep(2)
+    r.check("Delete for me removes it here", not any("e2eanswer" in t for t in a.texts()))
+    a.sh("input keyevent 4")
+
+
+def sc_group_ring(r: Run):
+    """1.6: ring a whole group with a reason; B's alert names the group and reason; A sees who it reached."""
+    a, b = r.a, r.b
+    a.launch(); a.tab("Chats"); time.sleep(1.5)
+    if not a.tap("E2Egang"):
+        r.check("group E2Egang exists (group_both_ways first)", False)
+        return
+    time.sleep(2)
+    b.sh("input keyevent 3"); time.sleep(1)
+    r.check("group header has Ring", a.tap("Ring E2Egang"))
+    time.sleep(1.5)
+    r.check("reasons offered", all(x in a.texts() for x in ("Meet up now", "Check the chat", "Just ring")))
+    a.tap("Meet up now")
+    r.check("B's phone rings", wait(lambda: b.hook("ring_state").get("ringing") is True, 90, 3))
+    r.check("B's alert names the group and reason", "E2Egang: Meet up now" in b.sh("dumpsys notification --noredact"))
+    r.check("A sees it ringing on B's phone", wait(lambda: any(t.startswith(f"Ringing on {b.name}'s phone") for t in a.texts()), 60, 3),
+            a.texts()[:16])
+    b.hook("ring_answer", reply="2")
+    r.check("A sees B: On my way", wait(lambda: f"{b.name}: On my way" in a.texts(), 60, 3))
+    a.sh("input keyevent 4")
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -1155,6 +1199,8 @@ SCENARIOS = {
     "qr_add_over_internet": sc_qr_add_over_internet,
     "safety_and_about": sc_safety_and_about,
     "short_invite_link": sc_short_invite_link,
+    "message_long_press": sc_message_long_press,
+    "group_ring": sc_group_ring,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,

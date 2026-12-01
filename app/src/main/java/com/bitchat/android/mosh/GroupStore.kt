@@ -193,6 +193,11 @@ class GroupStore(
     @Synchronized
     fun clearMessages(groupId: String) { group(groupId)?.let { put(it.copy(messages = emptyList())) } }
 
+    /** 1.6: "Delete for me" on one group message (this phone only). */
+    fun deleteMessage(groupId: String, fromKeyHex: String, messageId: String) {
+        group(groupId)?.let { g -> put(g.copy(messages = g.messages.filterNot { it.id == messageId && it.fromKeyHex == fromKeyHex })) }
+    }
+
     @Synchronized
     fun delete(groupId: String) {
         _groups.value = _groups.value.filterNot { it.id == groupId }

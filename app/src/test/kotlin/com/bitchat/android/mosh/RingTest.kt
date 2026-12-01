@@ -84,4 +84,38 @@ class RingTest {
         assertEquals(30_000L, RingBook.ringUntil(listOf(now - 10_000, now), now) - now)
         assertEquals(20_000L, RingBook.ringUntil(listOf(now - 10_000), now) - now)
     }
+
+    @Test fun group_ring_accepted_from_fellow_member() {
+        assertTrue(RingBook.accepts(isFriend = false, groupId = "g1", senderInThatGroup = true))
+        assertTrue(RingBook.accepts(isFriend = true, groupId = "", senderInThatGroup = false))
+    }
+
+    @Test fun group_ring_from_non_member_dropped() {
+        assertFalse(RingBook.accepts(isFriend = false, groupId = "g1", senderInThatGroup = false))
+        assertFalse(RingBook.accepts(isFriend = false, groupId = "", senderInThatGroup = true))   // no group named: friends only
+    }
+
+    @Test fun inbox_lets_a_group_ring_from_a_member_through_but_not_a_stranger() {
+        val ring = MoshCodec.encode(Ring("r9", Ring.RING, Ring.REASON_REGROUP, Ring.REPLY_NONE, "g1", 5))
+        val noFriends = object : FriendRegistry {
+            override fun friends() = emptyList<Friend>()
+            override fun isFriend(peerID: String) = false
+            override fun status(peerID: String) = FriendStatus.NOT_FRIEND
+            override fun displayName(peerID: String): String? = null
+        }
+        var got = 0
+        MoshInbox.groupMember = { it == "member" }
+        try {
+            assertTrue(MoshInbox.receive("member", ring, noFriends) { _, _ -> got++ })
+            assertFalse(MoshInbox.receive("stranger", ring, noFriends) { _, _ -> got++ })
+            assertEquals(1, got)
+        } finally { MoshInbox.groupMember = null }
+    }
+
+    @Test fun group_ring_reasons_have_words() {
+        assertEquals("Meet up now", RingBook.reasonText(Ring.REASON_REGROUP))
+        assertEquals("Check the chat", RingBook.reasonText(Ring.REASON_CHECK_CHAT))
+        assertEquals("Go to the meeting point", RingBook.reasonText(Ring.REASON_MEETING_POINT))
+        assertNull(RingBook.reasonText(Ring.REASON_NONE))
+    }
 }

@@ -1096,6 +1096,9 @@ class ChatViewModel(
     /** MoshGrid Chats long-press: delete this chat's messages on this phone (stored copy too). */
     fun deleteChat(peerID: String) { messageManager.clearPrivateMessages(peerID) }
 
+    /** MoshGrid 1.6: "Delete for me" on a long-pressed message. Only this phone; the other phone keeps it. */
+    fun deleteMessageForMe(messageID: String) { messageManager.removeMessageById(messageID) }
+
     /** MoshGrid Chats long-press: mark this chat as read without opening it. */
     fun markChatRead(peerID: String) { messageManager.clearPrivateUnreadMessages(peerID) }
 

@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.foundation.layout.Spacer
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bitchat.android.mosh.MoshRings
 import com.bitchat.android.mosh.MoshRuntime
+import com.bitchat.android.mosh.Ring
 import com.bitchat.android.mosh.RingBook
 import kotlinx.coroutines.delay
 
@@ -94,5 +96,64 @@ fun RingStatusLine(peerID: String?) {
         Text(text, fontSize = 14.sp, modifier = Modifier.weight(1f))
         if (ringing) Text("Stop", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = cs.onSurface,
             modifier = Modifier.heightIn(min = 40.dp).clickable(role = Role.Button) { MoshRings.stop(context, peerID) }.padding(horizontal = 8.dp, vertical = 10.dp))
+    }
+}
+
+/** The bell in a group chat (1.6): pick a reason, then everyone in the group who allows rings is rung. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun GroupRingSheet(groupId: String, groupName: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Ring $groupName", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Everyone's phone rings for 30 seconds. Pick why, so they know what to do.", fontSize = 15.sp, color = cs.onSurfaceVariant)
+            listOf(Ring.REASON_REGROUP, Ring.REASON_CHECK_CHAT, Ring.REASON_MEETING_POINT, Ring.REASON_NONE).forEach { reason ->
+                val label = RingBook.reasonText(reason) ?: "Just ring"
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(if (reason == Ring.REASON_REGROUP) RingAmber else cs.surfaceVariant, MoshShapes.Pill)
+                    .clickable(role = Role.Button) {
+                        onDismiss()
+                        when (val r = MoshRings.ringGroup(context, groupId, reason)) {
+                            MoshRings.RingResult.Sent -> Unit
+                            is MoshRings.RingResult.TooSoon -> Toast.makeText(context, "Still ringing. Ring again in ${((r.atMs - System.currentTimeMillis()) / 1000).coerceAtLeast(1)} s.", Toast.LENGTH_SHORT).show()
+                            MoshRings.RingResult.HelpOn -> Toast.makeText(context, "Your Help is on, so your friends are already alerted.", Toast.LENGTH_LONG).show()
+                            MoshRings.RingResult.NotReachable -> Toast.makeText(context, "Can't reach anyone in $groupName right now. Turn on Bluetooth or Internet.", Toast.LENGTH_LONG).show()
+                        }
+                    }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (reason == Ring.REASON_REGROUP) Color.Black else cs.onSurface)
+                }
+            }
+            Spacer(Modifier.heightIn(min = 8.dp))
+        }
+    }
+}
+
+/** In a group chat after I ring it: who's ringing, who picked up and what they said, who wasn't reached. Stop while ringing. */
+@Composable
+fun GroupRingStatus(groupId: String) {
+    val rings by MoshRings.groupRings.collectAsState()
+    val outgoing by MoshRings.outgoing.collectAsState()
+    val g = rings[groupId] ?: return
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(g) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
+    if (now - g.startedMs > 10 * 60_000L) return
+    val cs = MaterialTheme.colorScheme
+    val ringing = now - g.startedMs < RingBook.RING_MS && g.members.any { p -> outgoing[p]?.let { it.answeredReply == null && !it.stopped } == true }
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+        .background(cs.surface, MoshShapes.Card).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = RingAmber, modifier = Modifier.size(18.dp))
+            Text(" Group ring" + (RingBook.reasonText(g.reason)?.let { ": $it" } ?: ""), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            if (ringing) Text("Stop", fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.heightIn(min = 40.dp).clickable(role = Role.Button) { MoshRings.stopGroup(groupId) }.padding(horizontal = 8.dp, vertical = 10.dp))
+        }
+        g.members.forEach { p ->
+            val o = outgoing[p]?.takeIf { it.ringId == g.ringId } ?: return@forEach
+            val name = MoshRuntime.friends.displayName(p) ?: com.bitchat.android.mosh.MoshGroups.memberByPeer(p)?.name ?: "Someone"
+            Text(RingBook.statusLine(name, o.startedMs, now, o.receivedMs, o.quiet, o.answeredReply, o.stopped, MoshRings.confirms(p)),
+                fontSize = 13.sp, color = cs.onSurfaceVariant)
+        }
     }
 }

@@ -71,6 +71,26 @@ object MoshGroups {
     fun memberByPeer(peerID: String): GroupMember? = if (!isInitialised) null else
         store.groups.value.filter { !it.closed }.flatMap { it.roster.members }.firstOrNull { peerOf(it) == peerID }
 
+    /** True when [peerID] is a member of my open group [groupId] (1.6: group rings). */
+    fun isMember(groupId: String, peerID: String): Boolean = isInitialised &&
+        store.groups.value.firstOrNull { it.id == groupId && !it.closed }?.let { g ->
+            g.roster.members.any { peerOf(it) == peerID } && peerID !in g.left.mapNotNull { k -> ContactIdentityResolver.bytesFromHex(k)?.let { NoisePeerIdentity.derivePeerID(it) } }
+        } == true
+
+    /** Sends [p] to every member of [groupId] but me and those who left. Returns the peer IDs it went out to. */
+    fun sendToMembers(groupId: String, p: MoshPayload): List<String> {
+        if (!isInitialised) return emptyList()
+        val g = store.groups.value.firstOrNull { it.id == groupId && !it.closed } ?: return emptyList()
+        val me = myKeyHex()
+        return g.roster.members.filter { it.noiseKeyHex != me && it.noiseKeyHex !in g.left }.mapNotNull { m ->
+            val (mesh, net) = send(p, m)
+            if (mesh || net) peerOf(m) else null
+        }
+    }
+
+    /** Sends [p] to one member of any of my groups (a reply to a group ring from someone who isn't my friend). */
+    fun sendToPeer(peerID: String, p: MoshPayload): Boolean = memberByPeer(peerID)?.let { m -> send(p, m).let { it.first || it.second } } == true
+
     /** Noise key of a group member who wrote to us over Nostr, if their group's creator told us their key. */
     fun noiseKeyForNostr(senderPubkey: String): ByteArray? {
         if (!isInitialised) return null

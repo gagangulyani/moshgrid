@@ -1959,6 +1959,11 @@ fun PrivateChatSheet(
 
                     // Messages list
                     var forceScrollToBottom by remember { mutableStateOf(false) }
+                    // MoshGrid 1.6: long-press actions (like WhatsApp), the message being replied to, and the photo viewer.
+                    var actionFor by remember(peerID) { mutableStateOf<com.bitchat.android.model.BitchatMessage?>(null) }
+                    var replyTo by remember(peerID) { mutableStateOf<com.bitchat.android.model.BitchatMessage?>(null) }
+                    var viewer by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
+                    val hapticView = androidx.compose.ui.platform.LocalView.current
                     var isScrolledUp by remember { mutableStateOf(false) }
 
                     if (messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -1980,10 +1985,30 @@ fun PrivateChatSheet(
                         forceScrollToBottom = forceScrollToBottom,
                         onScrolledUpChanged = { isUp -> isScrolledUp = isUp },
                         onNicknameClick = { /* handle mention */ },
-                        onMessageLongPress = { /* handle long press */ },
+                        onMessageLongPress = { m ->
+                            if (m.sender != "system") {
+                                hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                actionFor = m
+                            }
+                        },
                         onCancelTransfer = { msg -> viewModel.cancelMediaSend(msg.id) },
-                        onImageClick = { _, _, _ -> /* handle image click */ }
-                    ) }
+                        onImageClick = { _, all, index -> viewer = all to index }
+                    )
+                    actionFor?.let { m ->
+                        val mine = m.sender == nickname || m.senderPeerID == viewModel.meshServiceFacade.myPeerID
+                        val actions = LocalChatPeerActions.current
+                        MessageActionsSheet(
+                            preview = if (m.type == com.bitchat.android.model.BitchatMessageType.Message) m.content else replyQuote(displayName, m),
+                            copyText = m.content.takeIf { m.type == com.bitchat.android.model.BitchatMessageType.Message },
+                            onDismiss = { actionFor = null },
+                            onReply = { replyTo = m },
+                            onDelete = { viewModel.deleteMessageForMe(m.id) },
+                            info = if (mine && m.deliveryStatus != null && actions != null) ({ MessageStatusPanel(m, actions) }) else null)
+                    }
+                    }
+                    viewer?.let { (paths, index) ->
+                        com.bitchat.android.ui.media.FullScreenImageViewer(imagePaths = paths, initialIndex = index, onClose = { viewer = null })
+                    }
 
                     // Input section. No divider here: ChatInputSection draws its own fade and
                     // hairline.
@@ -2003,6 +2028,17 @@ fun PrivateChatSheet(
                         noiseKeyHex = remember(peerID) { com.bitchat.android.services.ContactDirectory.resolve(peerID).noiseKeyHex },
                     )
 
+                    replyTo?.let { r ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                            .background(colorScheme.surfaceVariant, androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                            .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(replyQuote(if (r.sender == nickname) "You" else displayName, r), fontSize = 14.sp, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { replyTo = null }, modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Filled.Close, contentDescription = "Cancel reply")
+                            }
+                        }
+                    }
                     ChatInputSection(
                         messageText = messageText,
                         onMessageTextChange = { newText ->
@@ -2014,8 +2050,13 @@ fun PrivateChatSheet(
                         },
                         onSend = {
                             if (messageText.text.trim().isNotEmpty()) {
-                                viewModel.sendMessage(messageText.text.trim()) { accepted ->
+                                // A reply carries a one-line quote of the message as its first line.
+                                val quote = replyTo?.let { r ->
+                                    replyQuote(if (r.sender == nickname) "You" else displayName, r) + "\n"
+                                } ?: ""
+                                viewModel.sendMessage(quote + messageText.text.trim()) { accepted ->
                                     if (accepted) {
+                                        replyTo = null
                                         messageText =
                                             androidx.compose.ui.text.input.TextFieldValue("")
                                         viewModel.setConversationDraft(peerID, "")

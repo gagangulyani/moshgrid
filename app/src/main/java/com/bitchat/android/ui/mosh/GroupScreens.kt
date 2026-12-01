@@ -1,7 +1,9 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -185,6 +187,17 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     var draft by remember(groupId) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var findPeople by remember { mutableStateOf(false) }
+    var ringSheet by remember { mutableStateOf(false) }
+    // 1.6: long-press actions on a message, and the message being replied to.
+    var longFor by remember { mutableStateOf<Pair<StoredGroupMessage, String>?>(null) }
+    var replyTo by remember(groupId) { mutableStateOf<String?>(null) }
+    longFor?.let { (m, who) ->
+        com.bitchat.android.ui.MessageActionsSheet(preview = m.text, copyText = m.text, onDismiss = { longFor = null },
+            onReply = { replyTo = "↩ $who: " + m.text.lineSequence().firstOrNull { !it.startsWith("↩ ") }.orEmpty().let { t -> if (t.length > 60) t.take(59) + "…" else t } },
+            onDelete = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) },
+            info = null, onInfo = if (m.fromKeyHex == MoshGroups.myKeyHex()) ({ info = m }) else null)
+    }
+    if (ringSheet) GroupRingSheet(groupId, g.roster.name) { ringSheet = false }
     var confirm by remember { mutableStateOf<String?>(null) } // "clear" or "leave"
     val list = rememberLazyListState()
     LaunchedEffect(g.messages.size) { if (g.messages.isNotEmpty()) list.animateScrollToItem(g.messages.size - 1) }
@@ -198,6 +211,10 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     Text(g.roster.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(memberLine(g, me), fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+            // 1.6: ring the whole group (not while my own Help is on: everyone is already alerted).
+            if (!g.closed && com.bitchat.android.mosh.MoshRuntime.help.activeAlertId == null) IconButton(onClick = { ringSheet = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.NotificationsActive, contentDescription = "Ring ${g.roster.name}")
             }
             if (!g.closed) IconButton(onClick = { findPeople = true }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.Explore, contentDescription = "Find people in this group")
@@ -220,6 +237,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         }
         if (g.muted) Text("Notifications are muted for this group. Help alerts still ring.", fontSize = 13.sp,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
+        GroupRingStatus(groupId)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (g.messages.isEmpty()) item {
@@ -231,8 +249,8 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 when {
                     m.kind == GroupMessage.LEFT -> Text("$name left", fontSize = 13.sp, color = cs.onSurfaceVariant,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                    m.fromKeyHex == me -> Bubble(m, null, mine = true) { info = m }
-                    else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onTap = null)
+                    m.fromKeyHex == me -> Bubble(m, null, mine = true, onLong = { longFor = m to "You" }) { info = m }
+                    else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { longFor = m to name }, onTap = null)
                 }
             }
         }
@@ -251,7 +269,10 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 }
                 val canSend = draft.isNotBlank()
                 Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) cs.primary else cs.surface)
-                    .clickable(enabled = canSend, role = Role.Button) { if (MoshGroups.sendText(groupId, draft)) draft = "" }
+                    .clickable(enabled = canSend, role = Role.Button) {
+                        val text = replyTo?.let { "$it\n$draft" } ?: draft
+                        if (MoshGroups.sendText(groupId, text)) { draft = ""; replyTo = null }
+                    }
                     .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = if (canSend) cs.onPrimary else cs.onSurfaceVariant,
                         modifier = Modifier.size(22.dp))
@@ -337,7 +358,9 @@ private fun memberLine(g: Group, me: String?): String {
 }
 
 @Composable
-private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Boolean, onTap: (() -> Unit)?) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Boolean, onLong: () -> Unit, onTap: (() -> Unit)?) {
+    val view = androidx.compose.ui.platform.LocalView.current
     val cs = MaterialTheme.colorScheme
     val bg = if (mine) androidx.compose.ui.graphics.lerp(cs.background, cs.primary, 0.16f) else cs.surface
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -347,7 +370,8 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
             Spacer(Modifier.width(8.dp))
         }
         Column(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp)).background(bg)
-            .then(if (onTap != null) Modifier.clickable(onClickLabel = "Who has it", onClick = onTap) else Modifier)
+            .combinedClickable(onClickLabel = if (onTap != null) "Who has it" else null, onLongClickLabel = "Message actions",
+                onClick = { onTap?.invoke() }, onLongClick = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong() })
             .padding(horizontal = 14.dp, vertical = 8.dp)) {
             if (from != null) Text(from.first, color = from.second, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(m.text, fontSize = 16.sp, color = cs.onSurface)
