@@ -62,6 +62,10 @@ fun FlashScreen(flash: MoshFlash.Active) {
     val colour = Color(0xFF000000.toInt() or flash.color)
 
     BackHandler { MoshFlash.endMine() }
+    // A keyboard left open by the page underneath (a chat) would cover the colour and the Stop button.
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(flash.flashId) { focus.clearFocus(force = true); keyboard?.hide() }
     LaunchedEffect(flash.flashId) {
         val start = android.os.SystemClock.elapsedRealtime()
         var lastExpiryCheck = 0L

@@ -92,6 +92,8 @@ class MainActivity : OrientationAwareActivity() {
         }
         intent?.getStringExtra(com.bitchat.android.mosh.GroupNotifier.EXTRA_OPEN_GROUP)?.let { openGroupRequest.value = it to System.nanoTime() }
         val peer = intent?.getStringExtra(com.bitchat.android.mosh.HelpNotifier.EXTRA_OPEN_FIND) ?: return
+        // Taken once: a re-used launch intent must not reopen Find for them later.
+        intent.removeExtra(com.bitchat.android.mosh.HelpNotifier.EXTRA_OPEN_FIND)
         // Opened: they've seen it, so the alarm can stop (the notification stays until the alert ends).
         runCatching { com.bitchat.android.mosh.HelpNotifier.quiet(applicationContext, peer) }
         openFindRequest.value = peer to System.nanoTime()
