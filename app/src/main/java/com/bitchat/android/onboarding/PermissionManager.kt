@@ -28,7 +28,7 @@ class PermissionManager(private val context: Context) {
     private fun shouldRequireWifiAwarePermission(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val enabled = try {
-            com.bitchat.android.ui.debug.DebugPreferenceManager.getWifiAwareEnabled(false)
+            com.bitchat.android.ui.debug.DebugPreferenceManager.getWifiAwareEnabled()
         } catch (_: Exception) {
             false
         }
@@ -107,10 +107,8 @@ class PermissionManager(private val context: Context) {
             Manifest.permission.ACCESS_FINE_LOCATION
         ))
 
-        // Wi‑Fi Aware: Android 13+ requires NEARBY_WIFI_DEVICES runtime permission
-        if (shouldRequireWifiAwarePermission()) {
-            permissions.addAll(wifiAwarePermissions())
-        }
+        // Wi‑Fi Aware's NEARBY_WIFI_DEVICES is optional (see getOptionalPermissions): it is on by
+        // default, and a denial must never block setup; the Network page shows what it needs.
 
         // Notification permission intentionally excluded to keep it optional
 
@@ -151,6 +149,8 @@ class PermissionManager(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             optional.add(Manifest.permission.POST_NOTIFICATIONS)
         }
+        // Wi‑Fi Aware (longer range nearby): asked once at first launch, never required.
+        if (shouldRequireWifiAwarePermission()) optional.addAll(wifiAwarePermissions())
         return optional
     }
 

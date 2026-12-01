@@ -26,6 +26,8 @@ class OptionalPermissionRequestTest {
             .clear()
             .commit()
         shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        // Notifications only: on a phone with Wi-Fi Aware, Nearby Wi-Fi is offered too (MoshWifiAwareTest).
+        shadowOf(application.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_AWARE, false)
     }
 
     @Test

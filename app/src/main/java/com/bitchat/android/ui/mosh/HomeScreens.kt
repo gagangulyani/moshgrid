@@ -542,14 +542,52 @@ fun NetworkScreen(chatViewModel: ChatViewModel) {
         MoshSwitchRow("Bluetooth", "Phone to phone. No signal needed.", bluetooth) {
             bluetooth = it; prefs.bluetooth = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
         }
+        WifiAwareRow()
         MoshSwitchRow("Internet", if (internet) "Whenever there's signal." else "Off: nothing leaves your phone except over Bluetooth.", internet) {
             internet = it; prefs.internet = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
         }
         Why("How do messages get through?", listOf(
             "Over Bluetooth, each MoshGrid phone passes messages on to the next, so they hop across the crowd.",
+            "Wi-Fi Aware reaches MoshGrid phones further away than Bluetooth, without a Wi-Fi network or signal.",
             "With signal, they also go over the internet, locked so only your friend can read them.",
             "Anything that can't get through yet waits and is sent when a route appears.",
         ))
+    }
+}
+
+/**
+ * Wi-Fi Aware (longer range): on by default on phones that have it. Turning it on asks for the
+ * Nearby Wi-Fi permission once; a denial leaves it on with "Needs Nearby Wi-Fi permission", and
+ * tapping the row asks again. Never loops: it only asks when tapped.
+ */
+@Composable
+private fun WifiAwareRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val aware = com.bitchat.android.wifiaware.WifiAwareController
+    val enabled by aware.enabled.collectAsState()
+    val supported by aware.supported.collectAsState()
+    val available by aware.available.collectAsState()
+    val needed = remember { com.bitchat.android.onboarding.PermissionManager(context).wifiAwarePermissions() }
+    fun granted() = needed.all {
+        androidx.core.content.ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+    var hasPermission by remember { mutableStateOf(granted()) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { hasPermission = granted(); onPauseOrDispose { } }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        hasPermission = granted()
+        // The controller waits for the permission; nudge it now that it may have been granted.
+        if (hasPermission) runCatching { aware.startIfPossible() }
+    }
+    fun setOn(on: Boolean) = runCatching { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance().setWifiAwareEnabled(on) }
+        .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("wifi_aware_toggle_failed", it) }
+    val status = com.bitchat.android.wifiaware.WifiAwareStatusLine.of(supported, enabled, hasPermission, available)
+    MoshSwitchRow("Wi-Fi Aware (longer range)", status, checked = supported && enabled, enabled = supported) { on ->
+        setOn(on)
+        if (on && !hasPermission) ask.launch(needed.toTypedArray())
+    }
+    if (supported && enabled && !hasPermission) {
+        MoshActionRow("Allow Nearby Wi-Fi", "So MoshGrid can reach phones further away") { ask.launch(needed.toTypedArray()) }
     }
 }
 

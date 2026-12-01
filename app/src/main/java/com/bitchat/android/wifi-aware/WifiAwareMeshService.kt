@@ -66,8 +66,11 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
     companion object {
         private const val TAG = "WifiAwareMeshService"
         private const val MAX_TTL: UByte = 7u
-        private const val SERVICE_NAME = "bitchat"
-        private const val PSK = "bitchat_secret"
+        // MoshGrid's own Wi-Fi Aware network, so MoshGrid and BitChat phones never pair up.
+        // Not a secret (it ships in the APK): Noise does the security; this only keeps the networks apart.
+        // Golden-tested in MoshWifiAwareTest: changing either splits MoshGrid versions from each other.
+        internal const val SERVICE_NAME = "moshgrid-mesh"
+        internal const val PSK = "moshgrid-aware-1"
         // Network request / socket timeouts
         private const val NETWORK_REQUEST_TIMEOUT_MS = 30_000
         private const val ACCEPT_TIMEOUT_MS = 30_000

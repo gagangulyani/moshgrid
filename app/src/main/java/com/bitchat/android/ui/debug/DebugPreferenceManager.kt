@@ -113,7 +113,10 @@ object DebugPreferenceManager {
         if (ready()) prefs.edit().putBoolean(KEY_BLE_ENABLED, value).apply()
     }
 
-    fun getWifiAwareEnabled(default: Boolean = false): Boolean =
+    /** MoshGrid: Wi-Fi Aware is on unless the user turned it off (it does nothing on phones without it). */
+    const val WIFI_AWARE_DEFAULT = true
+
+    fun getWifiAwareEnabled(default: Boolean = WIFI_AWARE_DEFAULT): Boolean =
         if (ready()) prefs.getBoolean(KEY_WIFI_AWARE_ENABLED, default) else default
 
     fun setWifiAwareEnabled(value: Boolean) {

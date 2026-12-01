@@ -111,9 +111,9 @@ fun MoshTitle(title: String, modifier: Modifier = Modifier, actions: @Composable
 
 /** Setting row with a switch on the right; the whole row toggles and reads as a switch. */
 @Composable
-fun MoshSwitchRow(title: String, subtitle: String?, checked: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+fun MoshSwitchRow(title: String, subtitle: String?, checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+        modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -122,7 +122,7 @@ fun MoshSwitchRow(title: String, subtitle: String?, checked: Boolean, modifier: 
             if (subtitle != null) Text(subtitle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(
-            checked = checked, onCheckedChange = null,
+            checked = checked, onCheckedChange = null, enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
