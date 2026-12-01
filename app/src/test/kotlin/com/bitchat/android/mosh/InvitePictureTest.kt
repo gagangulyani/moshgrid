@@ -43,6 +43,18 @@ class InvitePictureTest {
         assertEquals(link, result.text)
     }
 
+    @Test fun everyTextLineFitsOnTheCard() {
+        for (size in listOf(400, 720, 1080)) {
+            InvitePicture.textLines(size).forEach { line ->
+                val paint = android.graphics.Paint().apply { textSize = line.textSize }
+                // Robolectric may report no font metrics; never trust a descent below 30% of the size.
+                val descent = maxOf(paint.descent(), line.textSize * 0.3f)
+                assertTrue("line at ${line.baseline} on $size px card", line.baseline + descent <= size - size * 0.03f)
+                assertTrue(line.baseline - line.textSize >= 0f)
+            }
+        }
+    }
+
     @Test fun writeToCacheOverwritesOneFile() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         // Unit tests have no merged manifest, so the FileProvider URI step is checked on a device, not here.
