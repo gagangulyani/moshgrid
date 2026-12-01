@@ -40,4 +40,27 @@ class MessageStatusTimesTest {
         assertTrue(t, t.startsWith("Not sent"))
         assertFalse(t, t.contains("hasn't said"))
     }
+
+    @Test fun onConfirmed_fires_once_on_first_delivered() {
+        val got = mutableListOf<String>()
+        MessageStatusTimes.onConfirmed = { got += it }
+        try {
+            MessageStatusTimes.record("m1", DeliveryStatus.Delivered("p", Date(1)), 1)
+            MessageStatusTimes.record("m1", DeliveryStatus.Read("p", Date(2)), 2)
+            assertEquals(listOf("m1"), got)
+        } finally {
+            MessageStatusTimes.onConfirmed = null
+        }
+    }
+
+    @Test fun onConfirmed_does_not_fire_for_sent() {
+        val got = mutableListOf<String>()
+        MessageStatusTimes.onConfirmed = { got += it }
+        try {
+            MessageStatusTimes.record("m1", DeliveryStatus.Sent, 1)
+            assertTrue(got.isEmpty())
+        } finally {
+            MessageStatusTimes.onConfirmed = null
+        }
+    }
 }

@@ -20,9 +20,13 @@ object MessageStatusTimes {
     private val times = ConcurrentHashMap<String, Times>()
     private const val MAX = 2_000
 
+    /** Called once per message id, on its first Delivered, PartiallyDelivered or Read. */
+    @Volatile var onConfirmed: ((String) -> Unit)? = null
+
     fun record(id: String, status: DeliveryStatus, nowMs: Long, via: Via? = null) {
         if (times.size > MAX) times.clear()
         val t = times.getOrPut(id) { Times() }
+        val firstConfirmation = t.deliveredAt == null && t.readAt == null
         when (status) {
             is DeliveryStatus.Delivered -> if (t.deliveredAt == null) t.deliveredAt = status.at.time.takeIf { it > 0 } ?: nowMs
             is DeliveryStatus.PartiallyDelivered -> if (t.deliveredAt == null) t.deliveredAt = nowMs
@@ -30,6 +34,8 @@ object MessageStatusTimes {
             else -> Unit
         }
         if (via != null) t.via = via
+        val confirming = status is DeliveryStatus.Delivered || status is DeliveryStatus.PartiallyDelivered || status is DeliveryStatus.Read
+        if (firstConfirmation && confirming) runCatching { onConfirmed?.invoke(id) }
     }
 
     fun steps(id: String, sentAtMs: Long): List<StatusStep> {
