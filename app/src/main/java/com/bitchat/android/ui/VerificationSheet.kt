@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -49,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -74,7 +76,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bitchat.android.core.ui.component.button.CloseButton
 import com.bitchat.android.core.ui.component.sheet.LocalSheetDismiss
 import com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet
+import com.bitchat.android.mosh.MoshInvites
 import com.bitchat.android.services.VerificationService
+import com.bitchat.android.ui.mosh.PillButton
+import com.bitchat.android.ui.mosh.shareMyInvite
 import com.bitchat.android.ui.mosh.MoshAvatar
 import com.bitchat.android.ui.mosh.MoshShapes
 import com.bitchat.android.ui.mosh.MoshTitle
@@ -86,6 +91,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -102,6 +108,7 @@ fun VerificationSheet(
 ) {
     if (!isPresented) return
 
+    val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(0) } // 0 = My Code, 1 = Scan, 2 = Invite
     val nickname by viewModel.nickname.collectAsStateWithLifecycle()
     val npub = remember { viewModel.getCurrentNpub() }
@@ -151,7 +158,8 @@ fun VerificationSheet(
                     0 -> MyQrTabContent(
                         qrString = qrString,
                         nickname = nickname,
-                        addedName = addedName
+                        addedName = addedName,
+                        onScanTheirs = { selectedTab = 1 }
                     )
                     // For friends who aren't next to you: an invite link or a text to one contact.
                     2 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
@@ -183,7 +191,9 @@ fun VerificationSheet(
                             )
                             else -> ScanTabContent(
                                 onShowMine = { selectedTab = 0 },
-                                onScan = { code ->
+                                onScan = onScan@{ code ->
+                                    // An invite link in a picture opens the invite dialog instead.
+                                    if (MoshInvites.open(context, code)) return@onScan
                                     val qr = VerificationService.verifyScannedQR(code)
                                     when {
                                         qr == null -> problem = ScanProblem.BadCode
@@ -262,8 +272,11 @@ private fun CodeToggle(selected: Int, onSelect: (Int) -> Unit, modifier: Modifie
 private fun MyQrTabContent(
     qrString: String?,
     nickname: String,
-    addedName: String?
+    addedName: String?,
+    onScanTheirs: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -310,6 +323,19 @@ private fun MyQrTabContent(
         Text(
             text = if (addedName != null) "Now let $addedName scan this." else "Your friend scans this. Then you scan theirs.",
             fontSize = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            PillButton("Send invite link", primary = true, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                scope.launch { shareMyInvite(context) }
+            }
+            PillButton("Scan theirs", primary = false, modifier = Modifier.weight(1f).heightIn(min = 48.dp), onClick = onScanTheirs)
+        }
+        Text(
+            text = "Not next to them? Send the link with a code picture.",
+            fontSize = 14.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )

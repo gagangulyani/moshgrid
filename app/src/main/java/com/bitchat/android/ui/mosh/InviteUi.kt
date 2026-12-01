@@ -59,20 +59,38 @@ import kotlinx.coroutines.withContext
 private fun inviteText(url: String) =
     "Add me on MoshGrid so we can find each other at the gig, even with no signal: $url"
 
-/** The message to send: my short link when the relay can hold it (1.6), else the long link. Off the main thread. */
-private suspend fun myInviteMessage(context: Context, longOnly: Boolean = false): String? {
+/** My link for sharing: the short one when the relay can hold it (1.6), else the long one. Off the main thread. */
+private suspend fun myInviteUrl(context: Context, longOnly: Boolean = false): Pair<String, String>? {
     val link = myLinkOrToast(context) ?: return null
     val short = if (longOnly) null else withContext(Dispatchers.IO) {
         runCatching { MoshInvites.shortLink(context) }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("short_link_failed", it) }.getOrNull()
     }
-    return inviteText(short ?: link.url())
+    return (short ?: link.url()) to link.name
 }
 
-/** Opens the share sheet with my invite link (setup's last step, and Add a friend). */
+/** The message to send. Off the main thread. */
+private suspend fun myInviteMessage(context: Context, longOnly: Boolean = false): String? =
+    myInviteUrl(context, longOnly)?.let { inviteText(it.first) }
+
+/**
+ * Opens the share sheet with my invite link and a picture of it as a code (setup's last step, Add a friend, My code).
+ * The picture's QR holds the same link as the text. If the picture can't be made, only the text is sent.
+ */
 internal suspend fun shareMyInvite(context: Context, longOnly: Boolean = false) {
-    val text = myInviteMessage(context, longOnly) ?: return
-    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, text), "Send your invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    val (url, name) = myInviteUrl(context, longOnly) ?: return
+    val text = inviteText(url)
+    val uri = runCatching {
+        val bitmap = withContext(Dispatchers.Default) { com.bitchat.android.mosh.InvitePicture.render(name.ifBlank { "me" }, url) }
+            ?: error("no picture")
+        withContext(Dispatchers.IO) { com.bitchat.android.mosh.InvitePicture.writeToCache(context, bitmap) }
+    }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("invite_picture_failed", it) }.getOrNull()
+    val send = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, text)
+    if (uri != null) {
+        send.setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+        send.clipData = android.content.ClipData.newRawUri("Invite", uri)
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } else send.setType("text/plain")
+    context.startActivity(Intent.createChooser(send, "Send your invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** Builds my link off the main thread (it needs the Keystore), then hands it over. */
