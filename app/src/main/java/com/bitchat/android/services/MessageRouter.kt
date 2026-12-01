@@ -1,10 +1,12 @@
 package com.bitchat.android.services
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.bitchat.android.favorites.FavoriteControlMessage
 import com.bitchat.android.mesh.MeshService
 import com.bitchat.android.model.ReadReceipt
+import com.bitchat.android.mosh.MessageStatusTimes
 import com.bitchat.android.nostr.NostrTransport
 import com.bitchat.android.util.AppConstants
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +60,7 @@ class MessageRouter private constructor(
                 INSTANCE ?: run {
                     val nostr = NostrTransport.getInstance(context)
                     MessageRouter(context.applicationContext, mesh, nostr).also { instance ->
+                        MessageStatusTimes.onConfirmed = { instance.watch.confirmed(it) }
                         // Register for favorites changes to flush outbox
                         try {
                             com.bitchat.android.favorites.FavoritesPersistenceService.shared.addListener(instance.favoriteListener)
@@ -77,6 +80,7 @@ class MessageRouter private constructor(
         internal fun resetForTesting() {
             INSTANCE?.schedulerScope?.cancel()
             INSTANCE = null
+            MessageStatusTimes.onConfirmed = null
         }
     }
 
@@ -91,6 +95,20 @@ class MessageRouter private constructor(
 
     // Injectable clock for tests
     internal var clock: () -> Long = { System.currentTimeMillis() }
+
+    // Monotonic clock for the delivery watch (receipt deadlines), injectable for tests
+    internal var watchClock: () -> Long = SystemClock::elapsedRealtime
+
+    // Sent private messages still waiting for a delivered/read receipt
+    internal val watch = DeliveryWatch { watchClock() }
+
+    // Links to one friend: (mesh peer ID or null, Nostr target) -> snapshot
+    internal var linkSnapshot: (String?, String) -> LinkSnapshot = { meshPeerID, nostrTarget ->
+        LinkQuality.snapshot(mesh, meshPeerID, nostrTarget, ::canSendViaNostr)
+    }
+
+    // (content, Nostr target, nickname, messageID)
+    internal var nostrSend: (String, String, String, String) -> Unit = nostr::sendPrivateMessage
 
     // Called with the messageID of queued messages that expired or were evicted
     var onMessageExpired: ((String) -> Unit)? = null
@@ -134,21 +152,43 @@ class MessageRouter private constructor(
         }
 
         val hasMesh = meshTarget?.let { isConnected(mesh, it) } == true
-        if (meshTarget != null && isReady(mesh, meshTarget)) {
-            Log.d(TAG, "Routing PM via mesh to ${meshTarget} msg_id=${messageID.take(8)}…")
-            mesh.sendPrivateMessage(content, meshTarget, recipientNickname, messageID)
-            return RouteResult.MESH
-        } else if (canSendViaNostr(nostrTarget)) {
-            Log.d(TAG, "Routing PM via Nostr to ${conversationID.take(32)}… msg_id=${messageID.take(8)}…")
-            nostr.sendPrivateMessage(content, nostrTarget, recipientNickname, messageID)
-            return RouteResult.NOSTR
-        } else {
-            Log.d(TAG, "Queued PM for ${conversationID} (no mesh, no Nostr mapping) msg_id=${messageID.take(8)}…")
-            enqueue(conversationID, QueuedMessage(content, recipientNickname, messageID, clock()))
-            Log.d(TAG, "Initiating noise handshake after queueing PM for ${conversationID.take(16)}…")
-            if (hasMesh) meshTarget?.let { kickHandshake(conversationID, it, immediate = true) }
-            return RouteResult.QUEUED
+        return when (sendOnBestPath(content, recipientNickname, messageID, conversationID, meshTarget, nostrTarget)) {
+            RoutePath.WIFI_AWARE, RoutePath.BLUETOOTH -> RouteResult.MESH
+            RoutePath.INTERNET -> RouteResult.NOSTR
+            null -> {
+                Log.d(TAG, "Queued PM for ${conversationID.take(16)}… (no path) msg_id=${messageID.take(8)}…")
+                enqueue(conversationID, QueuedMessage(content, recipientNickname, messageID, clock()))
+                if (hasMesh) meshTarget?.let { kickHandshake(conversationID, it, immediate = true) }
+                RouteResult.QUEUED
+            }
         }
+    }
+
+    /**
+     * Hands a private message to the best path not yet [tried] (nearby first, then internet),
+     * falling through any path whose transport refuses it right now, and watches it for a receipt.
+     * Returns the path that took it, or null when none could.
+     */
+    private fun sendOnBestPath(
+        content: String,
+        nickname: String,
+        messageID: String,
+        conversationID: String,
+        meshTarget: String?,
+        nostrTarget: String,
+        tried: Set<RoutePath> = emptySet()
+    ): RoutePath? {
+        val path = PathChooser.order(linkSnapshot(meshTarget, nostrTarget))
+            .filterNot { it in tried }
+            .firstOrNull { path ->
+                when (path) {
+                    RoutePath.INTERNET -> { nostrSend(content, nostrTarget, nickname, messageID); true }
+                    else -> meshTarget != null && mesh.sendPrivateMessageVia(path, content, meshTarget, nickname, messageID)
+                }
+            } ?: return null
+        watch.sent(messageID, conversationID, path, content, nickname)
+        Log.d(TAG, "Routed PM via $path msg_id=${messageID.take(8)}…")
+        return path
     }
 
     fun sendReadReceipt(receipt: ReadReceipt, toPeerID: String) {
@@ -203,17 +243,13 @@ class MessageRouter private constructor(
         val queued = outbox[conversationID] ?: outbox[peerID] ?: return
         if (queued.isEmpty()) return
         Log.d(TAG, "Flushing outbox for ${conversationID.take(16)}… count=${queued.size}")
+        val resolution = ContactDirectory.resolve(conversationID)
+        val meshTarget = resolution.meshPeerID
+        val nostrTarget = resolution.noiseKeyHex ?: conversationID
         val iterator = queued.iterator()
         while (iterator.hasNext()) {
             val entry = iterator.next()
-            val resolution = ContactDirectory.resolve(conversationID)
-            val meshTarget = resolution.meshPeerID
-            val nostrTarget = resolution.noiseKeyHex ?: conversationID
-            if (meshTarget != null && isReady(mesh, meshTarget)) {
-                mesh.sendPrivateMessage(entry.content, meshTarget, entry.nickname, entry.messageID)
-                iterator.remove()
-            } else if (canSendViaNostr(nostrTarget)) {
-                nostr.sendPrivateMessage(entry.content, nostrTarget, entry.nickname, entry.messageID)
+            if (sendOnBestPath(entry.content, entry.nickname, entry.messageID, conversationID, meshTarget, nostrTarget) != null) {
                 iterator.remove()
             }
         }
@@ -296,7 +332,8 @@ class MessageRouter private constructor(
     /**
      * One scheduler pass over the outbox: expire old entries, flush what can be sent,
      * and re-initiate handshakes (with backoff) for peers that are connected but have
-     * no established session yet.
+     * no established session yet. Then the fallback race: a sent message with no receipt
+     * inside its window goes out once more, same ID, on the next untried path, or is given up.
      */
     @Synchronized
     internal fun tickOutbox(nowMs: Long = clock()) {
@@ -319,6 +356,16 @@ class MessageRouter private constructor(
             // Peer visible but no session: retry the handshake with backoff.
             if (meshTarget != null && isConnected(mesh, meshTarget)) {
                 kickHandshake(conversationID, meshTarget, immediate = false)
+            }
+        }
+        watch.overdue().forEach { due ->
+            val resolution = ContactDirectory.resolve(due.peerId)
+            val meshTarget = resolution.meshPeerID ?: due.peerId.takeIf { ContactIdentityResolver.isMeshPeerId(it) }
+            val nostrTarget = resolution.noiseKeyHex ?: due.peerId
+            val path = sendOnBestPath(due.content, due.recipientNickname, due.messageId, due.peerId, meshTarget, nostrTarget, due.tried)
+            if (path == null) {
+                Log.d(TAG, "No receipt and no untried path; giving up msg_id=${due.messageId.take(8)}…")
+                watch.giveUp(due.messageId)
             }
         }
     }

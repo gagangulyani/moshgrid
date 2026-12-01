@@ -22,6 +22,17 @@ interface MeshService {
 
     fun sendMessage(content: String, mentions: List<String> = emptyList(), channel: String? = null)
     fun sendPrivateMessage(content: String, recipientPeerID: String, recipientNickname: String, messageID: String? = null)
+    /**
+     * MoshGrid: send a private message on one nearby [path] only. Returns false when that transport
+     * cannot take it now (not connected, no session, or not a mesh path), so the router can try the next.
+     */
+    fun sendPrivateMessageVia(
+        path: com.bitchat.android.services.RoutePath,
+        content: String,
+        recipientPeerID: String,
+        recipientNickname: String,
+        messageID: String
+    ): Boolean = false
     fun sendReadReceipt(messageID: String, recipientPeerID: String, readerNickname: String)
     fun sendDeliveryAck(messageID: String, recipientPeerID: String) {}
     /** MoshGrid: send a friend-only payload over this transport. Returns false when this transport cannot. */

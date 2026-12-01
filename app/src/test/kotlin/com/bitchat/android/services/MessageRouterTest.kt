@@ -5,15 +5,17 @@ import android.os.Build
 import com.bitchat.android.identity.SecureIdentityStateManager
 import com.bitchat.android.mesh.MeshService
 import com.bitchat.android.mesh.PeerInfo
+import com.bitchat.android.model.DeliveryStatus
+import com.bitchat.android.mosh.MessageStatusTimes
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
-import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
@@ -24,6 +26,7 @@ import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.util.Date
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,7 +40,9 @@ class MessageRouterTest {
     private lateinit var mesh: MeshService
     private lateinit var router: MessageRouter
     private var fakeTime = 1_000_000L
+    private var monoTime = 50_000L
     private val expired = mutableListOf<String>()
+    private val nostrSends = mutableListOf<List<String>>()
 
     @Before
     fun setup() {
@@ -63,6 +68,13 @@ class MessageRouterTest {
         router = MessageRouter.getInstance(context, mesh)
         router.clock = { fakeTime }
         router.onMessageExpired = { expired.add(it) }
+        // Default links mirror the mock: Bluetooth is ready when connected with a session.
+        router.linkSnapshot = { peer, _ -> snapshot(bleReady = peer != null && mockReady(peer)) }
+        whenever(mesh.sendPrivateMessageVia(any(), any(), any(), any(), any())).thenReturn(true)
+        monoTime = 50_000L
+        router.watchClock = { monoTime }
+        nostrSends.clear()
+        router.nostrSend = { content, to, nickname, id -> nostrSends += listOf(content, to, nickname, id) }
     }
 
     @After
@@ -70,6 +82,7 @@ class MessageRouterTest {
         MessageRouter.resetForTesting()
         MessageRouter.disableSchedulerForTesting = false
         ContactDirectory.identityManagerProvider = { SecureIdentityStateManager(it) }
+        MessageStatusTimes.clear()
     }
 
     @Test
@@ -78,19 +91,19 @@ class MessageRouterTest {
         val result = router.sendPrivate("hello", peerID, "peer", "msg-1")
 
         assertEquals(MessageRouter.RouteResult.QUEUED, result)
-        verify(mesh, never()).sendPrivateMessage(any(), any(), any(), anyOrNull())
+        verify(mesh, never()).sendPrivateMessageVia(any(), any(), any(), any(), any())
         verify(mesh, never()).initiateNoiseHandshake(any())
 
         // Peer reappears without a session: handshake kicked immediately
         peerConnectedNoSession()
         router.onPeersUpdated(listOf(peerID))
         verify(mesh, times(1)).initiateNoiseHandshake(peerID)
-        verify(mesh, never()).sendPrivateMessage(any(), any(), any(), anyOrNull())
+        verify(mesh, never()).sendPrivateMessageVia(any(), any(), any(), any(), any())
 
         // Session established: queued message is sent
         peerReady()
         router.onSessionEstablished(peerID)
-        verify(mesh, times(1)).sendPrivateMessage("hello", peerID, "peer", "msg-1")
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hello", peerID, "peer", "msg-1")
     }
 
     @Test
@@ -138,7 +151,7 @@ class MessageRouterTest {
         // Nothing left to flush even when the peer becomes reachable
         peerReady()
         router.tickOutbox()
-        verify(mesh, never()).sendPrivateMessage(any(), any(), any(), anyOrNull())
+        verify(mesh, never()).sendPrivateMessageVia(any(), any(), any(), any(), any())
     }
 
     @Test
@@ -152,10 +165,10 @@ class MessageRouterTest {
 
         peerReady()
         router.onSessionEstablished(peerID)
-        verify(mesh, times(100)).sendPrivateMessage(any(), eq(peerID), any(), any())
-        verify(mesh, times(1)).sendPrivateMessage("content-1", peerID, "peer", "msg-1")
-        verify(mesh, times(1)).sendPrivateMessage("content-100", peerID, "peer", "msg-100")
-        verify(mesh, never()).sendPrivateMessage(eq("content-0"), any(), any(), anyOrNull())
+        verify(mesh, times(100)).sendPrivateMessageVia(eq(RoutePath.BLUETOOTH), any(), eq(peerID), any(), any())
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "content-1", peerID, "peer", "msg-1")
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "content-100", peerID, "peer", "msg-100")
+        verify(mesh, never()).sendPrivateMessageVia(any(), eq("content-0"), any(), any(), any())
     }
 
     @Test
@@ -170,7 +183,7 @@ class MessageRouterTest {
         peerReady()
         val result = router.sendPrivate("direct", peerID, "peer", "msg-direct")
         assertEquals(MessageRouter.RouteResult.MESH, result)
-        verify(mesh, times(1)).sendPrivateMessage("direct", peerID, "peer", "msg-direct")
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "direct", peerID, "peer", "msg-direct")
         verify(mesh, never()).initiateNoiseHandshake(any())
     }
 
@@ -188,6 +201,143 @@ class MessageRouterTest {
         val rebound = MessageRouter.getInstance(context, mesh)
         assertTrue(rebound.isSchedulerRunning)
     }
+
+    @Test
+    fun `fresh bluetooth sends via mesh and registers in watch`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true) }
+        val result = router.sendPrivate("hi", peerID, "peer", "msg-ble")
+
+        assertEquals(MessageRouter.RouteResult.MESH, result)
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-ble")
+        assertEquals(1, router.watch.size)
+        assertTrue(nostrSends.isEmpty())
+    }
+
+    @Test
+    fun `stale mesh send falls back to internet after NEARBY_CONFIRM_MS`() {
+        var links = snapshot(bleReady = true)
+        router.linkSnapshot = { _, _ -> links }
+        router.sendPrivate("hi", peerID, "peer", "msg-race")
+
+        links = snapshot(bleReady = true, bleSeenAgoMs = 200_000L, internet = true)
+        monoTime += DeliveryWatch.NEARBY_CONFIRM_MS - 1
+        router.tickOutbox()
+        assertTrue(nostrSends.isEmpty())
+
+        monoTime += 1
+        router.tickOutbox()
+        assertEquals(1, nostrSends.size)
+        assertEquals("hi", nostrSends[0][0])
+        assertEquals("peer", nostrSends[0][2])
+        assertEquals("msg-race", nostrSends[0][3])
+        verify(mesh, times(1)).sendPrivateMessageVia(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `no second internet copy`() {
+        var links = snapshot(bleReady = true)
+        router.linkSnapshot = { _, _ -> links }
+        val start = monoTime
+        router.sendPrivate("hi", peerID, "peer", "msg-once")
+
+        links = snapshot(bleReady = false, internet = true)
+        monoTime = start + 6_000
+        router.tickOutbox()
+        assertEquals(1, nostrSends.size)
+
+        monoTime = start + 12_000
+        router.tickOutbox()
+        monoTime = start + 30_000
+        router.tickOutbox()
+
+        assertEquals(1, nostrSends.size)
+        assertEquals(0, router.watch.size)
+        verify(mesh, times(1)).sendPrivateMessageVia(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `confirmation stops the race`() {
+        var links = snapshot(bleReady = true)
+        router.linkSnapshot = { _, _ -> links }
+        router.sendPrivate("hi", peerID, "peer", "msg-confirmed")
+
+        monoTime += 3_000
+        MessageStatusTimes.record("msg-confirmed", DeliveryStatus.Delivered("peer", Date(fakeTime)), fakeTime)
+        links = snapshot(bleReady = false, internet = true)
+        monoTime += 3_000
+        router.tickOutbox()
+
+        assertTrue(nostrSends.isEmpty())
+        assertEquals(0, router.watch.size)
+
+        MessageRouter.resetForTesting()
+        assertNull(MessageStatusTimes.onConfirmed)
+    }
+
+    @Test
+    fun `internet off never falls back`() {
+        var links = snapshot(bleReady = true)
+        router.linkSnapshot = { _, _ -> links }
+        val start = monoTime
+        router.sendPrivate("hi", peerID, "peer", "msg-offline")
+
+        links = snapshot(bleReady = false, internet = true).copy(internetAllowed = false)
+        for (at in listOf(6_000L, 12_000L, 30_000L)) {
+            monoTime = start + at
+            router.tickOutbox()
+        }
+
+        assertTrue(nostrSends.isEmpty())
+        assertEquals(0, router.watch.size)
+    }
+
+    @Test
+    fun `wifi refused falls through to bluetooth in the same call`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true, wifiReady = true) }
+        whenever(mesh.sendPrivateMessageVia(eq(RoutePath.WIFI_AWARE), any(), any(), any(), any())).thenReturn(false)
+
+        val result = router.sendPrivate("hi", peerID, "peer", "msg-wifi")
+
+        assertEquals(MessageRouter.RouteResult.MESH, result)
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.WIFI_AWARE, "hi", peerID, "peer", "msg-wifi")
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-wifi")
+        monoTime += DeliveryWatch.NEARBY_CONFIRM_MS
+        assertEquals(setOf(RoutePath.BLUETOOTH), router.watch.overdue().single().tried)
+    }
+
+    @Test
+    fun `queued message enters the watch when flushed`() {
+        peerOffline()
+        var links = snapshot(bleReady = false)
+        router.linkSnapshot = { _, _ -> links }
+        assertEquals(MessageRouter.RouteResult.QUEUED, router.sendPrivate("hi", peerID, "peer", "msg-queued"))
+        assertEquals(0, router.watch.size)
+
+        peerReady()
+        links = snapshot(bleReady = true)
+        router.flushOutboxFor(peerID)
+
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-queued")
+        assertEquals(1, router.watch.size)
+    }
+
+    private fun snapshot(
+        bleReady: Boolean,
+        bleSeenAgoMs: Long = 1_000L,
+        wifiReady: Boolean = false,
+        internet: Boolean = false
+    ) = LinkSnapshot(
+        wifiReady = wifiReady,
+        wifiSeenAgoMs = if (wifiReady) 1_000L else null,
+        bleReady = bleReady,
+        bleSeenAgoMs = if (bleReady) bleSeenAgoMs else null,
+        internetAllowed = internet,
+        internetUp = internet,
+        nostrReachable = internet
+    )
+
+    private fun mockReady(peer: String): Boolean =
+        mesh.getPeerInfo(peer)?.isConnected == true && mesh.hasEstablishedSession(peer)
 
     private fun peerOffline() {
         whenever(mesh.getPeerInfo(peerID)).thenReturn(peerInfo(isConnected = false))

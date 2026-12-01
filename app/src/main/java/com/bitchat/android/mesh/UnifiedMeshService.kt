@@ -6,6 +6,7 @@ import com.bitchat.android.favorites.FavoriteControlMessage
 import com.bitchat.android.model.BitchatFilePacket
 import com.bitchat.android.model.BitchatMessage
 import com.bitchat.android.noise.NoiseSession
+import com.bitchat.android.services.RoutePath
 import com.bitchat.android.wifiaware.WifiAwareController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,6 +126,33 @@ class UnifiedMeshService(
                 bluetooth.sendPrivateMessage(content, recipientPeerID, recipientNickname, messageID)
             else -> wifiService()?.sendPrivateMessage(content, recipientPeerID, recipientNickname, messageID)
         }
+    }
+
+    override fun sendPrivateMessageVia(
+        path: RoutePath,
+        content: String,
+        recipientPeerID: String,
+        recipientNickname: String,
+        messageID: String
+    ): Boolean = when (path) {
+        RoutePath.WIFI_AWARE -> {
+            val wifi = wifiService()
+            if (wifi != null && isWifiReady(recipientPeerID)) {
+                wifi.sendPrivateMessage(content, recipientPeerID, recipientNickname, messageID)
+                true
+            } else {
+                false
+            }
+        }
+        RoutePath.BLUETOOTH -> {
+            if (isBleReady(recipientPeerID)) {
+                bluetooth.sendPrivateMessage(content, recipientPeerID, recipientNickname, messageID)
+                true
+            } else {
+                false
+            }
+        }
+        RoutePath.INTERNET -> false
     }
 
     override fun sendMoshPayload(payload: com.bitchat.android.model.NoisePayload, recipientPeerID: String): Boolean = when {
