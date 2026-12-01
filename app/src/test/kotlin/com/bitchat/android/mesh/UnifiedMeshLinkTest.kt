@@ -6,6 +6,11 @@ import android.os.Build
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import com.bitchat.android.model.NoisePayload
+import com.bitchat.android.model.NoisePayloadType
 import org.junit.runner.RunWith
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -47,5 +52,57 @@ class UnifiedMeshLinkTest {
     fun `bluetooth radio off reports not ready`() {
         setRadio(false)
         assertFalse(unified().linkFor(peerID).bleReady)
+    }
+
+    private fun wifiPeer(lastSeen: Long) = PeerInfo(
+        id = peerID, nickname = "synthetic", isConnected = true, isDirectConnection = true,
+        noisePublicKey = null, signingPublicKey = null, isVerifiedNickname = false, lastSeen = lastSeen
+    )
+
+    private fun fakeWifi(lastSeen: Long): MeshService = mock {
+        on { getPeerInfo(peerID) } doReturn wifiPeer(lastSeen)
+        on { hasEstablishedSession(peerID) } doReturn true
+        on { sendMoshPayload(any(), any()) } doReturn true
+    }
+
+    private val payload = NoisePayload(NoisePayloadType.PRIVATE_MESSAGE, byteArrayOf(1))
+
+    private fun bluetoothMock(): BluetoothMeshService = mock {
+        on { getPeerInfo(peerID) } doReturn wifiPeer(System.currentTimeMillis())
+        on { hasEstablishedSession(peerID) } doReturn true
+        on { sendMoshPayload(any(), any()) } doReturn true
+    }
+
+    @Test
+    fun `fresh wifi is preferred for mosh payloads`() {
+        setRadio(true)
+        val bt = bluetoothMock()
+        val wifi = fakeWifi(System.currentTimeMillis() - 1_000L)
+        val u = UnifiedMeshService(RuntimeEnvironment.getApplication(), bt)
+        u.wifiServiceOverride = wifi
+        u.sendMoshPayload(payload, peerID)
+        verify(wifi).sendMoshPayload(payload, peerID)
+        verify(bt, never()).sendMoshPayload(any(), any())
+    }
+
+    @Test
+    fun `stale wifi is not preferred`() {
+        setRadio(true)
+        val bt = bluetoothMock()
+        val wifi = fakeWifi(System.currentTimeMillis() - 10 * 60_000L)
+        val u = UnifiedMeshService(RuntimeEnvironment.getApplication(), bt)
+        u.wifiServiceOverride = wifi
+        u.sendMoshPayload(payload, peerID)
+        verify(bt).sendMoshPayload(payload, peerID)
+        verify(wifi, never()).sendMoshPayload(any(), any())
+    }
+
+    @Test
+    fun `no wifi service keeps bluetooth`() {
+        setRadio(true)
+        val bt = bluetoothMock()
+        val u = UnifiedMeshService(RuntimeEnvironment.getApplication(), bt)
+        u.sendMoshPayload(payload, peerID)
+        verify(bt).sendMoshPayload(payload, peerID)
     }
 }

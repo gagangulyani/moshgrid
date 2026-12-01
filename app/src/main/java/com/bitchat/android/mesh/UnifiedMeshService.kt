@@ -120,6 +120,7 @@ class UnifiedMeshService(
         messageID: String?
     ) {
         when {
+            isWifiFresh(recipientPeerID) -> wifiService()?.sendPrivateMessage(content, recipientPeerID, recipientNickname, messageID)
             isBleReady(recipientPeerID) -> bluetooth.sendPrivateMessage(content, recipientPeerID, recipientNickname, messageID)
             isWifiReady(recipientPeerID) -> wifiService()?.sendPrivateMessage(content, recipientPeerID, recipientNickname, messageID)
             isBleConnected(recipientPeerID) || (isBleEnabled() && !isWifiConnected(recipientPeerID)) ->
@@ -156,6 +157,7 @@ class UnifiedMeshService(
     }
 
     override fun sendMoshPayload(payload: com.bitchat.android.model.NoisePayload, recipientPeerID: String): Boolean = when {
+        isWifiFresh(recipientPeerID) -> wifiService()?.sendMoshPayload(payload, recipientPeerID) ?: false
         isBleReady(recipientPeerID) -> bluetooth.sendMoshPayload(payload, recipientPeerID)
         isWifiReady(recipientPeerID) -> wifiService()?.sendMoshPayload(payload, recipientPeerID) ?: false
         else -> {
@@ -175,6 +177,7 @@ class UnifiedMeshService(
 
     override fun sendReadReceipt(messageID: String, recipientPeerID: String, readerNickname: String) {
         when {
+            isWifiFresh(recipientPeerID) -> wifiService()?.sendReadReceipt(messageID, recipientPeerID, readerNickname)
             isBleReady(recipientPeerID) -> bluetooth.sendReadReceipt(messageID, recipientPeerID, readerNickname)
             isWifiReady(recipientPeerID) -> wifiService()?.sendReadReceipt(messageID, recipientPeerID, readerNickname)
         }
@@ -503,7 +506,11 @@ class UnifiedMeshService(
         return ids.toList()
     }
 
+    /** Test seam: replaces the Wi-Fi Aware service. */
+    internal var wifiServiceOverride: MeshService? = null
+
     private fun wifiService(): MeshService? {
+        wifiServiceOverride?.let { return it }
         return try {
             WifiAwareController.getService()?.also { service ->
                 if (delegate != null && service.delegate !== this) {
@@ -546,6 +553,13 @@ class UnifiedMeshService(
 
     private fun isBleReady(peerID: String): Boolean {
         return isBleConnected(peerID) && hasEstablishedSessionOnBluetooth(peerID)
+    }
+
+    /** Wi-Fi Aware ready and heard from within PathChooser.FRESH_MS: worth trying before Bluetooth. */
+    private fun isWifiFresh(peerID: String): Boolean {
+        if (!isWifiReady(peerID)) return false
+        val seen = try { wifiService()?.getPeerInfo(peerID)?.lastSeen } catch (_: Exception) { null } ?: return false
+        return maxOf(System.currentTimeMillis() - seen, 0L) <= com.bitchat.android.services.PathChooser.FRESH_MS
     }
 
     private fun isWifiReady(peerID: String): Boolean {
