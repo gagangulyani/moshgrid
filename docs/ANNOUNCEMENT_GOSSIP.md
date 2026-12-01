@@ -79,6 +79,14 @@ This matches the on‑wire 8‑byte `senderID`/`recipientID` encoding used in th
 - Capability bits are independent discovery hints. Implementations advertise
   only wire features they implement and must not infer support from platform,
   app version, or unrelated transports with similar names.
+- MoshGrid-only hints use bits 48-55, far from upstream's low bits: bit 48
+  `MOSH_WIFI_AWARE` (Wi-Fi Aware is on, supported and permitted right now) and
+  bit 49 `MOSH_WIFI_RTT` (can answer and make Wi-Fi RTT ranging to Wi-Fi Aware
+  peers; never set without bit 48). They are runtime state from a probe, sent
+  only in this TLV and never in the authenticated `0x21` state, and only decide
+  whether a Wi-Fi Aware link or ranging is worth trying. They are never trusted
+  for security. Golden vector: private media + both hints encode as
+  `05 07 00 01 00 00 00 00 03`.
 - Private-media receipts and retry (bit 9) require the current Noise
   generation's authenticated `0x21` peer state to prove both bits 8 and 9. An
   announcement alone never authorizes that behavior.

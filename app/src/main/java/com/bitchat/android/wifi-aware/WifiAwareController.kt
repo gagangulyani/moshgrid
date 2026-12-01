@@ -122,6 +122,7 @@ object WifiAwareController {
             val n = nearby.value
             if (n > 0) lastSeenMs = now
             val on = runCatching(bluetoothOn).getOrDefault(true)
+            appContext?.let { refreshCapabilityHints(it) }
             setIdlePaused(!WifiAwareIdlePolicy.shouldRun(on, n, _connectedPeers.value.size, lastSeenMs, now))
         }
         scope.launch { nearby.collect { evaluate() } }
@@ -249,6 +250,7 @@ object WifiAwareController {
 
     fun setEnabled(value: Boolean) {
         _enabled.value = value
+        appContext?.let { refreshCapabilityHints(it) }
         if (value) startIfPossible() else stop()
     }
 
@@ -580,7 +582,26 @@ object WifiAwareController {
         _supported.value = status.supported
         _available.value = status.available
         _supportStatus.value = status
+        refreshCapabilityHints(ctx, status)
         return status
+    }
+
+    /**
+     * Announcement hints (PeerCapabilities.MOSH_WIFI_AWARE / MOSH_WIFI_RTT): what this phone can do
+     * right now, from a runtime probe (no phone list exists). Refreshed on Aware state changes, on
+     * the switch, and every 30 s with the Bluetooth watch.
+     */
+    private fun refreshCapabilityHints(ctx: Context, status: WifiAwareSupport.Status = WifiAwareSupport.evaluate(ctx)) {
+        runCatching {
+            val permitted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.NEARBY_WIFI_DEVICES) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            val aware = status.supported && status.available && _enabled.value && permitted
+            val rtt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_RTT) &&
+                ctx.getSystemService(android.net.wifi.rtt.WifiRttManager::class.java)?.isAvailable == true
+            com.bitchat.android.model.PeerCapabilities.setRuntimeHints(aware, rtt)
+        }
     }
 
     private fun addBlockedDebugMessage(key: String, message: String) {

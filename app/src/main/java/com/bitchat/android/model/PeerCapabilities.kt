@@ -49,6 +49,26 @@ data class PeerCapabilities(val rawValue: Long) : Parcelable {
         /** Capabilities implemented by this Android build. */
         val LOCAL_SUPPORTED = PRIVATE_MEDIA
 
+        // MoshGrid-only discovery hints (bits 48-55 are MoshGrid's, far from upstream's low bits).
+        // Runtime state, not wire features: set from the phone's current Wi-Fi Aware / RTT probe and
+        // sent only in announcement TLV 0x05, never in authenticated peer state 0x21. A friend uses
+        // them to decide whether trying a Wi-Fi Aware link or ranging is worth it; never trusted for security.
+        /** Wi-Fi Aware is on, supported and permitted on this phone right now. */
+        val MOSH_WIFI_AWARE = PeerCapabilities(1L shl 48)
+        /** This phone can answer and make Wi-Fi RTT ranging to Wi-Fi Aware peers (close-range Find). */
+        val MOSH_WIFI_RTT = PeerCapabilities(1L shl 49)
+
+        @Volatile private var runtimeHints = 0L
+
+        /** From the Wi-Fi Aware probe. RTT ranging rides on Wi-Fi Aware, so it is never set without it. */
+        fun setRuntimeHints(aware: Boolean, rtt: Boolean) {
+            runtimeHints = (if (aware) MOSH_WIFI_AWARE.rawValue else 0L) or
+                (if (aware && rtt) MOSH_WIFI_RTT.rawValue else 0L)
+        }
+
+        /** What this phone puts in its announcement now: implemented features plus current hints. */
+        fun localAnnounced(): PeerCapabilities = PeerCapabilities(LOCAL_SUPPORTED.rawValue or runtimeHints)
+
         /**
          * Decode the low 64 bits and ignore any future extension bytes, which
          * is the same forward-compatible behavior used by iOS.

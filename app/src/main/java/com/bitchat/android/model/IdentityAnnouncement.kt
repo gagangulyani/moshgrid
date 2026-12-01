@@ -150,7 +150,7 @@ data class IdentityAnnouncement(
             nickname = nickname,
             noisePublicKey = noisePublicKey,
             signingPublicKey = signingPublicKey,
-            capabilities = PeerCapabilities.LOCAL_SUPPORTED
+            capabilities = PeerCapabilities.localAnnounced()
         )
     }
     
