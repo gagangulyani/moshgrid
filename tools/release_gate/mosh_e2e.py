@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -53,6 +54,9 @@ class Phone:
             raise DeviceLost(f"{self.alias} ({self.serial}) is gone: {r.stderr.strip()[:120]}")
         return r.stdout
 
+    def is_emulator(self) -> bool:
+        return self.serial.startswith("emulator-") or self.sh("getprop ro.kernel.qemu").strip() == "1"
+
     def alive(self) -> bool:
         r = subprocess.run(["adb", "-s", self.serial, "get-state"], capture_output=True, text=True, timeout=20)
         return r.stdout.strip() == "device"
@@ -71,8 +75,8 @@ class Phone:
         self.sh(f"am force-stop {PKG}")
 
     def nodes(self) -> list[tuple[str, list[int], str]]:
-        self.sh("uiautomator dump /sdcard/mosh_e2e.xml")
-        xml = self.sh("cat /sdcard/mosh_e2e.xml")
+        # One adb round trip: dump, then print it (was two).
+        xml = self.sh("uiautomator dump /sdcard/mosh_e2e.xml >/dev/null && cat /sdcard/mosh_e2e.xml")
         out = []
         for n in re.findall(r"<node [^>]*>", xml):
             t = (re.search(r' text="([^"]*)"', n) or [0, ""])[1] or (re.search(r'content-desc="([^"]*)"', n) or [0, ""])[1]
@@ -104,12 +108,14 @@ class Phone:
 
     def tab(self, label: str):
         """Bottom navigation item (the lowest node with that label)."""
-        if "Find" not in self.texts():
+        ns = self.nodes()
+        if not any(t == "Find" for t, _, _ in ns):
             self.launch()
+            ns = self.nodes()
         # 1.6: friends live on the People tab.
         if label == "Friends":
             label = "People"
-        hits = [b for t, b, _ in self.nodes() if t == label]
+        hits = [b for t, b, _ in ns if t == label]
         if hits:
             self.tap_bounds(max(hits, key=lambda b: b[1]))
 
@@ -274,20 +280,29 @@ def befriend(r: Run):
     time.sleep(10)
 
 
+def both(r: Run, fn):
+    """Run [fn] on both phones at once (each phone is its own adb target); errors are re-raised."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for f in [pool.submit(fn, p) for p in (r.a, r.b)]:
+            f.result()
+
+
 def reset_screens(r: Run):
     """Each scenario starts on Find with nothing open (sheets, dialogs and the shade closed)."""
-    for p in (r.a, r.b):
-        p.sh("cmd statusbar collapse")
-        for _ in range(3):
-            p.sh("input keyevent 4")
-            time.sleep(0.4)
+    def one(p: Phone):
+        p.sh("cmd statusbar collapse; input keyevent 4; sleep 0.4; input keyevent 4; sleep 0.4; input keyevent 4")
         p.launch(3)
         p.tab("Find")
+    both(r, one)
 
 
 def cancel_all(r: Run):
-    for p in (r.a, r.b):
-        p.hook("mosh_help", action="cancel")
+    both(r, lambda p: p.hook("mosh_help", action="cancel"))
+
+
+def bluetooth_link_impossible(r: Run) -> bool:
+    """Two emulators have no Bluetooth link to each other; checks that need one are skipped, not failed or waited out."""
+    return r.a.is_emulator() and r.b.is_emulator()
 
 
 def help_seen(r: Run, receiver: Phone, sender: Phone):
@@ -387,6 +402,10 @@ def sc_back_to_bluetooth(r: Run):
     def mesh():
         rt = a.hook("mosh_help", action="raise").get("routes", {}).get(b.peer_id)
         return rt if rt in ("MESH", "MESH_AND_NOSTR") else None
+    if bluetooth_link_impossible(r) and not wait(mesh, 30, 10):
+        r.skip("sends go over Bluetooth again", "two emulators have no Bluetooth link to each other")
+        a.hook("mosh_help", action="cancel")
+        return
     r.check("sends go over Bluetooth again", wait(mesh, 240, 30))
     a.hook("mosh_help", action="cancel")
     wait(lambda: not help_seen(r, b, a), 120)
@@ -1039,6 +1058,26 @@ def sc_ring_over_internet(r: Run):
         _internet_only(r, False)
 
 
+def sc_find_flash(r: Run):
+    """1.7: close-range Find. A asks B to flash; B is asked; B says yes; A sees it flashing; B stops; A sees it stopped."""
+    a, b = r.a, r.b
+    _internet_only(r, True)
+    try:
+        res = a.hook("flash_ask", peer=b.peer_id)
+        r.check("flash ask sent", res.get("sent") is True, res)
+        r.check("B is asked to flash", wait(lambda: b.hook("flash_state").get("asked") is True, 90, 3))
+        acc = b.hook("flash_accept", peer=a.peer_id)
+        r.check("B accepts and flashes", acc.get("accepted") is True and b.hook("flash_state").get("flashing_here") is True, acc)
+        r.check("A sees B flashing", wait(lambda: a.hook("flash_state", peer=b.peer_id).get("out") == "FLASHING", 90, 3),
+                a.hook("flash_state", peer=b.peer_id))
+        b.hook("flash_stop")
+        r.check("B stops flashing", b.hook("flash_state").get("flashing_here") is False)
+        r.check("A sees B stopped", wait(lambda: a.hook("flash_state", peer=b.peer_id).get("out") == "STOPPED", 90, 3),
+                a.hook("flash_state", peer=b.peer_id))
+    finally:
+        _internet_only(r, False)
+
+
 def sc_ring_again(r: Run):
     """1.6: no hourly cap. A second ring during the first is refused; once it ends (30 s) A can ring again."""
     a, b = r.a, r.b
@@ -1371,7 +1410,8 @@ def sc_fallback_to_internet(r: Run):
 
     def order():
         return a.hook("route_state", peer=b.peer_id).get("order", [])
-    first = wait(lambda: (lambda o: o if o[:1] == ["BLUETOOTH"] else None)(order()), 120, 5)
+    first = wait(lambda: (lambda o: o if o[:1] == ["BLUETOOTH"] else None)(order()),
+                 20 if bluetooth_link_impossible(r) else 120, 5)
     if not first:
         r.skip("fallback over the relay", f"A never listed B over Bluetooth (no Bluetooth link between these devices): {order()}")
         return
@@ -1440,6 +1480,7 @@ SCENARIOS = {
     "voice_over_internet": sc_voice_over_internet,
     "ring_over_internet": sc_ring_over_internet,
     "ring_again": sc_ring_again,
+    "find_flash": sc_find_flash,
     "qr_add_over_internet": sc_qr_add_over_internet,
     "safety_and_about": sc_safety_and_about,
     "short_invite_link": sc_short_invite_link,
@@ -1475,7 +1516,8 @@ def main():
         return
     if not args.serial_a or not args.serial_b:
         ap.error("--serial-a and --serial-b are required")
-    names = list(SCENARIOS) if args.scenarios == ["all"] else args.scenarios
+    names = (list(SCENARIOS) if args.scenarios == ["all"]
+             else [n for n in QUICK if n in SCENARIOS] if args.scenarios == ["quick"] else args.scenarios)
     unknown = [n for n in names if n not in SCENARIOS]
     if unknown:
         ap.error(f"unknown scenarios: {unknown}")
@@ -1489,6 +1531,7 @@ def main():
         raise SystemExit(f"Not connected: {', '.join(missing)}. Boot the emulators (or plug in phones) and check `adb devices`.")
     for p in (r.a, r.b):
         run_adb(p.serial, ["logcat", "-b", "crash", "-c"])
+    timings: dict[str, float] = {}
     try:
         r.scenario = "prepare"
         print("== prepare", flush=True)
@@ -1500,6 +1543,7 @@ def main():
         for name in names:
             r.scenario = name
             print(f"== {name}", flush=True)
+            started = time.time()
             for p in (r.a, r.b):
                 if not p.alive():
                     raise DeviceLost(f"{p.alias} ({p.serial}) is not connected")
@@ -1515,6 +1559,8 @@ def main():
                     cancel_all(r)
                 except DeviceLost:
                     pass
+                timings[name] = round(time.time() - started, 1)
+                print(f"   ({timings[name]} s)", flush=True)
         r.scenario = "crashes"
         for p in (r.a, r.b):
             r.check(f"{p.alias} no crashes", p.crashes() == 0)
@@ -1525,10 +1571,19 @@ def main():
         relay.stop()
     failed = [x for x in r.results if not x["ok"]]
     (out / "results.json").write_text(json.dumps(r.results, indent=2))
+    (out / "timings.json").write_text(json.dumps(dict(sorted(timings.items(), key=lambda kv: -kv[1])), indent=2))
     skipped = [x for x in r.results if x.get("skipped")]
     print(f"\n{len(r.results) - len(failed) - len(skipped)}/{len(r.results)} checks passed, {len(skipped)} skipped; "
           f"results in {out / 'results.json'}")
     sys.exit(1 if failed else 0)
+
+
+# Run on every change (about 15 minutes): the core paths of each feature. `all` runs before a release.
+QUICK = [
+    "messages_both_ways", "internet_only", "ring_over_internet", "find_flash", "group_both_ways",
+    "invite_link", "photo_over_internet", "message_friends", "broadcast_to_two", "fallback_to_internet",
+    "own_help_banner", "back_navigation",
+]
 
 
 if __name__ == "__main__":
