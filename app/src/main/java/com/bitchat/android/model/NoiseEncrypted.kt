@@ -40,7 +40,9 @@ enum class NoisePayloadType(val value: UByte) {
     /** A piece of a photo or voice note sent over the relay (docs/MOSH_MEDIA.md). */
     MEDIA_CHUNK(0x49u),
     /** Ring a friend's phone, its answer, or stop (docs/MOSH_RING.md). */
-    RING(0x4Au);
+    RING(0x4Au),
+    /** A maker-signed announcement passed on over Bluetooth (docs/MOSH_ANNOUNCEMENTS.md). Not friend-gated: signed. */
+    ANNOUNCE(0x4Bu);
 
 
     companion object {

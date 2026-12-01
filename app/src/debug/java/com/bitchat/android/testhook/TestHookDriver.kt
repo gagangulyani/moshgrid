@@ -200,6 +200,30 @@ object TestHookDriver {
                 }
                 ok("fake_help_two").put("active", com.bitchat.android.mosh.MoshRuntime.store.activeHelp.value.size)
             }
+            // Debug only (1.6 E2E): a throwaway test maker key signs an announcement and sends it to the relay; the
+            // phone that runs "trust" uses that key instead of the built-in one. Never in release builds.
+            "announce_test" -> {
+                val app = context.applicationContext
+                val prefs = app.getSharedPreferences("e2e_maker", Context.MODE_PRIVATE)
+                val key = prefs.getString("priv", null)?.let { priv -> com.bitchat.android.nostr.NostrIdentity(priv, prefs.getString("pub", "")!!, "", 0) }
+                when (intent.getStringExtra("action")) {
+                    "make" -> {
+                        val id = com.bitchat.android.nostr.NostrIdentity.generate()
+                        prefs.edit().putString("priv", id.privateKeyHex).putString("pub", id.publicKeyHex).apply()
+                        ok("announce_test").put("pub", id.publicKeyHex)
+                    }
+                    "trust" -> { com.bitchat.android.mosh.MoshAnnouncements.makerKey = intent.requiredString("pub")
+                        com.bitchat.android.mosh.MoshAnnouncements.resetForTest(); com.bitchat.android.mosh.MoshAnnouncements.start(app); ok("announce_test") }
+                    "send" -> if (key == null) err("announce_test", "no key") else {
+                        val now = System.currentTimeMillis() / 1000
+                        val ev = key.signEvent(com.bitchat.android.mosh.Announcements.unsignedEvent(java.util.UUID.randomUUID().toString().take(12),
+                            intent.requiredString("text"), null, now, now + 3600, key.publicKeyHex))
+                        com.bitchat.android.nostr.NostrRelayManager.getInstance(app).sendEvent(ev, listOf(com.bitchat.android.nostr.DefaultNostrRelays.own()))
+                        ok("announce_test")
+                    }
+                    else -> ok("announce_test").put("current", com.bitchat.android.mosh.MoshAnnouncements.current.value?.text ?: "")
+                }
+            }
             "my_qr" -> {
                 val nick = context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null) ?: "anon"
                 val npub = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context)?.npub

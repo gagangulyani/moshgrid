@@ -1185,6 +1185,23 @@ def sc_help_list(r: Run):
         a.hook("fake_help_two", clear="true")
 
 
+def sc_announcement(r: Run):
+    """1.6: an announcement signed by the maker key reaches a phone over the relay: notification once, card on Chats, dismissible."""
+    a, b = r.a, r.b
+    pub = a.hook("announce_test", action="make").get("pub", "")
+    r.check("test maker key made", len(pub) == 64, pub)
+    b.hook("announce_test", action="trust", pub=pub)
+    time.sleep(3)
+    a.hook("announce_test", action="send", text="E2E gates open at 6")
+    r.check("B gets the announcement", wait(lambda: b.hook("announce_test").get("current") == "E2E gates open at 6", 90, 5))
+    r.check("B's phone shows it as a notification", "E2E gates open at 6" in b.sh("dumpsys notification --noredact"))
+    b.launch(); b.tab("Chats"); time.sleep(2)
+    r.check("card on Chats", "E2E gates open at 6" in b.texts() and "From MoshGrid" in b.texts())
+    r.check("card can be dismissed", b.tap("Dismiss announcement"))
+    time.sleep(1)
+    r.check("card gone after dismissing", "E2E gates open at 6" not in b.texts())
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -1220,6 +1237,7 @@ SCENARIOS = {
     "message_long_press": sc_message_long_press,
     "group_ring": sc_group_ring,
     "help_list": sc_help_list,
+    "announcement": sc_announcement,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,

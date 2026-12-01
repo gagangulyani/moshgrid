@@ -203,6 +203,8 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 // counts, and only for the key this session proved (the peer ID is derived from it).
                 // MoshGrid: relay-sized pieces only travel over the internet; Bluetooth sends whole files.
                 com.bitchat.android.model.NoisePayloadType.MEDIA_CHUNK -> Unit
+                // Anyone nearby may pass one on; the maker's signature is checked inside.
+                com.bitchat.android.model.NoisePayloadType.ANNOUNCE -> com.bitchat.android.mosh.MoshAnnouncements.onMesh(appContext, noisePayload.data)
                 com.bitchat.android.model.NoisePayloadType.FRIEND_INVITE -> {
                     val invite = com.bitchat.android.mosh.MoshCodec.decode(noisePayload) as? com.bitchat.android.mosh.FriendInvite
                     if (invite != null) {

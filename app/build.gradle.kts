@@ -50,6 +50,8 @@ android {
         buildConfigField("String", "SENTRY_DSN", "\"${(project.findProperty("sentryDsn") as String?) ?: ""}\"")
         // Google Play build (buildType "play"): no self-updates; Play installs updates.
         buildConfigField("boolean", "PLAY_STORE", "false")
+        // MoshGrid announcements: the maker's Nostr public key (hex). Empty turns announcements off.
+        buildConfigField("String", "MAKER_PUBKEY", "\"${(project.findProperty("moshgridMakerPubkey") as String?)?.trim() ?: ""}\"")
 
         testInstrumentationRunner = if (composerUiTests) {
             "com.bitchat.android.ui.ComposerPanicTestRunner"

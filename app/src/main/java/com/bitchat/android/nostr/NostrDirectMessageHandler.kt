@@ -208,6 +208,7 @@ class NostrDirectMessageHandler(
                     )
                 }
             }
+            NoisePayloadType.ANNOUNCE -> Unit // only over Bluetooth; over the internet it comes from the relay directly
             NoisePayloadType.MEDIA_CHUNK -> {
                 // MoshGrid: a piece of a friend's photo or voice note. Friends only; when all pieces are
                 // in, it is the sender's message (same id), so ticks and read receipts work as for text.

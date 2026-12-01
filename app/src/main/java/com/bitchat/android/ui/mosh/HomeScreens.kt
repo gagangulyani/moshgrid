@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
@@ -232,6 +233,7 @@ fun ChatsHome(
                 }
             }
             item { banners() }
+            item { AnnouncementCard() }
             if (rows.isNotEmpty()) {
                 item {
                     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp).fillMaxWidth().height(48.dp)
@@ -548,5 +550,30 @@ fun NetworkScreen(chatViewModel: ChatViewModel) {
             "With signal, they also go over the internet, locked so only your friend can read them.",
             "Anything that can't get through yet waits and is sent when a route appears.",
         ))
+    }
+}
+
+/** An announcement from MoshGrid's maker (1.6): one card at the top of Chats until dismissed. */
+@Composable
+private fun AnnouncementCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val a = com.bitchat.android.mosh.MoshAnnouncements.current.collectAsState().value ?: return
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(MoshShapes.Card)
+        .border(1.5.dp, MoshColors.Acid, MoshShapes.Card).background(cs.surface).padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("From MoshGrid", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = MoshColors.Acid)
+            Text(a.text, fontSize = 15.sp)
+            a.link?.let { link ->
+                Text("Open", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.primary,
+                    modifier = Modifier.clickable(role = Role.Button) {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+                    }.heightIn(min = 40.dp).padding(vertical = 10.dp))
+            }
+        }
+        androidx.compose.material3.IconButton(onClick = { com.bitchat.android.mosh.MoshAnnouncements.dismiss(context) }, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Filled.Close, contentDescription = "Dismiss announcement")
+        }
     }
 }
