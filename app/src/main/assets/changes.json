@@ -1,6 +1,28 @@
 {
  "versions": [
   {
+   "version": "1.7.0",
+   "date": "2026-12-02",
+   "highlights": [
+    "Find a friend in the last few metres: signal strength, turn to find, and make their phone flash",
+    "Broadcast: one message to the friends you tick, on its own page",
+    "Messages take the best nearby path, and the internet if it stalls",
+    "Wi-Fi Aware: a second way to reach friends nearby, light on battery",
+    "Send your invite as a picture, and see where each day starts in a chat"
+   ],
+   "details": [
+    "Close-range Find: GPS can't point the last 20 m, so inside that Find switches to the Bluetooth signal from your friend: Very close, Close, Nearby, with Getting warmer or colder as you walk. The compass no longer points at friends that close; they sit in the middle ring.",
+    "Turn to find: hold the phone at your chest and turn slowly once. Your body blocks the signal from behind, so the phone can tell which way it was strongest and shows a wide arrow.",
+    "Make them flash: pick a colour and ask. Their phone asks them first; one tap makes the whole screen (and the torch) flash so you can spot them in a crowd. Either of you can stop it, and it ends by itself after 10 minutes.",
+    "Broadcast replaces Message friends: a full page that shows who gets it, with everyone ticked to start. Friends see \"Broadcast to 4 friends\".",
+    "Smart network: a message goes over the fastest nearby link first (Wi-Fi Aware, then Bluetooth). If it isn't confirmed in a few seconds, the same message goes over the internet too; it arrives once.",
+    "Wi-Fi Aware links phones nearby without a Wi-Fi network. It's on by default (switch on the Network page), holds at most 2 links at a time with friends first, and rests when no MoshGrid phone is around. Help and locations can travel over it too.",
+    "Your invite as a picture: My code has Send invite link, which shares a card with your QR code and the link.",
+    "Chats show Today, Yesterday or the date where a new day starts.",
+    "Fixed: a message carried across from Wi-Fi Aware to Bluetooth (or back) could make the other link restart its encryption."
+   ]
+  },
+  {
    "version": "1.6.0",
    "date": "2026-12-01",
    "highlights": [

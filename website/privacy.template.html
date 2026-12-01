@@ -48,8 +48,9 @@
   <p>Your name in the app, your friends list, messages, groups, your friends’ last known locations, profile photos, saved socials, offline maps and an on-phone log of app events. MoshGrid has no copy of these on any server. They leave your phone only as described below.</p>
 
   <h2>What leaves your phone, and where it goes</h2>
-  <h3>To nearby phones, over Bluetooth</h3>
-  <p>Messages, Help alerts, locations and photos for your friends are encrypted on your phone and can be passed along by other MoshGrid phones nearby until they reach your friend. Phones in between can’t open them. Nearby MoshGrid phones can tell that a MoshGrid phone is near them, but not whose: your name in the app goes only to your friends.</p>
+  <h3>To nearby phones, over Bluetooth and Wi-Fi Aware</h3>
+  <p>Messages, Help alerts, locations and photos for your friends are encrypted on your phone and can be passed along by other MoshGrid phones nearby until they reach your friend. Phones in between can’t open them. Nearby MoshGrid phones can tell that a MoshGrid phone is near them, but not whose: your name in the app goes only to your friends. Wi-Fi Aware links phones directly, without a Wi-Fi network; you can turn it off on the Network page.</p>
+  <p>When you’re finding a friend who is very close, your phone measures how strong their Bluetooth signal is, to say “Very close” or “Getting warmer”. That reading stays on your phone, only while Find is open, and is never stored or sent. If you ask a friend to flash their screen, their phone gets a small encrypted note with the colour you picked.</p>
 
   <h3>Over the internet, through relays (when Internet is on for MoshGrid)</h3>
   <p>The same encrypted messages also go through relay servers, so friends out of Bluetooth range get them: our own relay (relay.gagangulyani.com) and four public relays run by other people (relay.damus.io, relay.primal.net, offchain.pub, nostr21.com). Relays see your phone’s IP address, the app’s random key for you (not your name or number) and when you send, but not what you send. Our relay deletes everything after 4 days. Public relays keep data under their own rules, which we don’t control. Turn Internet off in You, then Network, and MoshGrid uses Bluetooth only.</p>
@@ -79,7 +80,7 @@
 
   <h2>Permissions</h2>
   <ul>
-    <li><b>Bluetooth and nearby devices:</b> to reach friends’ phones without signal.</li>
+    <li><b>Bluetooth and nearby devices:</b> to reach friends’ phones without signal (over Bluetooth and Wi-Fi Aware), and to tell how close a friend is while you’re finding them.</li>
     <li><b>Location:</b> to show you on the map and compass, and to share with friends if you choose.</li>
     <li><b>Notifications:</b> for messages, friend requests, rings and Help alerts. <b>Do Not Disturb access</b> (optional) lets Help and rings sound when your phone is on silent.</li>
     <li><b>Battery (unrestricted):</b> so Android doesn’t stop MoshGrid in your pocket during a show.</li>
