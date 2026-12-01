@@ -91,7 +91,21 @@ object SweepBearing {
     }
 
     const val SECTORS = 8
-    const val MIN_SECTORS = 7
+    const val MIN_SECTORS = 6
+    /** A reading pairs with a heading taken at most this far from when it arrived. */
+    const val PAIR_WITHIN_MS = 150L
+    /** How long the user is asked to turn: about 20 s gives enough real readings per sector. */
+    const val TURN_MS = 20_000L
+
+    /**
+     * Each real reading with the heading at the moment it arrived (compass samples are
+     * (elapsedMs, heading)). Readings with no heading close in time are dropped, never reused.
+     */
+    fun pair(samples: List<SignalSample>, headings: List<Pair<Long, Double>>): List<Pair<Double, Int>> =
+        samples.mapNotNull { s ->
+            val h = headings.minByOrNull { kotlin.math.abs(it.first - s.atMs) } ?: return@mapNotNull null
+            if (kotlin.math.abs(h.first - s.atMs) > PAIR_WITHIN_MS) null else h.second to s.rssi
+        }
     const val MIN_SAMPLES_PER_SECTOR = 2
     const val MIN_CONTRAST_DB = 6.0
 

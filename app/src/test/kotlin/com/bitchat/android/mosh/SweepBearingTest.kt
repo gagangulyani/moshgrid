@@ -29,6 +29,12 @@ class SweepBearingTest {
         assertEquals(SweepBearing.Result.NoClearDirection, SweepBearing.estimate(flat))
     }
 
+    @Test fun `readings are paired with the heading at the moment they arrived`() {
+        val headings = listOf(0L to 10.0, 100L to 20.0, 200L to 30.0, 300L to 40.0)
+        val samples = listOf(SignalSample(110, -60), SignalSample(290, -61), SignalSample(900, -62))
+        assertEquals(listOf(20.0 to -60, 40.0 to -61), SweepBearing.pair(samples, headings))
+    }
+
     @Test fun `empty input asks to turn more`() {
         assertEquals(SweepBearing.Result.TurnMore, SweepBearing.estimate(emptyList()))
     }
