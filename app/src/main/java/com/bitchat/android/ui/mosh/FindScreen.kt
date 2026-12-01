@@ -144,6 +144,8 @@ fun FindScreen(
     onMessage: (String) -> Unit = {},
     onMenu: List<Pair<String, () -> Unit>> = emptyList(),
     onOfflineMaps: () -> Unit = {},
+    helpOn: Boolean = false,
+    onHelp: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val venues = remember { loadVenues(context) }
@@ -172,18 +174,19 @@ fun FindScreen(
     androidx.activity.compose.BackHandler(enabled = selected != null) { selected = null }
     if (selected == MEETING && mp != null) {
         FindingView("Meeting point", me, LocationUpdate(mp.lat, mp.lon, 0f, mp.setAtMs, 0), now, MoshColors.Acid,
-            locationOn, turnOnLocation, place = true, onMessage = null) { selected = null }
+            locationOn, turnOnLocation, place = true, onMessage = null, helpOn = helpOn, onHelp = onHelp) { selected = null }
         return
     }
     if (target != null) {
         FindingView("Finding ${target.displayName}", me, locations[target.peerID], now, avatarColor(target.peerID),
             locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) },
-            peerID = target.peerID) { selected = null }
+            peerID = target.peerID, helpOn = helpOn, onHelp = onHelp) { selected = null }
         return
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         MoshTitle("Find") {
+            if (onHelp != null) HelpButton(helpOn, Modifier.padding(end = 4.dp), onHelp)
             if (onMenu.isNotEmpty()) Box {
                 var open by remember { mutableStateOf(false) }
                 IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
@@ -236,8 +239,7 @@ fun FindScreen(
                     }
                     // Like other map apps: one tap centres on you and zooms in.
                     MapRoundButton(Icons.Filled.MyLocation, "Go to my location",
-                        // Above the Help button, which sits bottom-right over every Find view.
-                        Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 108.dp), size = 52.dp) {
+                        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp), size = 52.dp) {
                         if (!locationOn) turnOnLocation() else if (me != null) recenter++
                     }
                     // Maps are built in for festival grounds only (downloading one would tell a server where you are).
@@ -479,7 +481,7 @@ private fun CompassView(
             Text("Not on the compass: ${off.joinToString(", ")}", fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }
-        Spacer(Modifier.height(96.dp))  // room for the Help button
+        Spacer(Modifier.height(16.dp))
     }
     }
 }
@@ -918,8 +920,7 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
             Modifier.padding(vertical = 40.dp))
         return
     }
-    // Bottom room for the Help button that floats over Find.
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
         items(friends, key = { it.peerID }) { f ->
             val l = locations[f.peerID]
             val heard = lastHeard[f.peerID]
@@ -1000,7 +1001,8 @@ private fun BigDistance(d: Double, approx: Boolean = false) {
 private fun FindingView(
     title: String, me: LocationUpdate?, target: LocationUpdate?, now: Long, color: Color,
     locationOn: Boolean, turnOnLocation: () -> Unit, name: String = "", place: Boolean = false,
-    onMessage: (() -> Unit)?, peerID: String? = null, onBack: () -> Unit,
+    onMessage: (() -> Unit)?, peerID: String? = null, helpOn: Boolean = false, onHelp: (() -> Unit)? = null,
+    onBack: () -> Unit,
 ) {
     val compass = rememberHeading()
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1031,6 +1033,7 @@ private fun FindingView(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
         when {
             closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, Modifier.weight(1f))

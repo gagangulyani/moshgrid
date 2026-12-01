@@ -135,30 +135,25 @@ private fun RowScope.NavTab(label: String, on: ImageVector, off: ImageVector, se
 }
 
 /**
- * Help on Find: a round red button bottom-right (it used to be a full-width bar that took the bottom of the
- * screen). Opens the hold-3-seconds screen. While my Help is on it becomes a red "Help is on" pill.
+ * Help on Find, in the top bar next to the title (2026-12-02): it used to float bottom-right over the
+ * compass, list and map. Opens the hold-3-seconds screen. While my alert is on it reads "Alerting".
  */
 @Composable
 fun HelpButton(helpOn: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    if (helpOn) {
-        Row(
-            modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(MoshColors.Red)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics(mergeDescendants = true) { contentDescription = "Your help alert is on. Open it." }
-                .padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("!", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-            Text("Help is on", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+    Row(
+        modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+            .background(if (helpOn) MoshColors.Red else MoshColors.Red.copy(alpha = 0.18f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = if (helpOn) "Your alert to friends is on. Open it." else "Alert your friends" }
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(Modifier.size(22.dp).clip(CircleShape).background(if (helpOn) Color.White else MoshColors.Red), contentAlignment = Alignment.Center) {
+            Text("!", color = if (helpOn) MoshColors.Red else Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
         }
-        return
-    }
-    Column(modifier.clickable(role = Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = "Ask for help" },
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(MoshColors.Red), contentAlignment = Alignment.Center) {
-            Text("!", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp)
-        }
-        Text("Help", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color(0xFFFF5A5F))
+        // One word, "Alert", not "Help" or "SOS": it rings your friends, not emergency services (2026-12-02).
+        Text(if (helpOn) "Alerting" else "Alert", color = if (helpOn) Color.White else Color(0xFFFF5A5F),
+            fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
     }
 }
 

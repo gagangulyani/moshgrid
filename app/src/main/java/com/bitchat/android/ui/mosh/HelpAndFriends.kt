@@ -126,7 +126,7 @@ fun HelpScreen(onClose: () -> Unit) {
                 EmergencyLine("Not an emergency service. In danger, call 112.")
             }
         } else {
-            Text("Ask for help", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+            Text("Alert your friends", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
             Text("Hold for $HOLD_SECONDS seconds. Let go to stop.", fontSize = 17.sp, color = soft)
             if (friendCount == 0) {
                 Text("No friend has scanned you back yet, so nobody will get this. In danger, call 112.",
@@ -168,7 +168,7 @@ fun HelpScreen(onClose: () -> Unit) {
                 Text("Only your friends", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
             Spacer(Modifier.height(12.dp))
-            EmergencyLine("In danger? Call 112.")
+            EmergencyLine("This alerts your friends, not emergency services. In danger, call 112.")
         }
     }
 }

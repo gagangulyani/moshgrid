@@ -1,6 +1,7 @@
 package com.bitchat.android.testhook
 
 import android.content.Context
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.util.Log
 import com.bitchat.android.favorites.FavoritesPersistenceService
@@ -300,6 +301,33 @@ object TestHookDriver {
                     .put("received", out?.receivedMs != null).put("quiet", out?.quiet == true)
                     .put("line", out?.let { o -> com.bitchat.android.mosh.RingBook.statusLine("X", o.startedMs, System.currentTimeMillis(), o.receivedMs, o.quiet,
                         o.answeredReply, o.stopped, com.bitchat.android.mosh.MoshRings.confirms(intent.getStringExtra("peer") ?: "")) } ?: "")
+            }
+            // Debug only (screenshots): made-up Bluetooth readings for the demo friend [name], getting stronger
+            // for [seconds], so the close-range Find panel can be shown. Nothing is sent anywhere.
+            "close_demo" -> {
+                val name = intent.getStringExtra("name") ?: "Priya"
+                val peer = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
+                if (peer == null) err("close_demo", "no demo friend $name") else {
+                    val seconds = intent.getStringExtra("seconds")?.toIntOrNull() ?: 90
+                    val unwatch = com.bitchat.android.mosh.CloseRangeSignal.watch(peer)
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                        val steps = seconds * 5
+                        for (i in 0 until steps) {
+                            val rssi = -72 + (14 * i / steps.coerceAtLeast(1))
+                            com.bitchat.android.mosh.CloseRangeSignal.onScan(peer, rssi, null, android.os.SystemClock.elapsedRealtime())
+                            kotlinx.coroutines.delay(200)
+                        }
+                        unwatch()
+                    }
+                    ok("close_demo").put("peer", peer)
+                }
+            }
+            "flash_demo" -> {
+                val on = intent.getStringExtra("on") != "false"
+                com.bitchat.android.mosh.MoshFlash.showForDemo(if (on) com.bitchat.android.mosh.MoshFlash.Active(
+                    "0000000000000000", intent.getStringExtra("name") ?: "Ana", "demo",
+                    intent.getStringExtra("color")?.toIntOrNull() ?: com.bitchat.android.mosh.FindFlash.PINK) else null)
+                ok("flash_demo")
             }
             // Close-range Find: ask a friend to flash, see the state on both phones, accept, stop.
             "flash_ask" -> {

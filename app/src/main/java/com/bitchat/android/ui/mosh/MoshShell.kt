@@ -158,7 +158,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     }
     val banners: @Composable () -> Unit = {
         if (ownHelpOn && tab != HomeTab.FIND) {
-            Banner("Your Help is on", "Friends get an alert every minute or two.", Tone.HELP, action = "Open") { showHelp = true }
+            Banner("Your alert is on", "Friends get an alert every minute or two.", Tone.HELP, action = "Open") { showHelp = true }
         }
         // Hidden alerts come back as soon as that friend sends a newer one (their Help keeps updating).
         val help = help.filter { (peer, h) -> hiddenHelp[peer] != h.raisedAtMs }
@@ -193,6 +193,16 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             is com.bitchat.android.mosh.MoshUpdater.State.Failed ->
                 Banner("Update didn't finish", u.reason, Tone.WARN, action = "Try again") { com.bitchat.android.mosh.MoshUpdater.start(context) }
             else -> Unit
+        }
+        // Notifications off (or the Alerts channel blocked): friends' Alerts and rings can't reach you while the app is closed.
+        if (clockNow >= 0 && !com.bitchat.android.mosh.HelpNotifier.canAlert(context)) {
+            Banner("Notifications are off", "You won't hear friends' Alerts or rings while MoshGrid is closed.", Tone.WARN, action = "Turn on") {
+                runCatching {
+                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
         }
         RadioBanners()
     }
@@ -253,6 +263,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             Box(Modifier.weight(1f)) {
                                 androidx.compose.runtime.key(openFind?.second, findRequest) {
                                     FindScreen(focusPeerID = findFocus, focusMeeting = findMeeting,
+                                        helpOn = ownHelpOn, onHelp = { showHelp = true },
                                         onAddFriend = addFriend,
                                         onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) },
                                         onOfflineMaps = { page = Page.MAPS },
@@ -264,7 +275,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                                             "Settings" to { tab = HomeTab.YOU },
                                         ))
                                 }
-                                HelpButton(ownHelpOn, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)) { showHelp = true }
                             }
                         }
                         HomeTab.PEOPLE -> PeopleScreen(
@@ -422,7 +432,7 @@ private fun EraseRow(onErase: () -> Unit) {
     if (ask) androidx.compose.material3.AlertDialog(onDismissRequest = { ask = false },
         title = { Text("Erase everything?") },
         text = { Text("Deletes your friends, chats, photos, saved maps, socials links, people you met and your MoshGrid identity, " +
-            "then starts setup again. If your Help is on, friends get one last message that it's off. This can't be undone.") },
+            "then starts setup again. If your alert is on, friends get one last message that it's off. This can't be undone.") },
         confirmButton = { TextButton(onClick = { ask = false; onErase() }) { Text("Erase everything", color = Color(0xFFFF6B6B)) } },
         dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancel") } })
 }

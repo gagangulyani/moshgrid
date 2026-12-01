@@ -54,16 +54,25 @@ object HelpNotifier {
         val now = System.currentTimeMillis()
         when (change) {
             HelpChange.NONE -> Unit
-            HelpChange.CANCELLED -> { rings.remove(fromPeerID); NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID)) }
+            HelpChange.CANCELLED -> {
+                val had = rings.remove(fromPeerID) != null
+                // After an alarm, say they're fine rather than just making it vanish.
+                if (had) showOk(context, fromPeerID) else NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID))
+            }
             HelpChange.NEW -> {
                 val alert = active ?: return
                 rings[fromPeerID] = alert.alertId to longArrayOf(now, now)
-                show(context, fromPeerID, alert, ring = true)
+                // Keeps sounding for the first minute (a single ring is easy to miss in a crowd), then goes quiet.
+                show(context, fromPeerID, alert, ring = true, insistent = true)
+                val app = context.applicationContext
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ quietNow(app, fromPeerID, alert.alertId) }, INSISTENT_MS)
             }
             HelpChange.UPDATED -> {
                 val alert = active ?: return
                 val r = rings[fromPeerID]?.takeIf { it.first == alert.alertId }
                     ?: (alert.alertId to longArrayOf(now, 0L)).also { rings[fromPeerID] = it }
+                // Still sounding from the first minute: re-posting now would cut that short.
+                if (now - r.second[0] < INSISTENT_MS) return
                 // Ring again with each repeat for the first minutes: one ring in a loud crowd is easy to miss.
                 val ring = now - r.second[0] <= RE_RING_FOR_MS && now - r.second[1] >= RE_RING_EVERY_MS
                 if (ring) r.second[1] = now
@@ -72,7 +81,42 @@ object HelpNotifier {
         }
     }
 
-    private fun show(context: Context, fromPeerID: String, alert: HelpAlert, ring: Boolean) {
+    /** False when notifications, or the Alerts channel this phone uses, are turned off. */
+    fun canAlert(context: Context): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return true
+        val id = if (nm.isNotificationPolicyAccessGranted) CHANNEL_ID_DND else CHANNEL_ID
+        return nm.getNotificationChannel(id)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** Opened (Find for them) or the first minute is over: keep the notification, stop the sound. */
+    @Synchronized
+    fun quiet(context: Context, fromPeerID: String) {
+        val alert = MoshRuntime.store.activeHelp.value[fromPeerID] ?: return
+        quietNow(context, fromPeerID, alert.alertId)
+    }
+
+    @Synchronized
+    private fun quietNow(context: Context, fromPeerID: String, alertId: String) {
+        if (rings[fromPeerID]?.first != alertId) return
+        val alert = MoshRuntime.store.activeHelp.value[fromPeerID]?.takeIf { it.alertId == alertId } ?: return
+        show(context, fromPeerID, alert, ring = false)
+    }
+
+    private fun showOk(context: Context, fromPeerID: String) {
+        val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
+        val n = NotificationCompat.Builder(context, ensureChannel(context))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("$name is OK now")
+            .setContentText("They cancelled their alert.")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOnlyAlertOnce(true).setSilent(true).setAutoCancel(true)
+            .setTimeoutAfter(RE_RING_FOR_MS)
+            .build()
+        try { NotificationManagerCompat.from(context).notify(notificationId(fromPeerID), n) } catch (_: SecurityException) { }
+    }
+
+    private fun show(context: Context, fromPeerID: String, alert: HelpAlert, ring: Boolean, insistent: Boolean = false) {
         val channel = ensureChannel(context)
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "A friend"
         val where = if (HelpRepeater.isLocationUnknown(alert)) "Location unknown." else "Tap to see where."
@@ -102,6 +146,7 @@ object HelpNotifier {
                     .build()
             )
             .build()
+        if (insistent) n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
         val nm = NotificationManagerCompat.from(context)
         if (!nm.areNotificationsEnabled()) {
             // Notifications denied: the in-app Help banner still shows, but record the miss.
@@ -126,5 +171,6 @@ object HelpNotifier {
     private fun notificationId(peerID: String) = ("help:" + peerID).hashCode()
 
     const val RE_RING_EVERY_MS = 110_000L
+    const val INSISTENT_MS = 60_000L
     const val RE_RING_FOR_MS = 10 * 60_000L
 }

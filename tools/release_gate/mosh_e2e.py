@@ -307,11 +307,11 @@ def help_seen(r: Run, receiver: Phone, sender: Phone):
 
 
 def open_help(p: Phone):
-    """Find tab, then the Help bar ('Ask for help', or 'Your help alert is on' while it is on)."""
+    """Find tab, then the Alert friends button ('Alert your friends', or 'Your alert to friends is on' while it is on)."""
     p.launch()
     p.tab("Find")
     time.sleep(1)
-    return p.tap("Your help alert is on", starts=True) or p.tap("Ask for help")
+    return p.tap("Your alert to friends is on", starts=True) or p.tap("Alert your friends")
 
 
 def open_chat(p: Phone, friend: Phone):
@@ -449,19 +449,19 @@ def sc_friend_phone_dies(r: Run):
 
 
 def sc_own_help_banner(r: Run):
-    """Own Help shows a 'Your Help is on' banner and Help bar; cancelling in the UI clears it for the friend."""
+    """Own Alert shows a 'Your alert is on' banner and the Alerting button; cancelling in the UI clears it for the friend."""
     a, b = r.a, r.b
     a.hook("mosh_help", action="raise")
     a.launch()
     a.tab("Find")
     time.sleep(1)
     tx = a.texts()
-    r.check("Find shows 'Your help alert is on' in the Help bar", any(t.startswith("Your help alert is on") for t in tx),
+    r.check("Find shows 'Your alert to friends is on' on its button", any(t.startswith("Your alert to friends is on") for t in tx),
             [t for t in tx if "help" in t.lower()][:4])
     a.tab("Chats")
     time.sleep(1)
     tx = a.texts()
-    r.check("other tabs show the 'Your Help is on' banner", any(t.startswith("Your Help is on") for t in tx),
+    r.check("other tabs show the 'Your alert is on' banner", any(t.startswith("Your alert is on") for t in tx),
             [t for t in tx if "help" in t.lower()][:4])
     r.check("receiver banner names the friend", wait(lambda: (b.launch(2) or True) and any(t.startswith(f"{a.name} asked for help") for t in b.texts()), 90),
             [t for t in b.texts() if "help" in t.lower()][:3])
@@ -1074,7 +1074,8 @@ def sc_find_flash(r: Run):
 def sc_ring_again(r: Run):
     """1.6: no hourly cap. A second ring during the first is refused; once it ends (30 s) A can ring again."""
     a, b = r.a, r.b
-    first = a.hook("ring", peer=b.peer_id).get("result", "")
+    # A ring from the scenario before may still be within its 30 s: wait until one is allowed (TooSoon sends nothing).
+    first = wait(lambda: (lambda res: res if res == "Sent" else None)(a.hook("ring", peer=b.peer_id).get("result", "")), 45, 3) or ""
     during = a.hook("ring", peer=b.peer_id).get("result", "")
     r.check("first ring sent", first == "Sent", first)
     r.check("a second ring while it rings is refused", during.startswith("TooSoon"), during)

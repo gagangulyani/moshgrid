@@ -174,6 +174,9 @@ object MoshFlash {
         try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "flash_notify_blocked") }
     }
 
+    /** Debug only (screenshots): show the flash page for a made-up friend without a real ask. */
+    internal fun showForDemo(active: Active?) { _active.value = active }
+
     /** Debug/test only. */
     @Synchronized internal fun resetForTest() { seen.clear(); _outgoing.value = emptyMap(); _active.value = null; book.end() }
 

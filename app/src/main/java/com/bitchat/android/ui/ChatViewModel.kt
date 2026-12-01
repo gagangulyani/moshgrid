@@ -1513,9 +1513,13 @@ class ChatViewModel(
     private suspend fun performPanicClearAllData() {
         Log.w(TAG, "🚨 PANIC MODE ACTIVATED - Clearing all sensitive data")
         // MoshGrid state first, while friends can still receive the final Help cancel.
+        val hadAlert = runCatching { com.bitchat.android.mosh.MoshRuntime.help.activeAlertId != null }.getOrDefault(false)
         val moshWiped = try {
             com.bitchat.android.mosh.MoshRuntime.wipe(getApplication()); true
         } catch (_: Exception) { false }
+        // The cancel goes out in the background (Bluetooth and the relay); give it time to leave before the
+        // keys it is sent with are wiped, or friends keep a live alert for good.
+        if (hadAlert) kotlinx.coroutines.delay(2_000)
         try {
             com.bitchat.android.geohash.LocationChannelManager
                 .getInstance(getApplication())
