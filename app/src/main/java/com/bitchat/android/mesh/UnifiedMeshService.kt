@@ -318,6 +318,17 @@ class UnifiedMeshService(
             ?: try { wifiService()?.getPeerFingerprint(peerID) } catch (_: Exception) { null }
     }
 
+    override fun linkFor(peerID: String): MeshLink {
+        val wifiInfo = try { wifiService()?.getPeerInfo(peerID) } catch (_: Exception) { null }
+        val bleLastSeen = try { bluetooth.getPeerInfo(peerID)?.lastSeen } catch (_: Exception) { null }
+        return MeshLink(
+            wifiReady = isWifiReady(peerID),
+            wifiLastSeenMs = wifiInfo?.lastSeen,
+            bleReady = isBleReady(peerID),
+            bleLastSeenMs = bleLastSeen
+        )
+    }
+
     override fun getPeerInfo(peerID: String): PeerInfo? {
         val ble = try { bluetooth.getPeerInfo(peerID) } catch (_: Exception) { null }
         val wifi = try { wifiService()?.getPeerInfo(peerID) } catch (_: Exception) { null }

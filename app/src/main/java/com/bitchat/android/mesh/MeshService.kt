@@ -2,6 +2,14 @@ package com.bitchat.android.mesh
 
 import com.bitchat.android.model.BitchatFilePacket
 
+/** One friend's nearby links. lastSeen values are wall-clock ms from [PeerInfo.lastSeen]. */
+data class MeshLink(
+    val wifiReady: Boolean,
+    val wifiLastSeenMs: Long?,
+    val bleReady: Boolean,
+    val bleLastSeenMs: Long?
+)
+
 /**
  * Transport-agnostic mesh service API for UI and routing layers.
  */
@@ -43,6 +51,11 @@ interface MeshService {
     fun initiateNoiseHandshake(peerID: String)
     fun getPeerFingerprint(peerID: String): String?
     fun getPeerInfo(peerID: String): PeerInfo?
+    /** MoshGrid: per-transport readiness for path choice. Transports without Wi-Fi report it as Bluetooth. */
+    fun linkFor(peerID: String): MeshLink {
+        val info = getPeerInfo(peerID)
+        return MeshLink(false, null, hasEstablishedSession(peerID) && info?.isConnected == true, info?.lastSeen)
+    }
     fun updatePeerInfo(
         peerID: String,
         nickname: String,

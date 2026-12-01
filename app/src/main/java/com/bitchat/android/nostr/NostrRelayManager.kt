@@ -73,6 +73,15 @@ class NostrRelayManager private constructor() {
     
     private val _isConnected = MutableStateFlow<Boolean>(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+    init {
+        com.bitchat.android.services.InternetHealth.attachRelay(isConnected)
+    }
+
+    /** Gift-wrap event ID to elapsedRealtime at first send, for relay OK round trips. Bounded; guarded by itself. */
+    private val giftWrapSentAtMs = object : LinkedHashMap<String, Long>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > 256
+    }
     
     // Internal state
     private val relaysList = java.util.concurrent.CopyOnWriteArrayList<Relay>()
@@ -941,6 +950,10 @@ class NostrRelayManager private constructor() {
                 success = webSocket.send(message)
             }
             if (success) {
+                if (event.id in pendingGiftWrapIDs) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    synchronized(giftWrapSentAtMs) { giftWrapSentAtMs.putIfAbsent(event.id, now) }
+                }
                 // Update relay stats
                 relaysList.find { it.url == relayUrl }?.let { relay ->
                     relay.messagesSent += 1
@@ -1015,6 +1028,10 @@ class NostrRelayManager private constructor() {
 
                 is NostrResponse.Ok -> {
                     val wasGiftWrap = pendingGiftWrapIDs.remove(response.eventId)
+                    val sentAt = synchronized(giftWrapSentAtMs) { giftWrapSentAtMs.remove(response.eventId) }
+                    if (response.accepted && sentAt != null) {
+                        com.bitchat.android.services.InternetHealth.onRelayOk(android.os.SystemClock.elapsedRealtime() - sentAt)
+                    }
                     if (!response.accepted) {
                         val level = if (wasGiftWrap) Log.WARN else Log.ERROR
                         Log.println(level, TAG, "Event rejected by relay: ${response.message ?: "no reason"}")
