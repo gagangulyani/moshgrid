@@ -748,6 +748,8 @@ def sc_invite_link(r: Run):
         time.sleep(0.5)
     a.launch()
     a.tab("Chats")
+    r.check("A's phone shows a notification for B's request",
+            wait(lambda: f"{b.name} wants to add you" in a.sh("dumpsys notification --noredact"), 150, 10))
     r.check("A gets B's request (banner)", wait(lambda: any("wants to add you" in t for t in (a.launch(2) or a.texts())), 150, 10))
     r.check("still not friends before Accept", not a.state_of(b).get("is_friend"))
     a.tap("View")
@@ -854,6 +856,7 @@ def sc_added_in_person(r: Run):
     p.launch()
     res = p.hook("mosh_added", name="Rhea", nameless="true")
     r.check("request created", res.get("requests", 0) >= 1, res)
+    r.check("phone shows a notification: Rhea added you", wait(lambda: "Rhea added you" in p.sh("dumpsys notification --noredact"), 20, 2))
     p.tab("Chats")
     time.sleep(2)
     tx = p.texts()
