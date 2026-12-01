@@ -52,9 +52,9 @@ class PathChooserTest {
     }
 
     @Test
-    fun `negative seen-ago from clock skew counts as fresh`() {
+    fun `negative seen-ago from clock skew is stale`() {
         val s = snap(wifiReady = true, wifiSeenAgoMs = -5_000)
-        assertEquals(listOf(WIFI_AWARE, INTERNET), PathChooser.order(s))
+        assertEquals(listOf(INTERNET, WIFI_AWARE), PathChooser.order(s))
     }
 
     @Test

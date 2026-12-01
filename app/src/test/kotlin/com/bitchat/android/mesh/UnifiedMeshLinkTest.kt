@@ -3,17 +3,17 @@ package com.bitchat.android.mesh
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
+import com.bitchat.android.model.NoisePayload
+import com.bitchat.android.model.NoisePayloadType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
-import org.mockito.kotlin.any
-import org.mockito.kotlin.never
-import org.mockito.kotlin.verify
-import com.bitchat.android.model.NoisePayload
-import com.bitchat.android.model.NoisePayloadType
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -90,6 +90,18 @@ class UnifiedMeshLinkTest {
         setRadio(true)
         val bt = bluetoothMock()
         val wifi = fakeWifi(System.currentTimeMillis() - 10 * 60_000L)
+        val u = UnifiedMeshService(RuntimeEnvironment.getApplication(), bt)
+        u.wifiServiceOverride = wifi
+        u.sendMoshPayload(payload, peerID)
+        verify(bt).sendMoshPayload(payload, peerID)
+        verify(wifi, never()).sendMoshPayload(any(), any())
+    }
+
+    @Test
+    fun `future-dated wifi is not preferred`() {
+        setRadio(true)
+        val bt = bluetoothMock()
+        val wifi = fakeWifi(System.currentTimeMillis() + 10 * 60_000L)
         val u = UnifiedMeshService(RuntimeEnvironment.getApplication(), bt)
         u.wifiServiceOverride = wifi
         u.sendMoshPayload(payload, peerID)

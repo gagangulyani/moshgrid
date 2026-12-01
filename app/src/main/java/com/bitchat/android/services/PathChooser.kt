@@ -16,7 +16,7 @@ object PathChooser {
     const val FRESH_MS = 75_000L
 
     private fun fresh(ready: Boolean, seenAgoMs: Long?): Boolean =
-        ready && seenAgoMs != null && maxOf(seenAgoMs, 0L) <= FRESH_MS
+        ready && seenAgoMs != null && seenAgoMs in 0..FRESH_MS
 
     fun order(s: LinkSnapshot): List<RoutePath> {
         val wifiFresh = fresh(s.wifiReady, s.wifiSeenAgoMs)

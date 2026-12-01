@@ -559,7 +559,7 @@ class UnifiedMeshService(
     private fun isWifiFresh(peerID: String): Boolean {
         if (!isWifiReady(peerID)) return false
         val seen = try { wifiService()?.getPeerInfo(peerID)?.lastSeen } catch (_: Exception) { null } ?: return false
-        return maxOf(System.currentTimeMillis() - seen, 0L) <= com.bitchat.android.services.PathChooser.FRESH_MS
+        return System.currentTimeMillis() - seen in 0..com.bitchat.android.services.PathChooser.FRESH_MS
     }
 
     private fun isWifiReady(peerID: String): Boolean {
