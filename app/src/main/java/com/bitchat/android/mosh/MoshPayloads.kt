@@ -249,7 +249,7 @@ object MoshCodec {
     fun isMoshType(type: NoisePayloadType): Boolean = type == NoisePayloadType.LOCATION ||
         type == NoisePayloadType.MEETING_POINT || type == NoisePayloadType.HELP || type == NoisePayloadType.HELP_CANCEL ||
         type == NoisePayloadType.PROFILE_PHOTO || type == NoisePayloadType.FRIEND_INVITE || isGroupType(type) ||
-        type == NoisePayloadType.MEDIA_CHUNK || type == NoisePayloadType.RING
+        type == NoisePayloadType.MEDIA_CHUNK || type == NoisePayloadType.RING || type == NoisePayloadType.ANNOUNCE
 
     fun isGroupType(type: NoisePayloadType): Boolean = type == NoisePayloadType.GROUP_ROSTER ||
         type == NoisePayloadType.GROUP_MESSAGE || type == NoisePayloadType.GROUP_RECEIPT

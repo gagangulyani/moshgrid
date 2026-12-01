@@ -51,4 +51,8 @@ class AnnouncementsTest {
         assertEquals(true, Announcements.shouldPassOn(hops = 2))
         assertEquals(false, Announcements.shouldPassOn(hops = Announcements.MAX_HOPS))
     }
+
+    /** Passing an announcement on over Bluetooth goes through sendMoshPayload, which only sends Mosh types. */
+    @Test fun announceIsSentOverBluetooth() =
+        assertEquals(true, MoshCodec.isMoshType(com.bitchat.android.model.NoisePayloadType.ANNOUNCE))
 }
