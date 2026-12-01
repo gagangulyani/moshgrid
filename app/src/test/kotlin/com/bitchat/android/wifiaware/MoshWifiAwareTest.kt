@@ -70,5 +70,6 @@ class MoshWifiAwareTest {
         assertEquals("Needs Nearby Wi-Fi permission", s(permission = false))
         assertEquals("Waiting for Wi-Fi to be on", s(available = false))
         assertEquals("On", s())
+        assertEquals("On, resting until a MoshGrid phone is near", WifiAwareStatusLine.of(true, true, true, true, resting = true))
     }
 }

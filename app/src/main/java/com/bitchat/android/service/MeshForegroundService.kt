@@ -262,6 +262,13 @@ class MeshForegroundService : Service() {
             android.util.Log.d("MeshForegroundService", "Ensuring mesh service is started")
             val service = MeshServiceHolder.getUnifiedOrCreate(applicationContext)
             service.startServices()
+            // MoshGrid battery rule: rest Wi-Fi Aware while Bluetooth is on and sees no MoshGrid phone.
+            com.bitchat.android.wifiaware.WifiAwareController.watchBluetooth(service.nearbyMoshPhones) {
+                val adapterOn = runCatching {
+                    getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled == true
+                }.getOrDefault(false)
+                adapterOn && (!com.bitchat.android.mosh.MoshRuntime.isInitialised || com.bitchat.android.mosh.MoshRuntime.prefs.bluetooth)
+            }
         } catch (e: Exception) {
             android.util.Log.e("MeshForegroundService", "Failed to start mesh service: ${e.message}")
         }

@@ -55,7 +55,53 @@ object WifiAwareController {
     @VisibleForTesting
     internal fun isHeldForHotspot(): Boolean = hotspotHolds.get() > 0
 
-    private fun heldForHotspot(): Boolean = isHeldForHotspot()
+    /**
+     * MoshGrid battery rest: true while Bluetooth is on and has seen no MoshGrid phone for a
+     * while ([WifiAwareIdlePolicy]). Separate from the hotspot hold; either keeps Aware down.
+     * Never changes the user's on/off choice.
+     */
+    @Volatile private var idlePaused = false
+    private val _resting = MutableStateFlow(false)
+    val resting: StateFlow<Boolean> = _resting.asStateFlow()
+
+    internal fun isIdlePaused(): Boolean = idlePaused
+
+    fun setIdlePaused(paused: Boolean) {
+        if (idlePaused == paused) return
+        idlePaused = paused
+        _resting.value = paused
+        if (paused) {
+            Log.i(TAG, "No MoshGrid phone near over Bluetooth; resting Wi-Fi Aware discovery")
+            stop()
+        } else {
+            Log.i(TAG, "MoshGrid phone near (or Bluetooth off); resuming Wi-Fi Aware")
+            restartIfStillEnabled()
+        }
+    }
+
+    @Volatile private var watchingBluetooth = false
+
+    /**
+     * Rests Wi-Fi Aware while Bluetooth is on and sees no MoshGrid phone. [nearby] is how many
+     * MoshGrid phones Bluetooth is connected to; [bluetoothOn] is read too, because a radio
+     * toggle alone does not change [nearby]. Starting counts as "just seen", so Bluetooth gets
+     * [WifiAwareIdlePolicy.GRACE_MS] to find someone before Aware rests.
+     */
+    fun watchBluetooth(nearby: StateFlow<Int>, bluetoothOn: () -> Boolean) {
+        synchronized(lifecycleLock) { if (watchingBluetooth) return; watchingBluetooth = true }
+        var lastSeenMs: Long = System.currentTimeMillis()
+        fun evaluate() {
+            val now = System.currentTimeMillis()
+            val n = nearby.value
+            if (n > 0) lastSeenMs = now
+            val on = runCatching(bluetoothOn).getOrDefault(true)
+            setIdlePaused(!WifiAwareIdlePolicy.shouldRun(on, n, _connectedPeers.value.size, lastSeenMs, now))
+        }
+        scope.launch { nearby.collect { evaluate() } }
+        scope.launch { while (true) { kotlinx.coroutines.delay(30_000); evaluate() } }
+    }
+
+    private fun heldForHotspot(): Boolean = isHeldForHotspot() || idlePaused
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 

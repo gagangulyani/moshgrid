@@ -567,6 +567,7 @@ private fun WifiAwareRow() {
     val enabled by aware.enabled.collectAsState()
     val supported by aware.supported.collectAsState()
     val available by aware.available.collectAsState()
+    val resting by aware.resting.collectAsState()
     val needed = remember { com.bitchat.android.onboarding.PermissionManager(context).wifiAwarePermissions() }
     fun granted() = needed.all {
         androidx.core.content.ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -581,7 +582,7 @@ private fun WifiAwareRow() {
     }
     fun setOn(on: Boolean) = runCatching { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance().setWifiAwareEnabled(on) }
         .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("wifi_aware_toggle_failed", it) }
-    val status = com.bitchat.android.wifiaware.WifiAwareStatusLine.of(supported, enabled, hasPermission, available)
+    val status = com.bitchat.android.wifiaware.WifiAwareStatusLine.of(supported, enabled, hasPermission, available, resting)
     MoshSwitchRow("Wi-Fi Aware (longer range)", status, checked = supported && enabled, enabled = supported) { on ->
         setOn(on)
         if (on && !hasPermission) ask.launch(needed.toTypedArray())
