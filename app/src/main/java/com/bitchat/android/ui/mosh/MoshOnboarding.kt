@@ -71,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -320,26 +321,39 @@ private fun PocketStep() {
     }
     val unrestricted = remember(checks) { batteryUnrestricted(context) }
     val dnd = remember(checks) { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true }
-
-    StepTitle("Keep it awake in your pocket", "Your phone may stop MoshGrid to save battery.")
-    ActionCard(Icons.Outlined.BatteryChargingFull, "Battery: unrestricted", "So it keeps running all show", unrestricted, "Allow") {
+    val askBattery: () -> Unit = {
         val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName))
         val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
         // The Play build can't ask directly (the permission is removed there): open the system list.
         runCatching { context.startActivity((if (com.bitchat.android.BuildConfig.PLAY_STORE) list else direct).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { runCatching { context.startActivity(list.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("settings_open_failed", it) } }
     }
+    // Everything MoshGrid needs is asked as soon as this step opens, once: notifications first
+    // (Android's own Allow dialog), then the battery dialog. Do Not Disturb has no dialog, only a
+    // settings list, so it stays a tap. The Play build opens a list for battery too: left to a tap.
+    var autoAsked by rememberSaveable { mutableStateOf(false) }
+    val askBatteryOnce: () -> Unit = { if (!batteryUnrestricted(context) && !com.bitchat.android.BuildConfig.PLAY_STORE) askBattery() }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { checks++; askBatteryOnce() }
+    LaunchedEffect(Unit) {
+        if (autoAsked) return@LaunchedEffect
+        autoAsked = true
+        val needNotifications = Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (needNotifications) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else askBatteryOnce()
+    }
+
+    StepTitle("Keep it awake in your pocket", "Your phone may stop MoshGrid to save battery.")
+    ActionCard(Icons.Outlined.BatteryChargingFull, "Battery: unrestricted", "So it keeps running all show", unrestricted, "Allow", askBattery)
     ActionCard(Icons.Outlined.NotificationsActive, "Ring Help on silent", "Even in Do Not Disturb", dnd, "Allow") {
         runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("settings_open_failed", it) }
     }
     if (Build.VERSION.SDK_INT >= 33) {
-        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { checks++ }
         val granted = remember(checks) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         }
         ActionCard(Icons.Outlined.Sos, "Show Help alerts", "So a friend's Help reaches you", granted, "Allow") {
-            ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
     val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
