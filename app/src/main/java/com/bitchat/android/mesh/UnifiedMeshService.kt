@@ -35,6 +35,15 @@ class UnifiedMeshService(
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+
+    private val _nearbyMoshPhones = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /**
+     * MoshGrid: how many MoshGrid phones Bluetooth is connected to right now (0 with the radio off).
+     * Updated whenever either transport reports a peer-list change. Wi-Fi Aware uses it to pause
+     * discovery while Bluetooth sees nobody.
+     */
+    val nearbyMoshPhones: kotlinx.coroutines.flow.StateFlow<Int> = _nearbyMoshPhones
     private val powerManager = PowerManager.getInstance(context.applicationContext)
     private var announcementJob: Job? = null
 
@@ -411,6 +420,7 @@ class UnifiedMeshService(
     }
 
     override fun didUpdatePeerList(peers: List<String>) {
+        refreshNearbyMoshPhones()
         delegate?.didUpdatePeerList(mergedPeerIDs().ifEmpty { peers.distinct() })
     }
 
@@ -479,6 +489,12 @@ class UnifiedMeshService(
         // and claiming otherwise would skip the Nostr fallback.
         if (!bluetoothRadioOn()) return false
         return try { bluetooth.getPeerInfo(peerID)?.isConnected == true } catch (_: Exception) { false }
+    }
+
+    private fun refreshNearbyMoshPhones() {
+        _nearbyMoshPhones.value = if (!bluetoothRadioOn()) 0 else try {
+            bluetooth.getPeerNicknames().keys.count { bluetooth.getPeerInfo(it)?.isConnected == true }
+        } catch (_: Exception) { 0 }
     }
 
     private fun bluetoothRadioOn(): Boolean = try {
