@@ -99,6 +99,20 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(openGroup) { if (openGroup != null) { groupOpen = openGroup.first; groupInfo = false; page = null } }
     var showHelp by remember { mutableStateOf(false) }
     var helpList by remember { mutableStateOf(false) }
+    // "What's new" once after an update (1.6), never on a fresh install.
+    var whatsNew by remember { mutableStateOf<com.bitchat.android.mosh.Changes.Version?>(null) }
+    val shellContext = LocalContext.current
+    LaunchedEffect(Unit) {
+        val prefs = shellContext.getSharedPreferences("moshgrid_whats_new", android.content.Context.MODE_PRIVATE)
+        val current = appVersion(shellContext)
+        // Phones coming from 1.5 or older never wrote "seen": an app updated since it was installed counts as an update.
+        val updated = runCatching { shellContext.packageManager.getPackageInfo(shellContext.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime } }
+            .getOrDefault(false)
+        val lastSeen = prefs.getString("seen", null) ?: if (updated) "older" else null
+        if (com.bitchat.android.mosh.Changes.showAfterUpdate(lastSeen, current))
+            whatsNew = com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(shellContext), current)
+        prefs.edit().putString("seen", com.bitchat.android.mosh.Changes.plain(current)).apply()
+    }
     var messageAll by remember { mutableStateOf(false) }
     val goPeople = { showHelp = false; page = null; groupOpen = null; tab = HomeTab.PEOPLE }
     LaunchedEffect(openFriends) { if (openFriends != null) goPeople() }
@@ -275,6 +289,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             }
         }
     }
+    whatsNew?.let { v -> WhatsNewDialog(v) { whatsNew = null } }
     if (helpList) HelpListSheet(help, MoshRuntime.myLocation.collectAsState().value, clockNow,
         onFind = { peer -> helpList = false; goFind(peer, false) }, onDismiss = { helpList = false })
     if (messageAll) MessageAllDialog(onDismiss = { messageAll = false }) { text ->
@@ -494,9 +509,14 @@ private fun AboutPage(onReport: () -> Unit) {
                 Text("Find your friends when the network gives up", fontSize = 15.sp, color = cs.onSurfaceVariant)
             }
         }
+        var showNew by remember { mutableStateOf(false) }
+        val thisVersion = remember { com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(context), version) }
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
             UpdateRow()
+            MoshActionRow("What's new in ${com.bitchat.android.mosh.Changes.plain(version)}", thisVersion?.highlights?.firstOrNull(), Icons.Outlined.Info) { showNew = true }
+            MoshActionRow("Version history", "Every update and what it brought", Icons.Outlined.Info) { openWeb(context, com.bitchat.android.mosh.Changes.HISTORY_URL) }
         }
+        if (showNew && thisVersion != null) WhatsNewDialog(thisVersion) { showNew = false }
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
             MoshActionRow("How it works", if (how) null else "Three lines", Icons.Outlined.Info) { how = !how }
             if (how) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -562,9 +582,17 @@ private fun UpdateRow() {
             onDismissRequest = { updater.dismissOffer() },
             title = { Text("Version ${check.update.versionName} is available") },
             text = {
-                Text(if (android.os.Build.VERSION.SDK_INT >= 31)
-                    "It downloads and installs by itself. The app closes while it updates; open it again after. Your friends and chats stay."
-                else "It downloads, then Android asks you to tap Install. Your friends and chats stay.")
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (check.update.highlights.isNotEmpty()) {
+                        Text("What's in it:", fontWeight = FontWeight.Bold)
+                        check.update.highlights.forEach { Text("• $it") }
+                        Text("Full details", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { openWeb(context, com.bitchat.android.mosh.Changes.HISTORY_URL) }.padding(vertical = 6.dp))
+                    }
+                    Text(if (android.os.Build.VERSION.SDK_INT >= 31)
+                        "It downloads and installs by itself. The app closes while it updates; open it again after. Your friends and chats stay."
+                    else "It downloads, then Android asks you to tap Install. Your friends and chats stay.")
+                }
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = { updater.start(context) }) { Text("Download and install") }
@@ -689,4 +717,21 @@ private fun HelpListSheet(help: Map<String, com.bitchat.android.mosh.HelpAlert>,
             }
         }
     }
+}
+
+/** What a version brought: its highlights, and a link to the full history on the website (1.6). */
+@Composable
+private fun WhatsNewDialog(v: com.bitchat.android.mosh.Changes.Version, onClose: () -> Unit) {
+    val context = LocalContext.current
+    androidx.compose.material3.AlertDialog(onDismissRequest = onClose,
+        title = { Text("What's new in ${v.version}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                v.highlights.forEach { Text("• $it", fontSize = 15.sp) }
+                Text("See everything that changed", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { openWeb(context, com.bitchat.android.mosh.Changes.HISTORY_URL) }
+                        .heightIn(min = 44.dp).padding(vertical = 12.dp))
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("OK") } })
 }

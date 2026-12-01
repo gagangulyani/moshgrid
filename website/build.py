@@ -97,6 +97,18 @@ screens = (SITE / "screens.template.html").read_text().replace("{{VERSION}}", VE
 assert "{{" not in screens, re.findall(r"\{\{\w+\}\}", screens)
 (DIST / "screens.html").write_text(versioned(screens))
 
+# Version history (https://moshgrid.vercel.app/changes), from the app's own list (app/src/main/assets/changes.json),
+# so the app's What's new, this page and the update prompt always say the same thing.
+CHANGES = json.loads((ROOT / "app/src/main/assets/changes.json").read_text())["versions"]
+assert CHANGES[0]["version"] == VERSION, f"changes.json starts with {CHANGES[0]['version']}, but this build is {VERSION}: add its entry first"
+def _version_html(v):
+    items = "".join(f"<li>{html_escape(d)}</li>" for d in v["details"])
+    return f'  <h2 id="v{html_escape(v["version"])}">{html_escape(v["version"])} <span class="meta">{html_escape(v["date"])}</span></h2>\n  <ul>{items}</ul>\n'
+changes = (SITE / "changes.template.html").read_text().replace("{{LEGAL_STYLE}}", legal["LEGAL_STYLE"]) \
+    .replace("{{VERSIONS}}", "".join(_version_html(v) for v in CHANGES))
+assert "{{" not in changes, re.findall(r"\{\{\w+\}\}", changes)
+(DIST / "changes.html").write_text(versioned(changes))
+
 # Lets Android open invite links straight in the app (verified App Link), for the release key only.
 (DIST / ".well-known").mkdir()
 (DIST / ".well-known" / "assetlinks.json").write_text(json.dumps([{
@@ -106,7 +118,7 @@ assert "{{" not in screens, re.findall(r"\{\{\w+\}\}", screens)
 
 # The app's update check reads this: newest version and where to get it, with checksums.
 (DIST / "version.json").write_text(json.dumps({
-    "versionCode": VERSION_CODE, "versionName": VERSION,
+    "versionCode": VERSION_CODE, "versionName": VERSION, "highlights": CHANGES[0]["highlights"],
     "apk": {"arm64-v8a": {"url": SITE_URL + "downloads/" + arm.name, "sha256": values["SHA_ARM"]},
             "universal": {"url": SITE_URL + "downloads/" + uni.name, "sha256": values["SHA_UNI"]}}}, indent=1) + "\n")
 # Content Security Policy per page: only that page's own inline scripts (by hash) may run, nothing
@@ -122,7 +134,8 @@ def csp_for(page_html):
             "frame-ancestors 'none'; upgrade-insecure-requests")
 csp_headers = [{"source": src, "headers": [{"key": "Content-Security-Policy", "value": csp_for((DIST / page).read_text())}]}
                for src, page in (("/", "index.html"), ("/add", "add.html"), ("/s", "s.html"),
-                                 ("/privacy", "privacy.html"), ("/terms", "terms.html"), ("/screens", "screens.html"))]
+                                 ("/privacy", "privacy.html"), ("/terms", "terms.html"), ("/screens", "screens.html"),
+                                 ("/changes", "changes.html"))]
 (DIST / "vercel.json").write_text(json.dumps({"cleanUrls": True, "headers": [
     {"source": "/version.json", "headers": [{"key": "Cache-Control", "value": "no-cache"}]},
     {"source": "/downloads/(.*)", "headers": [{"key": "Content-Disposition", "value": "attachment"}]},

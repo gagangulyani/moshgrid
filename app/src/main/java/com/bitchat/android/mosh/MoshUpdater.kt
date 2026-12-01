@@ -31,7 +31,9 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** A newer MoshGrid on the website. */
-data class AvailableUpdate(val versionCode: Int, val versionName: String, val url: String, val sha256: String)
+data class AvailableUpdate(val versionCode: Int, val versionName: String, val url: String, val sha256: String,
+                           /** What the update brings (1.6; older sites send none). */
+                           val highlights: List<String> = emptyList())
 
 /** Reads the website's version.json. Fail-closed: anything odd is "no update". */
 object UpdateManifest {
@@ -47,7 +49,9 @@ object UpdateManifest {
         val url = apk.getString("url"); val sha = apk.getString("sha256").lowercase()
         // Only our own site, over https, with a real checksum.
         if (!url.startsWith("https://" + InviteLink.HOST + "/downloads/") || !SHA.matches(sha)) return null
-        AvailableUpdate(code, o.getString("versionName").take(32), url, sha)
+        val notes = o.optJSONArray("highlights")
+        val highlights = (0 until (notes?.length() ?: 0)).mapNotNull { i -> notes?.optString(i)?.trim()?.take(120)?.takeIf { it.isNotEmpty() } }.take(5)
+        AvailableUpdate(code, o.getString("versionName").take(32), url, sha, highlights)
     }.getOrNull()
 }
 

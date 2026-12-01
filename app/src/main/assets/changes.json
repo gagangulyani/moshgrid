@@ -1,0 +1,272 @@
+{
+ "versions": [
+  {
+   "version": "1.6.0",
+   "date": "2026-12-01",
+   "highlights": [
+    "People tab: add friends in one place, with short invite links",
+    "Ring again, and see when it's ringing on their phone",
+    "Ring the whole group, and long-press messages to reply",
+    "Find: easier taps, a smaller Help button"
+   ],
+   "details": [
+    "People replaces Share: friend requests on top, Add a friend, your crew (\"Help reaches 3 of 4\"), Message all friends, and Swap socials.",
+    "Add a friend in one place: send an invite link or text a contact when you're apart; show your code or scan theirs when you're together. One scanner reads friend codes, socials codes and invite links, and buzzes when it reads one.",
+    "Short invite links: moshgrid.vercel.app/add#K7QX2M9P instead of a long string. They work for 4 days; the long link is still there for no-signal cases.",
+    "Adding by QR works without Bluetooth: scan a friend's code with no Bluetooth link and they get \"<you> added you\" over the internet.",
+    "Ring: ring again as soon as the last ring ends. The chat says \"Ringing on Ben's phone\" once it actually rings there, or \"Not reached yet\". Ben can silence you for an hour from the alert.",
+    "Ring the whole group with a reason (Meet up now, Check the chat, Go to the meeting point) and see who picked up.",
+    "Two friends need help at once: the banner opens a list of both.",
+    "Find: tapping a friend on the compass gives the arrow even while the compass turns; north is a small \"N\", not a dot that looks like a person; Ask for help is a round button bottom-right instead of a bar across the screen.",
+    "Long-press a message: Reply, Copy, Message info, Delete for me. Tap a photo to see it full screen.",
+    "Safety code explains itself: compare 6 words with your friend to be sure it's really them.",
+    "About is shorter and cleaner; setup ends with \"Add your crew before the gig\".",
+    "Announcements from MoshGrid (for example, when gates open) arrive as a notification and a card on Chats.",
+    "No more \"Verified\" notification after scanning a friend's code."
+   ]
+  },
+  {
+   "version": "1.5.0",
+   "date": "2026-12-01",
+   "highlights": [
+    "Chats open as a full page, like WhatsApp",
+    "Ticks sit inside the bubble",
+    "Send photos and voice notes to a friend"
+   ],
+   "details": [
+    "Chats open as a full page, like WhatsApp. Tap the name for the friend's profile: photo, Message, Find, location sharing, groups, safety code, Block and Remove.",
+    "Ticks sit inside the bubble. Tap your message to see when it was sent, delivered and seen, and how it got there. \"Not confirmed\" now says what it means and offers Send again.",
+    "Send photos and voice notes to a friend. Photos are made small on your phone first (at most 100 KB) and everything stored in the photo about where it was taken is removed. Over Bluetooth when you're together, over MoshGrid's own relay when you're not.",
+    "Ring a friend: the bell at the top right of a chat rings their phone loudly for 30 seconds when a message isn't enough. They can answer I'm OK or On my way from the alert. Three rings an hour at most, and \"Let friends ring me\" in Friends turns it off. Help always comes first.",
+    "Setup asks for everything MoshGrid needs as you go, including notifications and battery, without hunting for Allow buttons.",
+    "Fix: header buttons in a chat are named for screen readers."
+   ]
+  },
+  {
+   "version": "1.4.6",
+   "date": "2026-12-01",
+   "highlights": [
+    "Find's map now shows everyone by name and photo",
+    "Tap anyone on the map for distance, direction, how old the location is, and Find",
+    "A locate button (bottom right) jumps to where you are and zooms in"
+   ],
+   "details": [
+    "Find's map now shows everyone by name and photo. A friend's old location is greyed out and says how old it is.",
+    "Tap anyone on the map for distance, direction, how old the location is, and Find or Message buttons.",
+    "A locate button (bottom right) jumps to where you are and zooms in.",
+    "More room for the map: the explanations moved behind the ⓘ button.",
+    "The compass marks N, E, S and W.",
+    "Check for updates now asks before downloading: \"Version X is available. Download and install?\"",
+    "Fixed: a friend you added back could show as \"Friend 1A2B\" instead of their name. Their name now fills in as soon as their phone sends it.",
+    "Holding a friend's pin on the map sets the meeting point there, the same as holding the map."
+   ]
+  },
+  {
+   "version": "1.4.5",
+   "date": "2026-11-30",
+   "highlights": [
+    "Adding a friend by scanning their code now shows them a request",
+    "If they haven't added you back, MoshGrid reminds them while you're on Bluetooth",
+    "Long-press a chat in Chats to mark it as read, delete it, or remove the friend"
+   ],
+   "details": [
+    "Adding a friend by scanning their code now shows them a request: \"<name> added you\", with Add back and Decline, in Friends, as a notification and under your chat. Before, the other phone showed nothing and the friendship stayed one-sided.",
+    "If they haven't added you back, MoshGrid reminds them while you're on Bluetooth together.",
+    "Long-press a chat in Chats to mark it as read, delete it, or remove the friend.",
+    "No more \"MoshGrid users nearby\" alerts for phones that aren't your friends."
+   ]
+  },
+  {
+   "version": "1.4.4",
+   "date": "2026-11-30",
+   "highlights": [
+    "Updates now install by themselves on Android 12 and newer",
+    "On Android 8 to 11, Android still asks you to tap Install for each update"
+   ],
+   "details": [
+    "Updates now install by themselves on Android 12 and newer. After this update (which Android asks you to confirm once), new versions install in the background without a tap, as long as \"Install unknown apps\" is allowed for MoshGrid. MoshGrid restarts on its own afterwards.",
+    "On Android 8 to 11, Android still asks you to tap Install for each update."
+   ]
+  },
+  {
+   "version": "1.4.3",
+   "date": "2026-11-30",
+   "highlights": [
+    "Fixed: messages from friends could show the sender as \"anon\". They now show your…",
+    "New: \"Add a friend\" has an Invite tab, so you can send an invite link or text one…",
+    "Fixed: tapping \"Source code\" or \"Email\" on a phone with no browser or email app now…"
+   ],
+   "details": [
+    "Fixed: messages from friends could show the sender as \"anon\". They now show your friend's name.",
+    "New: \"Add a friend\" has an Invite tab, so you can send an invite link or text one contact without being next to them.",
+    "Fixed: tapping \"Source code\" or \"Email\" on a phone with no browser or email app now tells you, instead of doing nothing.",
+    "Better problem reports: stopping MoshGrid yourself no longer counts as a problem, and reports say why the app stopped."
+   ]
+  },
+  {
+   "version": "1.4.2",
+   "date": "2026-11-26",
+   "highlights": [
+    "New: if your phone restarts, MoshGrid shows \"Tap to keep sharing your location\". One…",
+    "Coming to Google Play"
+   ],
+   "details": [
+    "New: if your phone restarts, MoshGrid shows \"Tap to keep sharing your location\". One tap and friends can see you again, without opening the app.",
+    "Coming to Google Play: this version is also built for the Play Store."
+   ]
+  },
+  {
+   "version": "1.4.1",
+   "date": "2026-11-26",
+   "highlights": [
+    "Fixed: after a phone restart or an update, MoshGrid could keep running without location…",
+    "Privacy: reports no longer include a phone ID, timezone or language. (The error server…",
+    "Clearer messages when a friend adds or removes you"
+   ],
+   "details": [
+    "Fixed: after a phone restart or an update, MoshGrid could keep running without location access, so friends stopped getting your location until the app was force-stopped. It now gets location back as soon as you open the app.",
+    "Privacy: reports no longer include a phone ID, timezone or language. (The error server still keeps the sending address with its last part removed, for 30 days.)",
+    "Clearer messages when a friend adds or removes you.",
+    "Testing: two-phone tests now cover groups, location sharing on and off, the Internet switch and invite links."
+   ]
+  },
+  {
+   "version": "1.4.0",
+   "date": "2026-11-26",
+   "highlights": [
+    "New: Report a problem, in You. Write what didn't work and send it, with recent app…",
+    "New: quiet failures (a button that does nothing, a map that won't load, a message or…",
+    "Privacy: crash reports no longer include a phone ID, timezone, language, boot time or…"
+   ],
+   "details": [
+    "New: Report a problem, in You. Write what didn't work and send it, with recent app event counts. It goes only when you tap Send.",
+    "New: quiet failures (a button that does nothing, a map that won't load, a message or group that won't save) are now reported along with crashes, at most a few an hour per phone, under the same Crash reports switch.",
+    "Privacy: crash reports no longer include a phone ID, timezone, language, boot time or battery figures, and never the text of an error. Erase everything also deletes reports that haven't been sent yet.",
+    "New: [privacy policy](https://moshgrid.vercel.app/privacy) and [terms of use](https://moshgrid.vercel.app/terms), linked from setup and About.",
+    "About now shows who makes MoshGrid and how to get in touch.",
+    "Buttons that open another app (phone, browser, messaging) now say so if that app is missing, instead of doing nothing."
+   ]
+  },
+  {
+   "version": "1.3.1",
+   "date": "2026-11-26",
+   "highlights": [
+    "Updates now also install on mobile data, once MoshGrid hasn't been open for an h"
+   ],
+   "details": [
+    "Updates now also install on mobile data, once MoshGrid hasn't been open for an hour, so it never restarts in the middle of a gig. On Wi-Fi they install as soon as they're found. Never while a Help alert is live."
+   ]
+  },
+  {
+   "version": "1.3.0",
+   "date": "2026-11-26",
+   "highlights": [
+    "New: Share tab. Show a QR code with your Instagram, Spotify or any other https links.…",
+    "New: My socials Quick Settings tile and app-icon shortcut. The tile shows your code…",
+    "New: four-tab bar: Chats, Find, Share, You"
+   ],
+   "details": [
+    "New: Share tab. Show a QR code with your Instagram, Spotify or any other https links. Any phone camera opens it, no app needed. Choose which links the code holds, scan other people's codes, and keep the ones you want under People I met.",
+    "New: My socials Quick Settings tile and app-icon shortcut. The tile shows your code even over the lock screen.",
+    "New: four-tab bar: Chats, Find, Share, You.",
+    "New: Erase everything on this phone at the bottom of You.",
+    "Fixed: avatars for names that start with an emoji."
+   ]
+  },
+  {
+   "version": "1.2.2",
+   "date": "2026-11-26",
+   "highlights": [
+    "New: Check for updates in You, then About. It checks now instead of waiting for the…"
+   ],
+   "details": [
+    "New: Check for updates in You, then About. It checks now instead of waiting for the automatic check every few hours, then downloads and installs the update straight away."
+   ]
+  },
+  {
+   "version": "1.2.1",
+   "date": "2026-11-26",
+   "highlights": [
+    "Fixed: the relay status no longer gets stuck on \"Connecting\" after turning Internet off…",
+    "MoshGrid reconnects as soon as signal comes back, instead of after up to 5 minut",
+    "New: Offline maps. Save the street map of any place before you go (You, then Offline…"
+   ],
+   "details": [
+    "Fixed: the relay status no longer gets stuck on \"Connecting\" after turning Internet off and on.",
+    "MoshGrid reconnects as soon as signal comes back, instead of after up to 5 minutes.",
+    "New: Offline maps. Save the street map of any place before you go (You, then Offline maps). Find draws it with no signal, even with MoshGrid's Internet switched off.",
+    "Friend requests from invite links are retried until they're answered, so nobody stays stuck on \"waiting\".",
+    "After an automatic update, MoshGrid starts itself again. Updates never install on their own while someone needs Help.",
+    "Smoother: background work moved off the screen's thread; location sharing starts on its own once you allow location."
+   ]
+  },
+  {
+   "version": "1.2.0",
+   "date": "2026-11-26",
+   "highlights": [
+    "Invite links. Add friends who aren't next to you: share your link in any chat app, or…",
+    "Profile photos. Set a photo on the You tab (or during setup). Friends see it in chats,…",
+    "Updates itself. MoshGrid checks moshgrid.vercel.app for new versions, checks the…"
+   ],
+   "details": [
+    "Invite links. Add friends who aren't next to you: share your link in any chat app, or pick one contact to text it to. They send a request; nobody is added until you accept. Links expire after 7 days and you can stop old ones working.",
+    "Profile photos. Set a photo on the You tab (or during setup). Friends see it in chats, on the compass and in groups. It goes only to friends, encrypted.",
+    "Updates itself. MoshGrid checks moshgrid.vercel.app for new versions, checks the download is signed with the MoshGrid key, and installs it. Android asks you to confirm the first time.",
+    "Network status. The Network page shows whether MoshGrid reaches its relay, a backup relay, or nothing.",
+    "Maps everywhere. Outside the built-in festival maps, the map shows streets from OpenFreeMap when you have data, instead of a black screen.",
+    "Group chats: friends' photos beside their messages.",
+    "Removed the \"MoshGrid was off\" banner."
+   ]
+  },
+  {
+   "version": "1.1.1",
+   "date": "2026-11-25",
+   "highlights": [
+    "Finding a friend who asked for help",
+    "Examples in text boxes",
+    "The version shows in You and About"
+   ],
+   "details": [
+    "Finding a friend who asked for help. With a Help alert showing, the distance and direction could be pushed off the screen. The arrow now shrinks to fit, so they always stay visible.",
+    "Examples in text boxes. Help's \"What to look for\", meeting point names, your name and group names now show an example (like \"Red cap, near the sound desk\").",
+    "The version shows in You and About."
+   ]
+  },
+  {
+   "version": "1.1.0",
+   "date": "2026-11-25",
+   "highlights": [
+    "Compass. Find opens on a radar: your friends placed around you by direction and…",
+    "Finding someone. A dot arrow in their colour, the distance in big numbers, \"Message\",…",
+    "Groups. Make a group of up to 12 friends. Messages go phone to phone over Bluetooth, or…"
+   ],
+   "details": [
+    "Compass. Find opens on a radar: your friends placed around you by direction and distance, turning with your phone. Tap someone for a big arrow and how far they are. List and Map are one tap away.",
+    "Finding someone. A dot arrow in their colour, the distance in big numbers, \"Message\", and \"Buzz me at 20 m\".",
+    "Groups. Make a group of up to 12 friends. Messages go phone to phone over Bluetooth, or over the internet when there's signal. Ticks like WhatsApp; tap your message to see who has read it, who has it, and who it is still on its way to.",
+    "Cleaner You and Friends pages. One row per topic; each friend has their own page with Message, Find, sharing and Remove.",
+    "Chats. Filters for Unread, Close by and Groups; the chat header shows how far away your friend is, with a Find button.",
+    "Easier setup. Five short steps with a progress bar and \"Why?\" notes instead of one long checklist.",
+    "Crash reports are on by default. You see the switch during setup and can turn it off there or any time in You. Reports never include your location, messages, names or friends.",
+    "Fixed one cause of the app freezing (\"isn't responding\") while opening on slow phones."
+   ]
+  },
+  {
+   "version": "1.0.0",
+   "date": "2026-11-25",
+   "highlights": [
+    "Find: a venue map with your friends on it, how far away each one is and when they were…",
+    "Help: hold for three seconds to send your location and what to look for to every…",
+    "Meeting points that keep spreading to friends who were out of range"
+   ],
+   "details": [
+    "Find: a venue map with your friends on it, how far away each one is and when they were last seen. Venue maps are built in, so the map works with no data.",
+    "Help: hold for three seconds to send your location and what to look for to every friend. It keeps resending until it gets through and says who it reached. Friends get an alarm-style alert.",
+    "Meeting points that keep spreading to friends who were out of range.",
+    "Friends-only chat. You add friends in person by scanning QR codes.",
+    "Messages hop phone to phone over Bluetooth, and go over the internet too, end-to-end encrypted, when there's signal.",
+    "No accounts, no ads. Crash reports are off unless you turn them on."
+   ]
+  }
+ ]
+}

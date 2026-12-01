@@ -28,4 +28,13 @@ class UpdateManifestTest {
         assertNull(UpdateManifest.parse(json(s = "nothex"), 5, listOf("arm64-v8a")))
         assertNull(UpdateManifest.parse("not json", 5, listOf("arm64-v8a")))
     }
+
+    @Test fun reads_what_the_update_brings() {
+        val withNotes = json().replace("\"versionName\": \"1.2.0\",", "\"versionName\": \"1.2.0\", \"highlights\": [\"People tab\", \"Short links\"],")
+        assertEquals(listOf("People tab", "Short links"), UpdateManifest.parse(withNotes, 5, listOf("arm64-v8a"))?.highlights)
+        assertEquals(emptyList<String>(), UpdateManifest.parse(json(), 5, listOf("arm64-v8a"))?.highlights)   // older sites: none
+        val tooMany = json().replace("\"versionName\": \"1.2.0\",", "\"versionName\": \"1.2.0\", \"highlights\": [" +
+            (1..9).joinToString(",") { "\"x$it\"" } + "],")
+        assertEquals(5, UpdateManifest.parse(tooMany, 5, listOf("arm64-v8a"))?.highlights?.size)
+    }
 }

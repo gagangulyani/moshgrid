@@ -128,6 +128,9 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
         prefs.bluetooth = bluetooth; prefs.internet = internet
         prefs.monitoringOptIn = monitoring; prefs.shareLocation = share
         prefs.onboardingDone = true
+        // Someone who just set up has nothing "new" to see: only people coming from an older version get What's new.
+        context.getSharedPreferences("moshgrid_whats_new", Context.MODE_PRIVATE).edit()
+            .putString("seen", com.bitchat.android.mosh.Changes.plain(com.bitchat.android.BuildConfig.VERSION_NAME)).apply()
         // Battery was handled in step 4; don't show the older battery screen again.
         com.bitchat.android.onboarding.BatteryOptimizationPreferenceManager.setSkipped(context, true)
         com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
