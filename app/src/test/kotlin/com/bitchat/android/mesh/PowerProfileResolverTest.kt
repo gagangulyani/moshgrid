@@ -89,14 +89,43 @@ class PowerProfileResolverTest {
         assertEquals(PowerManager.BatteryBand.CRITICAL, resolve(10, true).batteryBand)
     }
 
+    @Test
+    fun `close-range boost in the foreground scans continuously`() {
+        val profile = resolve(battery = 60, background = false, boost = true)
+        assertEquals(PowerManager.PowerMode.PERFORMANCE, profile.mode)
+        assertTrue(profile.ble.continuousScan)
+    }
+
+    @Test
+    fun `close-range boost is ignored in the background`() {
+        assertEquals(PowerManager.PowerMode.POWER_SAVER, resolve(battery = 60, background = true, boost = true).mode)
+    }
+
+    @Test
+    fun `close-range boost is ignored on critical battery`() {
+        assertEquals(PowerManager.PowerMode.ULTRA_LOW_POWER, resolve(battery = 3, background = false, boost = true).mode)
+    }
+
+    @Test
+    fun `boost counter stays on until every holder releases, and a release twice counts once`() {
+        val boost = CloseRangeBoost()
+        val a = boost.acquire(); val b = boost.acquire()
+        a(); a()
+        assertTrue(boost.active)
+        b()
+        assertFalse(boost.active)
+    }
+
     private fun resolve(
         battery: Int,
         background: Boolean,
-        peers: Boolean = false
+        peers: Boolean = false,
+        boost: Boolean = false
     ) = PowerProfileResolver.resolve(
         batteryLevel = battery,
         isCharging = false,
         isBackground = background,
-        hasDirectPeers = peers
+        hasDirectPeers = peers,
+        closeRangeBoost = boost
     )
 }

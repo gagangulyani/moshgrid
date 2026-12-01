@@ -96,13 +96,22 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
     @Volatile private var isAppInBackground = true
     @Volatile private var hasDirectPeers = false
     @Volatile private var shutdown = false
+    private val closeRangeBoost = CloseRangeBoost { refreshProfile() }
+
+    /**
+     * Close-range Find: scan and advertise at full speed while the panel (or a friend's flash) is on
+     * screen, so signal readings arrive several times a second. Foreground only; ignored on critical
+     * battery. Call the returned function to release; releasing twice is harmless.
+     */
+    fun acquireCloseRangeBoost(): () -> Unit = closeRangeBoost.acquire()
 
     private val _profile = MutableStateFlow(
         PowerProfileResolver.resolve(
             batteryLevel = batteryLevel,
             isCharging = isCharging,
             isBackground = isAppInBackground,
-            hasDirectPeers = hasDirectPeers
+            hasDirectPeers = hasDirectPeers,
+            closeRangeBoost = closeRangeBoost.active
         )
     )
     val profile: StateFlow<RuntimePerformanceProfile> = _profile.asStateFlow()
@@ -256,7 +265,8 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             batteryLevel = batteryLevel,
             isCharging = isCharging,
             isBackground = isAppInBackground,
-            hasDirectPeers = hasDirectPeers
+            hasDirectPeers = hasDirectPeers,
+            closeRangeBoost = closeRangeBoost.active
         )
         if (_profile.value != next) {
             Log.i(
@@ -290,7 +300,8 @@ internal object PowerProfileResolver {
         batteryLevel: Int,
         isCharging: Boolean,
         isBackground: Boolean,
-        hasDirectPeers: Boolean
+        hasDirectPeers: Boolean,
+        closeRangeBoost: Boolean = false
     ): PowerManager.RuntimePerformanceProfile {
         val batteryBand = when {
             batteryLevel <= AppConstants.Power.CRITICAL_BATTERY_PERCENT ->
@@ -305,6 +316,8 @@ internal object PowerProfileResolver {
                 PowerManager.PowerMode.ULTRA_LOW_POWER
             isBackground -> PowerManager.PowerMode.POWER_SAVER
             isCharging -> PowerManager.PowerMode.PERFORMANCE
+            closeRangeBoost && batteryBand != PowerManager.BatteryBand.CRITICAL ->
+                PowerManager.PowerMode.PERFORMANCE
             batteryBand == PowerManager.BatteryBand.CRITICAL ->
                 PowerManager.PowerMode.ULTRA_LOW_POWER
             batteryBand == PowerManager.BatteryBand.LOW ->
@@ -404,4 +417,22 @@ internal object PowerProfileResolver {
         discoverySessionRefreshMinMs = minRefreshMinutes * 60_000L,
         discoveryStaleMs = staleMinutes * 60_000L
     )
+}
+
+/** Reference count for the close-range boost; [onChange] runs when it turns on or off. */
+internal class CloseRangeBoost(private val onChange: () -> Unit = {}) {
+    private var holders = 0
+    val active: Boolean get() = synchronized(this) { holders > 0 }
+
+    fun acquire(): () -> Unit {
+        val changed = synchronized(this) { holders++ == 0 }
+        if (changed) onChange()
+        val released = java.util.concurrent.atomic.AtomicBoolean(false)
+        return {
+            if (released.compareAndSet(false, true)) {
+                val off = synchronized(this) { --holders == 0 }
+                if (off) onChange()
+            }
+        }
+    }
 }
