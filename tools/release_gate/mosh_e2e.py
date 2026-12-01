@@ -130,6 +130,9 @@ class Phone:
         self.sh(f"cmd bluetooth_manager {'enable' if on else 'disable'}")
         time.sleep(4)
 
+    def bluetooth_on(self) -> bool:
+        return self.sh("settings get global bluetooth_on").strip() == "1"
+
     def location(self, on: bool):
         self.sh(f"cmd location set-location-enabled {'true' if on else 'false'}")
         time.sleep(2)
@@ -185,6 +188,11 @@ class Run:
         self.results.append({"scenario": self.scenario, "check": name, "ok": ok, "detail": str(detail)[:300]})
         print(f"  {'PASS' if ok else 'FAIL'} {name}" + (f"  [{str(detail)[:160]}]" if detail and not ok else ""), flush=True)
         return ok
+
+    def skip(self, name: str, reason: str):
+        """The scenario cannot be exercised here (say, an emulator limit). Recorded, never counted as a pass."""
+        self.results.append({"scenario": self.scenario, "check": name, "ok": True, "skipped": True, "detail": reason[:300]})
+        print(f"  SKIP {name}  [{reason[:160]}]", flush=True)
 
 
 def onboard(p: Phone):
@@ -1202,43 +1210,165 @@ def sc_announcement(r: Run):
     r.check("card gone after dismissing", "E2E gates open at 6" not in b.texts())
 
 
+def open_broadcast(p: Phone) -> bool:
+    """People tab, then the "Broadcast to friends" row (below the crew list, so scroll to it). Stays if already open."""
+    tx = p.texts()
+    if "Broadcast" in tx and "Change" in tx:
+        return True
+    p.launch(); p.tab("People"); time.sleep(2)
+    for _ in range(4):
+        if p.tap("Broadcast to friends"):
+            time.sleep(2)
+            return "Broadcast" in p.texts()
+        p.sh("input swipe 540 1600 540 700 300"); time.sleep(1)
+    return False
+
+
+def pick_on_broadcast(p: Phone, names: list[str] | None) -> int:
+    """B2 (Who gets it): Nobody then tick [names], or Everyone when None. Returns how many are ticked."""
+    p.tap("Change"); time.sleep(1.5)
+    if names is None:
+        p.tap("Everyone")
+    else:
+        p.tap("Nobody"); time.sleep(0.5)
+        for n in names:
+            p.tap(n); time.sleep(0.5)
+    time.sleep(0.5)
+    done = [t for t in p.texts() if t.startswith("Done · ")]
+    m = re.match(r"Done · (\d+) friend", done[0]) if done else None
+    if done:
+        p.tap(done[0]); time.sleep(1.5)
+    return int(m.group(1)) if m else -1
+
+
+def type_broadcast(p: Phone, text: str):
+    p.tap("e.g. Leaving at 11, meet at the gate")
+    p.sh(f"input text {text}"); time.sleep(1)
+    # Back closes the keyboard while it shows; with no keyboard it would leave the Broadcast page.
+    if "mInputShown=true" in p.sh("dumpsys input_method"):
+        p.sh("input keyevent 4"); time.sleep(0.8)
+
+
+def has_text(tx: list[str], s: str) -> bool:
+    """Chat bubbles can merge their text with the time or label, so match inside a node."""
+    return any(s in t for t in tx)
+
+
+def chat_texts(p: Phone, friend: Phone) -> list[str]:
+    open_chat(p, friend)
+    tx = p.texts()
+    p.sh("input keyevent 4")
+    return tx
+
+
 def sc_message_friends(r: Run):
-    """1.6.0: Message friends lets me tick who gets it; one friend gets a plain message, everyone gets "To all friends"."""
+    """1.7 Broadcast (People > Broadcast to friends): one friend gets a plain message, everyone gets "Broadcast to N friends"."""
     a, b = r.a, r.b
     # Synthetic friends (made-up names, synthetic coordinates) so A has more than one friend to pick from.
     a.hook("mosh_demo", lat="0.5", lon="0.25")
     time.sleep(2)
-
-    def open_dialog():
-        a.launch(); a.tab("People"); time.sleep(2)
-        a.tap("Message friends"); time.sleep(2)
-
-    def hide_keyboard():
-        # Escape closes the whole dialog; Back only closes the keyboard while it is showing.
-        if "mInputShown=true" in a.sh("dumpsys input_method"):
-            a.sh("input keyevent 4"); time.sleep(0.8)
-
-    open_dialog()
+    r.check("People shows Broadcast to friends, which opens Broadcast", open_broadcast(a), a.texts()[:16])
+    r.check("Broadcast says how many friends it goes to", any(re.match(r"To \d+ of \d+ friends", t) for t in a.texts()), a.texts()[:12])
+    n = pick_on_broadcast(a, [b.name])
     tx = a.texts()
-    r.check("dialog lists friends to tick", all(n in tx for n in (b.name, "Priya", "Jo")) and "Untick all" in tx, tx[:20])
-    a.tap("e.g. Leaving at 11, meet at the gate")
-    a.sh("input text e2eonlyben"); time.sleep(1)
-    hide_keyboard()  # so the list can be tapped
-    a.tap("Untick all"); time.sleep(0.5); a.tap(b.name); time.sleep(0.5)
-    r.check("only Ben ticked", f"Send to {b.name}" in a.texts() and f"1 of " in " ".join(a.texts()), a.texts()[-12:])
+    r.check("only Ben ticked", n == 1 and f"Message to {b.name}" in tx and f"Send to {b.name}" in tx, (n, tx[-12:]))
+    type_broadcast(a, "e2eonlyben")
     a.tap(f"Send to {b.name}"); time.sleep(3)
-    got = wait(lambda: any(t.startswith("e2eonlyben") for t in (open_chat(b, a) or b.texts())), 60, 10)
-    r.check("Ben gets a plain message (no 'To all friends')", got and not any("friends: e2eonlyben" in t for t in b.texts()))
-    b.sh("input keyevent 4")
-    open_dialog()
-    a.tap("e.g. Leaving at 11, meet at the gate"); a.sh("input text e2etoall"); time.sleep(1)
-    hide_keyboard()
-    sends = [t for t in a.texts() if t.startswith("Send to ")]
-    r.check("everyone ticked to start", bool(sends) and sends[0] != f"Send to {b.name}", sends)
-    a.tap(sends[0] if sends else "Send"); time.sleep(3)
-    r.check("Ben gets it marked 'To all friends'",
-            wait(lambda: any("To all friends: e2etoall" in t for t in (open_chat(b, a) or b.texts())), 60, 10))
-    b.sh("input keyevent 4")
+    got = wait(lambda: (lambda tx: tx if has_text(tx, "e2eonlyben") else None)(chat_texts(b, a)), 60, 10)
+    r.check("Ben gets a plain message (no Broadcast label)", got and not has_text(got, "Broadcast to"), (got or [])[-10:])
+    open_broadcast(a)
+    n = pick_on_broadcast(a, None)
+    tx = a.texts()
+    r.check("everyone ticked", n > 1 and f"Message to {n} friends" in tx and f"Send to {n} friends" in tx, (n, tx[-12:]))
+    type_broadcast(a, "e2etoall")
+    a.tap(f"Send to {n} friends"); time.sleep(3)
+    got = wait(lambda: (lambda tx: tx if has_text(tx, "e2etoall") else None)(chat_texts(b, a)), 60, 10)
+    r.check(f"Ben sees it as Broadcast to {n} friends, text without the prefix",
+            got and has_text(got, f"Broadcast to {n} friends") and not has_text(got, "friends: e2etoall"),
+            (got or [])[-10:])
+    a.sh("input keyevent 4")
+
+
+def sc_broadcast_to_two(r: Run):
+    """Smart network: A broadcasts to Ben and one more; Ben sees the Broadcast bubble; A's history says 1 got it."""
+    a, b = r.a, r.b
+    a.hook("mosh_demo", lat="0.5", lon="0.25")  # synthetic second friend ("Priya")
+    time.sleep(2)
+    if not r.check("Broadcast opens", open_broadcast(a), a.texts()[:16]):
+        return
+    n = pick_on_broadcast(a, [b.name, "Priya"])
+    tx = a.texts()
+    r.check("two ticked", n == 2 and "Message to 2 friends" in tx and "Send to 2 friends" in tx, (n, tx[-12:]))
+    type_broadcast(a, "e2ebcasttwo")
+    a.tap("Send to 2 friends")
+    r.check("A's history shows the broadcast", wait(lambda: has_text(a.texts(), "e2ebcasttwo"), 30, 2), a.texts()[-12:])
+    got = wait(lambda: (lambda tx: tx if has_text(tx, "e2ebcasttwo") else None)(chat_texts(b, a)), 90, 10)
+    r.check("Ben gets it with the Broadcast label (amber bubble), text without the prefix",
+            got and has_text(got, "Broadcast to 2 friends") and not has_text(got, "friends: e2ebcasttwo"), (got or [])[-10:])
+    # Ben opened the chat, so his phone confirmed it; Priya is made up and never does. History reloads every 2 s.
+    open_broadcast(a)
+    r.check("A's history: 1 got it", wait(lambda: any("1 got it" in t for t in a.texts()), 60, 3), a.texts()[-12:])
+    a.sh("input keyevent 4")
+
+
+def sc_invite_picture_share(r: Run):
+    """Smart network: Send invite link shares a PNG code picture plus the link text; the picture's QR is the same link."""
+    a = r.a
+    a.launch(); a.tab("People"); time.sleep(1.5)
+    a.tap("Add a friend"); time.sleep(1.5)
+    a.tap("Send invite link"); time.sleep(4)
+    top = a.top_activity()
+    r.check("Send invite link opens the share sheet", "Chooser" in top or "Resolver" in top or "intentresolver" in top.lower(), top)
+    for _ in range(3):
+        a.sh("input keyevent 4"); time.sleep(0.5)
+    # The share sheet's own preview differs by Android version, so read what the app hands it.
+    out = a.hook("invite_share")
+    text = out.get("text", "")
+    m = re.search(r"https://moshgrid\.vercel\.app/add#\S+", text)
+    link = m.group(0) if m else ""
+    r.check("share is a chooser", out.get("chooser") == "android.intent.action.CHOOSER", out.get("chooser"))
+    r.check("share type is image/png", out.get("type") == "image/png", out.get("type"))
+    r.check("share text carries the invite link", bool(link) and text.startswith("Add me on MoshGrid"), text[:120])
+    r.check("picture attached, readable by the target app", out.get("has_stream") is True and out.get("grants_read") is True, out)
+    r.check("picture is a PNG", out.get("png") is True and out.get("bytes", 0) > 1000, out.get("bytes"))
+    r.check("picture's QR holds the same link", bool(link) and out.get("qr") == link, (out.get("qr"), link))
+
+
+def sc_fallback_to_internet(r: Run):
+    """Smart network: B's Bluetooth goes off after A lists B nearby; A's message still reaches B over the relay within 30 s."""
+    a, b = r.a, r.b
+
+    def order():
+        return a.hook("route_state", peer=b.peer_id).get("order", [])
+    first = wait(lambda: (lambda o: o if o[:1] == ["BLUETOOTH"] else None)(order()), 120, 5)
+    if not first:
+        r.skip("fallback over the relay", f"A never listed B over Bluetooth (no Bluetooth link between these devices): {order()}")
+        return
+    b.bluetooth(False)
+    try:
+        if b.bluetooth_on():
+            r.skip("fallback over the relay", "this emulator could not turn Bluetooth off")
+            return
+        at_send = order()
+        r.check("internet is a path to B", "INTERNET" in at_send, at_send)
+        open_chat(a, b)
+        a.tap("Message"); a.sh("input text e2efallback"); time.sleep(0.5); a.tap("Send")
+        sent_at = time.time()
+        a.sh("input keyevent 4")
+        # Race exercised only if A still had B on Bluetooth at send time; otherwise A went straight to the internet.
+        print(f"  NOTE A's paths at send: {at_send} ({'race' if at_send[:1] == ['BLUETOOTH'] else 'direct to internet'})", flush=True)
+
+        def arrived():
+            return has_text(chat_texts(b, a), "e2efallback")
+        got = wait(arrived, 30, 3)
+        r.check("B receives it over the relay within 30 s", got, f"{time.time() - sent_at:.0f} s")
+
+        def delivered():
+            mine = [x for x in a.hook("chat_media", peer=b.peer_id).get("messages", []) if x.get("type") == "Message"]
+            return mine and mine[-1].get("status") in ("Delivered", "Read")
+        r.check("A's message shows delivered", wait(delivered, 60, 5))
+    finally:
+        b.bluetooth(True)
 
 
 SCENARIOS = {
@@ -1280,7 +1410,10 @@ SCENARIOS = {
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,
+    "invite_picture_share": sc_invite_picture_share,
+    "fallback_to_internet": sc_fallback_to_internet,
     "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
+    "broadcast_to_two": sc_broadcast_to_two,  # adds synthetic demo friends too
     "wipe": sc_wipe,                     # destructive, needs mesh_lab setup afterwards
 }
 
@@ -1352,7 +1485,9 @@ def main():
         relay.stop()
     failed = [x for x in r.results if not x["ok"]]
     (out / "results.json").write_text(json.dumps(r.results, indent=2))
-    print(f"\n{len(r.results) - len(failed)}/{len(r.results)} checks passed; results in {out / 'results.json'}")
+    skipped = [x for x in r.results if x.get("skipped")]
+    print(f"\n{len(r.results) - len(failed) - len(skipped)}/{len(r.results)} checks passed, {len(skipped)} skipped; "
+          f"results in {out / 'results.json'}")
     sys.exit(1 if failed else 0)
 
 

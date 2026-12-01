@@ -187,6 +187,54 @@ object TestHookDriver {
                 val u = com.bitchat.android.mosh.MoshInvites.shortLink(context)
                 if (u == null) err("mosh_short_link", "no short link (internet off or keys not ready)") else ok("mosh_short_link").put("link", u)
             }
+            // Debug only (smart-network E2E): the paths a private message to this friend would try now, in order.
+            "route_state" -> {
+                val router = com.bitchat.android.services.MessageRouter.tryGetInstance()
+                if (router == null) err("route_state", "no router") else {
+                    val peer = intent.requiredString("peer")
+                    val res = com.bitchat.android.services.ContactDirectory.resolve(peer)
+                    val meshTarget = res.meshPeerID ?: peer.takeIf { com.bitchat.android.services.ContactIdentityResolver.isMeshPeerId(it) }
+                    val snap = router.linkSnapshot(meshTarget, res.noiseKeyHex ?: peer)
+                    ok("route_state")
+                        .put("order", org.json.JSONArray(com.bitchat.android.services.PathChooser.order(snap).map { it.name }))
+                        .put("ble_ready", snap.bleReady).put("ble_seen_ago_ms", snap.bleSeenAgoMs ?: JSONObject.NULL)
+                        .put("internet_up", snap.internetUp).put("nostr_reachable", snap.nostrReachable)
+                }
+            }
+            // Debug only (smart-network E2E): what "Send invite link" hands the share sheet, built by the same code
+            // as the buttons but captured instead of opening the chooser. Reports the type, the text, and the picture
+            // (PNG bytes and the link its QR holds).
+            "invite_share" -> {
+                com.bitchat.android.mosh.MoshRuntime.init(context)
+                var started: Intent? = null
+                val capture = object : android.content.ContextWrapper(context.applicationContext) {
+                    override fun startActivity(intent: Intent?) { started = intent }
+                }
+                com.bitchat.android.ui.mosh.shareMyInvite(capture)
+                @Suppress("DEPRECATION")
+                val send = started?.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                if (send == null) err("invite_share", "no share intent (keys not ready?)") else {
+                    @Suppress("DEPRECATION")
+                    val stream = send.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                    val bytes = stream?.let { u -> runCatching { context.contentResolver.openInputStream(u)?.use { it.readBytes() } }.getOrNull() }
+                    val png = bytes != null && bytes.size > 8 && bytes.copyOfRange(0, 8).contentEquals(
+                        byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+                    val qr = bytes?.let { b -> runCatching {
+                        val bmp = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)
+                        val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
+                        com.google.zxing.qrcode.QRCodeReader().decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(
+                            com.google.zxing.RGBLuminanceSource(bmp.width, bmp.height, px)))).text
+                    }.getOrNull() }
+                    ok("invite_share")
+                        .put("chooser", started?.action ?: "")
+                        .put("type", send.type ?: "")
+                        .put("text", send.getStringExtra(Intent.EXTRA_TEXT) ?: "")
+                        .put("has_stream", stream != null)
+                        .put("grants_read", send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0 && send.clipData != null)
+                        .put("png", png).put("bytes", bytes?.size ?: 0)
+                        .put("qr", qr ?: "")
+                }
+            }
             // Debug only (1.6 E2E): two synthetic peers' Help alerts at made-up points, then their cancels.
             "fake_help_two" -> {
                 val now = System.currentTimeMillis()
