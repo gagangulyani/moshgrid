@@ -408,10 +408,10 @@ private fun ChatRowItem(r: ChatRow, onLongClick: (() -> Unit)? = null, onClick: 
                 if (r.outgoing && r.status != null) StatusIcon(r.status)
                 val text = when {
                     r.isGroup && r.preview == null -> if (r.mutual) "Group made. Say hi." else "You're no longer in this group"
-                    r.isGroup -> "${r.sender}: ${r.preview}"
+                    r.isGroup -> "${r.sender}: ${com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())}"
                     r.preview == null -> if (r.mutual) "Say hi" else "Waiting for them to add you"
-                    r.outgoing -> "You: ${r.preview}"
-                    else -> r.preview
+                    r.outgoing -> "You: ${com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())}"
+                    else -> com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())
                 }
                 Text(text, fontSize = 15.sp, color = if (r.preview == null && !r.mutual && !r.isGroup) MoshColors.Amber else cs.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

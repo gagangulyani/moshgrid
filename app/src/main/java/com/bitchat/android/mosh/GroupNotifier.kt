@@ -38,7 +38,7 @@ object GroupNotifier {
             val n = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(g.roster.name)
-                .setContentText(if (unread > 1) "$from: $text ($unread new)" else "$from: $text")
+                .setContentText(MessageMarkup.preview(text).let { t -> if (unread > 1) "$from: $t ($unread new)" else "$from: $t" })
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

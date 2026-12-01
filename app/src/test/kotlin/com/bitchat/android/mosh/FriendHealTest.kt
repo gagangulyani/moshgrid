@@ -13,7 +13,14 @@ class FriendHealTest {
     private val heal = FriendHeal(object : FriendHeal.Store {
         override fun removedAt(key: String) = saved[key]
         override fun setRemovedAt(key: String, atMs: Long) { saved[key] = atMs }
+        override fun clear() = saved.clear()
     }) { now }
+
+    @Test fun `erase everything forgets who removed me`() {
+        heal.onRemovedMe(bob, now - 30_000)
+        heal.wipe()
+        assertTrue(saved.isEmpty())
+    }
     private val bob = "b".repeat(64)
 
     private fun ok(status: FriendStatus = FriendStatus.WAITING_FOR_THEM, proven: Boolean = true,

@@ -177,8 +177,8 @@ object MoshFlash {
     /** Debug only (screenshots): show the flash page for a made-up friend without a real ask. */
     internal fun showForDemo(active: Active?) { _active.value = active }
 
-    /** Debug/test only. */
-    @Synchronized internal fun resetForTest() { seen.clear(); _outgoing.value = emptyMap(); _active.value = null; book.end() }
+    /** Erase everything (and tests): no asks, no flash, nothing remembered. */
+    @Synchronized fun wipe() { seen.clear(); _outgoing.value = emptyMap(); _active.value = null; book.end() }
 
     const val CHANNEL_ID = "mosh_find_flash"
     const val EXTRA_FLASH_FROM = "moshgrid_flash_from"

@@ -51,6 +51,41 @@ class ChatUIUtilsTest {
         powDifficulty = powDifficulty,
     )
 
+    // MARK: - MoshGrid formatting
+
+    private fun body(text: String) = formatTextMessageBody(
+        message = message(text), currentUserNickname = "bob", palette = palette,
+        contentColor = colorScheme.onSurface, linkColor = colorScheme.secondary,
+        timeFormatter = timeFormatter, includeTimestamp = false,
+    )
+
+    @Test
+    fun `formatting markers are drawn, not shown`() {
+        val b = body("Meet at *the bar* _now_")
+        assertEquals("Meet at the bar now", b.text)
+        assertTrue(b.spanStyles.any { b.text.substring(it.start, it.end) == "the bar" && it.item.fontWeight == FontWeight.Bold })
+        assertTrue(b.spanStyles.any { b.text.substring(it.start, it.end) == "now" && it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+    }
+
+    @Test
+    fun `bullets and numbers become a list`() {
+        assertEquals("• milk\n• bread\n2. eggs", body("- milk\n* bread\n2. eggs").text)
+    }
+
+    @Test
+    fun `a link keeps its underscores and does not swallow a closing marker`() {
+        val b = body("see *https://example.com/a_b_c*")
+        assertTrue(b.text, b.text.contains("https://example.com/a_b_c"))
+        val link = b.getStringAnnotations("url_click", 0, b.length).single()
+        assertEquals("https://example.com/a_b_c", link.item)
+    }
+
+    @Test
+    fun `a mention with an underscore is not italicised`() {
+        val b = body("hi @jo_b_ there")
+        assertFalse(b.spanStyles.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+    }
+
     // MARK: - Timestamp metadata
 
     @Test

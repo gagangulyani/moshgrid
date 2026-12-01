@@ -343,7 +343,7 @@ object MoshInvites {
         if (requests.value.isEmpty()) cancelNotification(context)
     }
 
-    fun wipe() { book?.wipe(); _opened.value = null }
+    fun wipe() { book?.wipe(); pending?.clear(); _opened.value = null; openedFromClipboard = false }
 
     /** Same records as a QR scan: favourite, verified fingerprint, their Nostr key. */
     private fun befriend(context: Context, noiseKeyHex: String, nostrPubHex: String, name: String, theyAddedUs: Boolean) {

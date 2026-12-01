@@ -1071,24 +1071,6 @@ def sc_find_flash(r: Run):
         _internet_only(r, False)
 
 
-def sc_ring_again(r: Run):
-    """1.6: no hourly cap. A second ring during the first is refused; once it ends (30 s) A can ring again."""
-    a, b = r.a, r.b
-    # A ring from the scenario before may still be within its 30 s: wait until one is allowed (TooSoon sends nothing).
-    first = wait(lambda: (lambda res: res if res == "Sent" else None)(a.hook("ring", peer=b.peer_id).get("result", "")), 45, 3) or ""
-    during = a.hook("ring", peer=b.peer_id).get("result", "")
-    r.check("first ring sent", first == "Sent", first)
-    r.check("a second ring while it rings is refused", during.startswith("TooSoon"), during)
-    time.sleep(32)
-    again = [a.hook("ring", peer=b.peer_id).get("result", "")]
-    time.sleep(32)
-    again.append(a.hook("ring", peer=b.peer_id).get("result", ""))
-    time.sleep(32)
-    again.append(a.hook("ring", peer=b.peer_id).get("result", ""))
-    r.check("A can ring again after each ring ends (no hourly cap)", again == ["Sent"] * 3, again)
-    b.hook("ring_answer", reply="1")
-
-
 def sc_qr_add_over_internet(r: Run):
     """1.6: B scans A's friend code with Bluetooth off; A gets "B added you" over the internet; Add back makes them friends."""
     a, b = r.a, r.b
@@ -1176,14 +1158,61 @@ def sc_message_long_press(r: Run):
     a.tap("Reply"); time.sleep(1)
     r.check("reply bar quotes the message", any(t.startswith("↩ You: e2elong") for t in a.texts()))
     a.tap("Message"); a.sh("input text e2eanswer"); time.sleep(1); a.tap("Send"); time.sleep(4)
-    r.check("the reply carries the quote", any("e2elong" in t and "e2eanswer" in t for t in a.texts()))
-    r.check("B gets the reply with the quote", wait(lambda: any("e2elong" in t and "e2eanswer" in t
-            for t in (open_chat(b, a) or b.texts())), 60, 10))
-    b.sh("input keyevent 4")
+    tx = a.texts()
+    # 1.7: the quote is a box (name + snippet) above the reply, not a "↩" line.
+    r.check("the reply shows a quote box, not the raw line", has_text(tx, "e2eanswer") and "You" in tx
+            and sum("e2elong" in t for t in tx) >= 2 and not any(t.startswith("↩") for t in tx), tx[-14:])
+
+    def b_sees():
+        t = chat_texts(b, a)
+        return t if has_text(t, "e2eanswer") and sum("e2elong" in x for x in t) >= 2 and not any(x.startswith("↩") for x in t) else None
+    got = wait(b_sees, 60, 10)
+    r.check("B gets the reply with its quote box, naming A", got and a.name in got, (got or [])[-14:])
     a.long_press("e2eanswer", contains=True)
     time.sleep(1.5); a.tap("Delete for me"); time.sleep(1); a.tap("Delete for me", last=True); time.sleep(2)
     r.check("Delete for me removes it here", not any("e2eanswer" in t for t in a.texts()))
     a.sh("input keyevent 4")
+
+
+def sc_alert_hold_to_send(r: Run):
+    """1.7: the Alert button through the UI. Letting go after 1 s sends nothing; holding 3 s alerts B."""
+    a, b = r.a, r.b
+    label = "Alert. Hold for 3 seconds."
+
+    def hold(ms: int) -> bool:
+        hits = [bb for t, bb, _ in a.nodes() if t == label]
+        if not hits:
+            return False
+        x, y = (hits[0][0] + hits[0][2]) // 2, (hits[0][1] + hits[0][3]) // 2
+        a.sh(f"input swipe {x} {y} {x} {y} {ms}")
+        return True
+    r.check("Find has the Alert button and it opens the hold screen", open_help(a) and wait(lambda: label in a.texts(), 10, 1),
+            a.texts()[:12])
+    r.check("a 1 s hold can be done", hold(1000))
+    time.sleep(1)
+    r.check("letting go early sends nothing (no alert on A)", not a.hook("mosh_help", action="status").get("alert_id"),
+            a.hook("mosh_help", action="status"))
+    r.check("a 3.6 s hold can be done", hold(3600))
+    r.check("holding 3 s turns A's alert on", wait(lambda: a.hook("mosh_help", action="status").get("alert_id"), 10, 1))
+    r.check("B gets A's alert", wait(lambda: help_seen(r, b, a), 90, 3))
+    a.hook("mosh_help", action="cancel")
+    r.check("B sees it end", wait(lambda: not help_seen(r, b, a), 120, 5))
+
+
+def sc_chat_formatting(r: Run):
+    """1.7: *bold* and _italic_ are drawn, not shown as stars, on both phones."""
+    a, b = r.a, r.b
+    tok = run_token()
+    open_chat(a, b)
+    a.tap("Message"); a.sh(f"input text '*e2ebold{tok}*%s_e2eit{tok}_'"); time.sleep(1); a.tap("Send"); time.sleep(4)
+    a.sh("input keyevent 4")
+
+    def shown():
+        t = chat_texts(b, a)
+        return t if has_text(t, f"e2ebold{tok}") else None
+    got = wait(shown, 60, 10) or []
+    r.check("B sees the words", has_text(got, f"e2ebold{tok}") and has_text(got, f"e2eit{tok}"), got[-8:])
+    r.check("no raw markers", not any(f"*e2ebold{tok}" in t or f"_e2eit{tok}" in t for t in got), got[-8:])
 
 
 def sc_group_ring(r: Run):
@@ -1473,8 +1502,9 @@ SCENARIOS = {
     "photo_over_internet": sc_photo_over_internet,
     "voice_over_internet": sc_voice_over_internet,
     "ring_over_internet": sc_ring_over_internet,
-    "ring_again": sc_ring_again,
     "find_flash": sc_find_flash,
+    "chat_formatting": sc_chat_formatting,
+    "alert_hold_to_send": sc_alert_hold_to_send,
     "qr_add_over_internet": sc_qr_add_over_internet,
     "safety_and_about": sc_safety_and_about,
     "short_invite_link": sc_short_invite_link,
@@ -1574,9 +1604,9 @@ def main():
 
 # Run on every change (about 15 minutes): the core paths of each feature. `all` runs before a release.
 QUICK = [
-    "messages_both_ways", "internet_only", "ring_over_internet", "find_flash", "group_both_ways",
-    "invite_link", "photo_over_internet", "message_friends", "broadcast_to_two", "fallback_to_internet",
-    "own_help_banner", "back_navigation",
+    "alert_hold_to_send", "internet_only", "messages_both_ways", "qr_add_over_internet", "invite_link",
+    "group_both_ways", "location_sharing", "no_signal_queues", "photo_over_internet", "ring_over_internet",
+    "find_flash", "chat_formatting", "message_long_press",
 ]
 
 

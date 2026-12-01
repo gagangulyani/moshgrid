@@ -1,5 +1,8 @@
 package com.bitchat.android.ui.mosh
 
+import com.bitchat.android.ui.swipeToReply
+import kotlinx.coroutines.launch
+
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -194,14 +197,22 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     var longFor by remember { mutableStateOf<Pair<StoredGroupMessage, String>?>(null) }
     var replyTo by remember(groupId) { mutableStateOf<String?>(null) }
     longFor?.let { (m, who) ->
-        com.bitchat.android.ui.MessageActionsSheet(preview = m.text, copyText = m.text, onDismiss = { longFor = null },
-            onReply = { replyTo = "↩ $who: " + m.text.lineSequence().firstOrNull { !it.startsWith("↩ ") }.orEmpty().let { t -> if (t.length > 60) t.take(59) + "…" else t } },
+        val ownText = com.bitchat.android.mosh.ReplyQuote.parse(m.text)?.body ?: m.text
+        com.bitchat.android.ui.MessageActionsSheet(preview = com.bitchat.android.mosh.MessageMarkup.plain(ownText), copyText = ownText, onDismiss = { longFor = null },
+            onReply = { replyTo = groupReplyLine(g, m) },
             onDelete = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) },
             info = null, onInfo = if (m.fromKeyHex == MoshGroups.myKeyHex()) ({ info = m }) else null)
     }
     if (ringSheet) GroupRingSheet(groupId, g.roster.name) { ringSheet = false }
     var confirm by remember { mutableStateOf<String?>(null) } // "clear" or "leave"
     val list = rememberLazyListState()
+    // Replies: each quote resolved against a real earlier message in this group (a typed "↩ name:" gets no box).
+    val quotes = remember(g.messages) { groupQuotes(g, me) }
+    val jumpScope = androidx.compose.runtime.rememberCoroutineScope()
+    val jumpTo: (String) -> Unit = { key ->
+        val i = g.messages.indexOfFirst { it.fromKeyHex + it.id == key }
+        if (i >= 0) jumpScope.launch { list.animateScrollToItem(i) }
+    }
     LaunchedEffect(g.messages.size) { if (g.messages.isNotEmpty()) list.animateScrollToItem(g.messages.size - 1) }
 
     Column(Modifier.fillMaxSize().background(cs.background).imePadding()) {
@@ -253,8 +264,10 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 when {
                     m.kind == GroupMessage.LEFT -> Text("$name left", fontSize = 13.sp, color = cs.onSurfaceVariant,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                    m.fromKeyHex == me -> Bubble(m, null, mine = true, onLong = { longFor = m to "You" }) { info = m }
-                    else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { longFor = m to name }, onTap = null)
+                    m.fromKeyHex == me -> Bubble(m, null, mine = true, onLong = { longFor = m to "You" },
+                        quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) }) { info = m }
+                    else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { longFor = m to name },
+                        quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) }, onTap = null)
                 }
             }
         }
@@ -359,6 +372,34 @@ private fun FindPeopleSheet(g: Group, me: String?, onFind: (String) -> Unit, onD
     }
 }
 
+/** A reply's quote line: the real sender name (other phones resolve it themselves) and the shared snippet. */
+private fun groupReplyLine(g: Group, m: StoredGroupMessage): String {
+    val name = g.roster.members.firstOrNull { it.noiseKeyHex == m.fromKeyHex }?.name ?: "Someone"
+    return "↩ $name: " + com.bitchat.android.mosh.ReplyQuote.snippetOf(m.text)
+}
+
+/** Quotes in this group's messages, by fromKeyHex + id, resolved against real earlier messages. */
+private fun groupQuotes(g: Group, me: String?): Map<String, com.bitchat.android.ui.QuoteView> {
+    val out = HashMap<String, com.bitchat.android.ui.QuoteView>()
+    val seen = ArrayList<Pair<String, String>>()
+    val byKey = HashMap<String, StoredGroupMessage>()
+    for (m in g.messages) {
+        val key = m.fromKeyHex + m.id
+        if (m.kind == GroupMessage.TEXT) {
+            com.bitchat.android.mosh.ReplyQuote.parse(m.text)?.let { p ->
+                com.bitchat.android.mosh.ReplyQuote.resolve(p, seen)?.let { (target, _) ->
+                    val t = byKey.getValue(target)
+                    val who = if (t.fromKeyHex == me) "You" else g.roster.members.firstOrNull { it.noiseKeyHex == t.fromKeyHex }?.name ?: "Someone"
+                    out[key] = com.bitchat.android.ui.QuoteView(who, com.bitchat.android.mosh.ReplyQuote.snippetOf(t.text), target, p.body)
+                }
+            }
+            seen += key to m.text
+            byKey[key] = m
+        }
+    }
+    return out
+}
+
 private fun memberLine(g: Group, me: String?): String {
     val others = g.roster.members.filter { it.noiseKeyHex != me && it.noiseKeyHex !in g.left }.map { it.name }
     return (others + "You").joinToString(", ")
@@ -366,8 +407,12 @@ private fun memberLine(g: Group, me: String?): String {
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Boolean, onLong: () -> Unit, onTap: (() -> Unit)?) {
+private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Boolean, onLong: () -> Unit,
+                   quote: com.bitchat.android.ui.QuoteView? = null, onJump: ((String) -> Unit)? = null, onReply: (() -> Unit)? = null,
+                   onTap: (() -> Unit)?) {
     val view = androidx.compose.ui.platform.LocalView.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val palette = com.bitchat.android.ui.theme.LocalBitchatPalette.current
     val cs = MaterialTheme.colorScheme
     val bg = if (mine) androidx.compose.ui.graphics.lerp(cs.background, cs.primary, 0.16f) else cs.surface
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -376,12 +421,33 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
             MoshAvatar(from.first, m.fromKeyHex, 30.dp)
             Spacer(Modifier.width(8.dp))
         }
-        Column(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp)).background(bg)
+        Column(Modifier.swipeToReply(m.fromKeyHex + m.id, onReply).widthIn(max = 280.dp).width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+            .clip(RoundedCornerShape(18.dp)).background(bg)
             .combinedClickable(onClickLabel = if (onTap != null) "Who has it" else null, onLongClickLabel = "Message actions",
                 onClick = { onTap?.invoke() }, onLongClick = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong() })
             .padding(horizontal = 14.dp, vertical = 8.dp)) {
             if (from != null) Text(from.first, color = from.second, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(m.text, fontSize = 16.sp, color = cs.onSurface)
+            if (quote != null) {
+                androidx.compose.runtime.CompositionLocalProvider(com.bitchat.android.ui.LocalJumpTo provides onJump) {
+                    com.bitchat.android.ui.QuoteBox(quote, if (quote.name == "You") cs.primary else cs.secondary,
+                        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp))
+                }
+            }
+            // Same drawing as private chats: formatting, links you can tap, @names. Taps and long-press still work.
+            val body = remember(m.text, quote, cs.onSurface, cs.secondary) {
+                com.bitchat.android.ui.formatTextMessageBody(
+                    com.bitchat.android.model.BitchatMessage(sender = from?.first ?: "", content = quote?.body ?: m.text,
+                        timestamp = java.util.Date(m.sentAtMs)),
+                    currentUserNickname = "", palette = palette, contentColor = cs.onSurface, linkColor = cs.secondary,
+                    includeTimestamp = false)
+            }
+            com.bitchat.android.core.ui.component.text.AnnotatedClickableText(
+                text = body, annotationTags = listOf("url_click"),
+                onAnnotationClick = { tag, item -> if (tag == "url_click") com.bitchat.android.ui.openMessageUrl(context, item) else false },
+                onLongPress = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong() },
+                onPlainTap = onTap,
+                style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
+            )
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(hhmm(m.sentAtMs), fontSize = 11.sp, color = cs.onSurfaceVariant)
                 if (mine) Ticks(overallDelivery(m.status))
@@ -585,3 +651,4 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
         )
     }
 }
+

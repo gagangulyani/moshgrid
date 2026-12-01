@@ -40,14 +40,9 @@ import com.bitchat.android.model.BitchatMessage
 import com.bitchat.android.model.BitchatMessageType
 
 /** The one-line quote a reply carries as its first line ("↩ Jo: On my way"). */
-fun replyQuote(name: String, m: BitchatMessage): String {
-    val what = when (m.type) {
-        BitchatMessageType.Image -> "Photo"
-        BitchatMessageType.Audio -> "Voice note"
-        else -> m.content.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("↩ ") }.orEmpty()
-    }
-    return "↩ $name: " + (if (what.length > 60) what.take(59) + "…" else what)
-}
+fun replyQuote(name: String, m: BitchatMessage): String =
+    // The receiving phone matches this snippet to the real message (ReplyQuote), so both sides cut it the same way.
+    "↩ $name: " + com.bitchat.android.mosh.ReplyQuote.snippetOf(quotedText(m))
 
 /**
  * Long-press on a message (1.6, like WhatsApp): Reply, Copy, Message info (mine), Delete for me.

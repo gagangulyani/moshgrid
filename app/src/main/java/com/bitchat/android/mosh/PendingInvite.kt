@@ -21,6 +21,9 @@ class PendingInvite(private val store: Store, private val clock: () -> Long) {
         return parts[0].takeIf { it.isNotBlank() }
     }
 
+    /** Erase everything. */
+    @Synchronized fun clear() = store.write(null)
+
     /** The code was looked up (found or refused for good): forget it, unless a newer one replaced it. */
     @Synchronized fun done(code: String) {
         if (peek() == code) store.write(null)

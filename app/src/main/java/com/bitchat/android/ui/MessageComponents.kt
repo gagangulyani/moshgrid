@@ -1,5 +1,11 @@
 package com.bitchat.android.ui
 
+import kotlinx.coroutines.launch
+
+import androidx.compose.runtime.rememberCoroutineScope
+
+import androidx.compose.foundation.layout.IntrinsicSize
+
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -254,8 +260,16 @@ fun MessagesList(
     onNicknameClick: ((String) -> Unit)? = null,
     onMessageLongPress: ((BitchatMessage) -> Unit)? = null,
     onCancelTransfer: ((BitchatMessage) -> Unit)? = null,
-    onImageClick: ((String, List<String>, Int) -> Unit)? = null
+    onImageClick: ((String, List<String>, Int) -> Unit)? = null,
+    /** Swipe right to reply (and a screen reader's Reply action). */
+    onReply: ((BitchatMessage) -> Unit)? = null,
 ) {
+    // Replies: each quote resolved against a real earlier message in this chat (see ReplyUi.resolveQuotes).
+    val myPeerIdForQuotes = meshService.myPeerID
+    val quotes = remember(messages, currentUserNickname, myPeerIdForQuotes) {
+        resolveQuotes(messages, isMine = { it.isFromSelf(currentUserNickname, myPeerIdForQuotes) },
+            nameOf = { splitSuffix(it.sender).first })
+    }
     val resolvedMentionPeerIdentities = mentionPeerIdentities
         ?: rememberMentionPeerIdentities(messages, conversationKey = conversationKey)
 
@@ -344,6 +358,12 @@ fun MessagesList(
     }
 
     val layoutDirection = LocalLayoutDirection.current
+    val jumpScope = rememberCoroutineScope()
+    val jumpTo: (String) -> Unit = { id ->
+        val i = messages.indexOfFirst { it.id == id }
+        if (i >= 0) jumpScope.launch { listState.animateScrollToItem(messages.lastIndex - i) }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalQuotes provides quotes, LocalJumpTo provides jumpTo, LocalReplyTo provides onReply) {
     Box(modifier) {
     LazyColumn(
         state = listState,
@@ -438,6 +458,7 @@ fun MessagesList(
         },
         modifier = Modifier.align(Alignment.TopCenter).padding(top = contentPadding.calculateTopPadding())
     )
+    }
     }
 }
 
@@ -829,6 +850,9 @@ internal fun TextMessageLayout(
     val palette = LocalBitchatPalette.current
     val myPeerId = meshService.myPeerID
     val isSelf = message.isFromSelf(currentUserNickname, myPeerId)
+    // MoshGrid: a reply draws its quote as a box; the text below it is the reply itself.
+    val quote = if (bubbles) LocalQuotes.current[message.id] else null
+    @Suppress("NAME_SHADOWING") val bodyContent = quote?.body ?: bodyContent
     // MoshGrid: a broadcast to several friends (a friend's, or my own copy) shows as an amber bubble, without its prefix.
     val broadcast = remember(message.content, bodyContent, bubbles) {
         if (bubbles && message.isPrivate && bodyContent == message.content) {
@@ -892,6 +916,7 @@ internal fun TextMessageLayout(
             onLongPress = handleLongPress,
             modifier = modifier,
             broadcastLabel = broadcast?.let { b -> b.count?.let { "Broadcast to $it friends" } ?: "Broadcast" },
+            quote = quote,
         )
         return
     }
@@ -976,6 +1001,8 @@ private fun BubbleTextMessageLayout(
     modifier: Modifier = Modifier,
     /** Set for a received broadcast: amber bubble headed by this label. */
     broadcastLabel: String? = null,
+    /** Set for a reply: the quoted message, drawn as a box at the top. */
+    quote: QuoteView? = null,
 ) {
     val palette = LocalBitchatPalette.current
     val haptic = LocalHapticFeedback.current
@@ -989,7 +1016,7 @@ private fun BubbleTextMessageLayout(
     var statusOpen by remember(message.id) { mutableStateOf(false) }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().swipeToReply(message),
         horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
     ) {
         // Cap the bubble at a fraction of the row so long messages wrap instead of touching the
@@ -1040,7 +1067,11 @@ private fun BubbleTextMessageLayout(
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // With a quote, the bubble is as wide as the wider of the quote and the text.
+                Column(
+                    modifier = if (quote != null) Modifier.width(IntrinsicSize.Max) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     // The sender's name heads the first bubble of their run, like classic group
                     // messengers, instead of floating above it. Own bubbles never show a name —
                     // the end side is attribution enough. Continuation bubbles skip it too.
@@ -1085,9 +1116,17 @@ private fun BubbleTextMessageLayout(
                         }
                     }
 
+                    if (quote != null) {
+                        QuoteBox(
+                            quote,
+                            accent = if (quote.name == "You") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.fillMaxWidth().widthIn(max = with(density) { textCapPx.toDp() }).padding(bottom = 4.dp),
+                        )
+                    }
                     Box(
                         modifier = if (isSelf && metaPlan != null) {
-                            Modifier.width(with(density) { metaPlan!!.widthPx.toDp() })
+                            if (quote != null) Modifier.widthIn(min = with(density) { metaPlan!!.widthPx.toDp() }).fillMaxWidth()
+                            else Modifier.width(with(density) { metaPlan!!.widthPx.toDp() })
                         } else {
                             Modifier
                         }

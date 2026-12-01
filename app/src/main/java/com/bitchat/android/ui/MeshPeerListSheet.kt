@@ -1992,14 +1992,19 @@ fun PrivateChatSheet(
                             }
                         },
                         onCancelTransfer = { msg -> viewModel.cancelMediaSend(msg.id) },
-                        onImageClick = { _, all, index -> viewer = all to index }
+                        onImageClick = { _, all, index -> viewer = all to index },
+                        onReply = { m -> if (m.sender != "system") replyTo = m },
                     )
                     actionFor?.let { m ->
                         val mine = m.sender == nickname || m.senderPeerID == viewModel.meshServiceFacade.myPeerID
                         val actions = LocalChatPeerActions.current
                         MessageActionsSheet(
-                            preview = if (m.type == com.bitchat.android.model.BitchatMessageType.Message) m.content else replyQuote(displayName, m),
-                            copyText = m.content.takeIf { m.type == com.bitchat.android.model.BitchatMessageType.Message },
+                            // A reply's own text, without its quote line (WhatsApp copies only the reply).
+                            preview = if (m.type == com.bitchat.android.model.BitchatMessageType.Message)
+                                com.bitchat.android.mosh.MessageMarkup.plain(com.bitchat.android.mosh.ReplyQuote.parse(m.content)?.body ?: m.content)
+                                else replyQuote(displayName, m),
+                            copyText = (com.bitchat.android.mosh.ReplyQuote.parse(m.content)?.body ?: m.content)
+                                .takeIf { m.type == com.bitchat.android.model.BitchatMessageType.Message },
                             onDismiss = { actionFor = null },
                             onReply = { replyTo = m },
                             onDelete = { viewModel.deleteMessageForMe(m.id) },
@@ -2052,7 +2057,8 @@ fun PrivateChatSheet(
                             if (messageText.text.trim().isNotEmpty()) {
                                 // A reply carries a one-line quote of the message as its first line.
                                 val quote = replyTo?.let { r ->
-                                    replyQuote(if (r.sender == nickname) "You" else displayName, r) + "\n"
+                                    // The real name, not "You": the other phone reads this line (and resolves it itself).
+                                    replyQuote(if (r.sender == nickname) nickname else displayName, r) + "\n"
                                 } ?: ""
                                 viewModel.sendMessage(quote + messageText.text.trim()) { accepted ->
                                     if (accepted) {

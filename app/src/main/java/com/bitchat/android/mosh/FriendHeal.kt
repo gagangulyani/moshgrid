@@ -13,7 +13,11 @@ class FriendHeal(private val store: Store, private val clock: () -> Long) {
     interface Store {
         fun removedAt(key: String): Long?
         fun setRemovedAt(key: String, atMs: Long)
+        fun clear()
     }
+
+    /** Erase everything. */
+    fun wipe() = store.clear()
 
     fun onRemovedMe(noiseKeyHex: String, atMs: Long = clock()) = store.setRemovedAt(noiseKeyHex.lowercase(), atMs)
 

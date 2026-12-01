@@ -142,7 +142,7 @@ fun HelpScreen(onClose: () -> Unit) {
                             drawCircle(track)
                             drawArc(MoshColors.Red, startAngle = -90f, sweepAngle = 360f * ring.value, useCenter = true)
                         }
-                        .semantics { role = androidx.compose.ui.semantics.Role.Button; contentDescription = "Help. Hold for $HOLD_SECONDS seconds." }
+                        .semantics { role = androidx.compose.ui.semantics.Role.Button; contentDescription = "Alert. Hold for $HOLD_SECONDS seconds." }
                         .pointerInput(Unit) {
                             detectTapGestures(onPress = { holding = true; tryAwaitRelease(); holding = false })
                         },

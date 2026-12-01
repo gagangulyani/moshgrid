@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
 import com.bitchat.android.model.BitchatMessage
@@ -482,6 +484,12 @@ internal fun isUnannouncedNickname(displayName: String): Boolean {
  *    paragraphs was the single biggest source of visual noise in the old layout; the mention
  *    chip carries that emphasis instead.
  */
+/**
+ * MoshGrid: WhatsApp-style formatting (see MessageMarkup). The text is drawn line by line: a bullet,
+ * number or quote prefix, a code block line as is, and otherwise links / @mentions / geohashes as before
+ * with *bold* _italic_ ~strike~ `code` applied only to the plain text between them (so a marker never
+ * leaks into a link or a name). What was sent is unchanged.
+ */
 private fun appendIOSFormattedContent(
     builder: AnnotatedString.Builder,
     content: String,
@@ -490,6 +498,65 @@ private fun appendIOSFormattedContent(
     contentColor: Color,
     linkColor: Color,
     mentionPeerIdentities: Map<String, PeerIdentity>,
+) {
+    val lines = com.bitchat.android.mosh.MessageMarkup.lines(content.trimEnd('\n'))
+    lines.forEachIndexed { i, line ->
+        if (i > 0) builder.append("\n")
+        val base = SpanStyle(color = contentColor, fontSize = BASE_FONT_SIZE.sp, fontWeight = FontWeight.Normal)
+        when (line.kind) {
+            com.bitchat.android.mosh.MessageMarkup.Kind.CODE -> {
+                builder.pushStyle(base.copy(fontFamily = FontFamily.Monospace, background = contentColor.copy(alpha = 0.08f)))
+                builder.append(line.body)
+                builder.pop()
+            }
+            com.bitchat.android.mosh.MessageMarkup.Kind.QUOTE -> {
+                // Muted and indented, like WhatsApp's quote; no bar glyph (screen readers would read it).
+                val quoteColor = contentColor.copy(alpha = 0.7f)
+                builder.append("   ")
+                appendTokens(builder, line.body, currentUserNickname, palette, quoteColor, linkColor, mentionPeerIdentities,
+                    plainBase = base.copy(color = quoteColor, fontStyle = FontStyle.Italic))
+            }
+            else -> {
+                if (line.prefix.isNotEmpty()) {
+                    builder.pushStyle(base.copy(fontWeight = FontWeight.Bold))
+                    builder.append(line.prefix)
+                    builder.pop()
+                }
+                appendTokens(builder, line.body, currentUserNickname, palette, contentColor, linkColor, mentionPeerIdentities, base)
+            }
+        }
+    }
+}
+
+/** Plain text with inline markup: *bold* _italic_ ~strike~ `code` ```mono```. */
+private fun appendInlineMarkup(builder: AnnotatedString.Builder, text: String, base: SpanStyle) {
+    val r = com.bitchat.android.mosh.MessageMarkup.inline(text)
+    val start = builder.length
+    builder.pushStyle(base)
+    builder.append(r.text)
+    builder.pop()
+    for (span in r.spans) {
+        val style = when (span.style) {
+            com.bitchat.android.mosh.MessageMarkup.Style.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
+            com.bitchat.android.mosh.MessageMarkup.Style.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+            com.bitchat.android.mosh.MessageMarkup.Style.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+            com.bitchat.android.mosh.MessageMarkup.Style.CODE ->
+                SpanStyle(fontFamily = FontFamily.Monospace, background = (base.color).copy(alpha = 0.10f))
+            com.bitchat.android.mosh.MessageMarkup.Style.MONO -> SpanStyle(fontFamily = FontFamily.Monospace)
+        }
+        builder.addStyle(style, start + span.start, start + span.end)
+    }
+}
+
+private fun appendTokens(
+    builder: AnnotatedString.Builder,
+    content: String,
+    currentUserNickname: String,
+    palette: BitchatPalette,
+    contentColor: Color,
+    linkColor: Color,
+    mentionPeerIdentities: Map<String, PeerIdentity>,
+    plainBase: SpanStyle,
 ) {
     val hashtagPattern = "#([a-zA-Z0-9_]+)".toRegex()
     
@@ -531,7 +598,11 @@ private fun appendIOSFormattedContent(
     // Add URL matches (http/https/www/bare domains). Exclude overlaps with mentions.
     val urlMatches = MessageSpecialParser.findUrls(content)
     for (um in urlMatches) {
-        val range = um.start until um.endExclusive
+        // "*https://x.com/a*": the link must not swallow the closing marker.
+        val opener = content.getOrNull(um.start - 1)
+        val end = if (opener != null && opener in "*_~" && um.endExclusive - 1 > um.start && content[um.endExclusive - 1] == opener)
+            um.endExclusive - 1 else um.endExclusive
+        val range = um.start until end
         if (!overlapsMention(range)) {
             allMatches.add(range to "url")
         }
@@ -556,11 +627,7 @@ private fun appendIOSFormattedContent(
     
     allMatches.sortBy { it.first.first }
 
-    val plainStyle = SpanStyle(
-        color = contentColor,
-        fontSize = BASE_FONT_SIZE.sp,
-        fontWeight = FontWeight.Normal
-    )
+    val plainStyle = plainBase
     val linkStyle = SpanStyle(
         color = linkColor,
         fontSize = BASE_FONT_SIZE.sp,
@@ -574,11 +641,7 @@ private fun appendIOSFormattedContent(
         // Add text before match
         if (lastEnd < range.first) {
             val beforeText = content.substring(lastEnd, range.first)
-            if (beforeText.isNotEmpty()) {
-                builder.pushStyle(plainStyle)
-                builder.append(beforeText)
-                builder.pop()
-            }
+            if (beforeText.isNotEmpty()) appendInlineMarkup(builder, beforeText, plainStyle)
         }
         
         // Add styled match
@@ -679,8 +742,6 @@ private fun appendIOSFormattedContent(
     // Add remaining text
     if (lastEnd < content.length) {
         val remainingText = content.substring(lastEnd)
-        builder.pushStyle(plainStyle)
-        builder.append(remainingText)
-        builder.pop()
+        appendInlineMarkup(builder, remainingText, plainStyle)
     }
 }

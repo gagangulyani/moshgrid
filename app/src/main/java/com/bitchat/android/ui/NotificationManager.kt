@@ -256,10 +256,11 @@ class NotificationManager(
         )
 
         // Build notification content
+        val shown = com.bitchat.android.mosh.MessageMarkup.preview(latestNotification.messageContent)
         val contentText = if (messageCount == 1) {
-            latestNotification.messageContent
+            shown
         } else {
-            "${latestNotification.messageContent} (+${messageCount - 1} more)"
+            "$shown (+${messageCount - 1} more)"
         }
 
         val contentTitle = if (messageCount == 1) {

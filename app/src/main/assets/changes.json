@@ -5,10 +5,10 @@
    "date": "2026-12-02",
    "highlights": [
     "Find a friend in the last few metres: signal strength, turn to find, and make their phone flash",
-    "Broadcast: one message to the friends you tick, on its own page",
-    "Messages take the best nearby path, and the internet if it stalls",
-    "Wi-Fi Aware: a second way to reach friends nearby, light on battery",
-    "Invites survive installing, Alert moves to the top of Find, and day dividers in chats"
+    "WhatsApp-style chats: bold, lists and quotes, links you can tap, and real replies",
+    "Broadcast to friends, and messages that switch to the internet if Bluetooth stalls",
+    "Alert moves to the top of Find and rings for a full minute on friends' phones",
+    "Invites survive installing, and safer friend requests nearby"
    ],
    "details": [
     "Close-range Find: GPS can't point the last 20 m, so inside that Find switches to the Bluetooth signal from your friend: Very close, Close, Nearby, with Getting warmer or colder as you walk. The compass no longer points at friends that close; they sit in the middle ring.",
@@ -21,6 +21,13 @@
     "Invited before you had MoshGrid? Downloading from the invite page copies the invite; after installing, tap Got an invite link? Paste it (People, or the last setup step). The page stays open, so Open in MoshGrid works too. A short invite opened with no signal is kept and opened once signal is back.",
     "Help is now Alert, at the top right of Find instead of floating over the compass and map. It rings your friends, not emergency services.",
     "Chats show Today, Yesterday or the date where a new day starts.",
+    "Formatting like WhatsApp: *bold*, _italic_, ~strikethrough~, `code`, and lines starting with - or 1. become lists, > a quote. Other apps see the text as typed.",
+    "Replies: swipe a message right (or long-press, Reply). The reply shows the message it answers in a box; tap the box to jump to it.",
+    "Links in messages look like links and open with a tap, in group chats too.",
+    "Safer nearby requests: when someone nearby says they scanned your code, Add back asks first and shows their key, since anyone nearby could claim that.",
+    "A friend request accepted with no signal now completes itself the next time your phones meet.",
+    "Rejoin a group: if the creator adds you back after removing you, the group opens again. A group you left stays closed.",
+    "If notifications are off, MoshGrid says so, since you'd miss friends' Alerts.",
     "Fixed: a message carried across from Wi-Fi Aware to Bluetooth (or back) could make the other link restart its encryption."
    ]
   },

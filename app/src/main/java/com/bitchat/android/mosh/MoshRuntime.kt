@@ -79,6 +79,11 @@ object MoshRuntime {
         val heal = FriendHeal(object : FriendHeal.Store {
             override fun removedAt(key: String): Long? = helpPrefs.getLong("mosh_removed_me_$key", -1L).takeIf { it >= 0 }
             override fun setRemovedAt(key: String, atMs: Long) { helpPrefs.edit().putLong("mosh_removed_me_$key", atMs).apply() }
+            override fun clear() {
+                val e = helpPrefs.edit()
+                helpPrefs.all.keys.filter { it.startsWith("mosh_removed_me_") }.forEach { e.remove(it) }
+                e.apply()
+            }
         }, System::currentTimeMillis)
         friendHeal = heal
         MoshInbox.fromWaiting = { from, type, madeAt ->
@@ -183,6 +188,8 @@ object MoshRuntime {
             broadcasts.wipe()
             ProfilePhotos.wipe()
             MoshInvites.wipe()
+            friendHeal?.wipe()
+            MoshFlash.wipe()
             OfflineMaps.wipe(app)
             HelpNotifier.cancel(app, store.activeHelp.value.keys)
             store.wipe()

@@ -46,6 +46,12 @@ class PendingInviteTest {
         assertEquals("ABCD2345", pending.peek())
     }
 
+    @Test fun `erase everything forgets a waiting invite`() {
+        pending.keep("K7QX2M9P")
+        pending.clear()
+        assertNull(pending.peek())
+    }
+
     @Test fun `a broken stored value is ignored`() {
         saved["p"] = "garbage"
         assertNull(pending.peek())
