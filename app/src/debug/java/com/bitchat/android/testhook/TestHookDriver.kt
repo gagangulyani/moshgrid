@@ -233,7 +233,12 @@ object TestHookDriver {
             "scan_qr" -> {
                 val qr = com.bitchat.android.services.VerificationService.verifyScannedQR(intent.requiredString("qr"))
                 val vm = com.bitchat.android.ui.ChatViewModel.currentRef?.get()
-                if (qr == null || vm == null) err("scan_qr", "bad QR or no chat model") else ok("scan_qr").put("added", vm.addFriendFromQr(qr))
+                if (qr == null || vm == null) err("scan_qr", "bad QR or no chat model") else {
+                    // Diagnostic: is the scanned phone still listed as a Bluetooth peer (the in-person path)?
+                    val listed = vm.connectedPeers.value.any { pid ->
+                        vm.meshServiceFacade.getPeerInfo(pid)?.noisePublicKey?.joinToString("") { "%02x".format(it) }.equals(qr.noiseKeyHex, ignoreCase = true) }
+                    ok("scan_qr").put("listed_nearby", listed).put("added", vm.addFriendFromQr(qr))
+                }
             }
             "ring" -> {
                 val r = com.bitchat.android.mosh.MoshRings.ring(context, intent.requiredString("peer"))

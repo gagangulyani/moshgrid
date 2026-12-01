@@ -1322,8 +1322,19 @@ class ChatViewModel(
      * MoshGrid: add the friend whose code I scanned. Over Bluetooth when they're connected (proves both keys),
      * else over the internet (1.6, ADDED_QR). False only when neither works.
      */
-    fun addFriendFromQr(qr: VerificationService.VerificationQR): Boolean =
-        beginQRVerification(qr) || com.bitchat.android.mosh.MoshInvites.addFromQr(getApplication(), qr)
+    fun addFriendFromQr(qr: VerificationService.VerificationQR): Boolean {
+        // A phone seen earlier stays listed after it walks away or my Bluetooth goes off: only "connected now" counts.
+        val target = qr.noiseKeyHex.lowercase()
+        val meshConnected = state.getConnectedPeersValue().any { pid ->
+            val info = mesh.getPeerInfo(pid)
+            info?.isConnected == true && info.noisePublicKey?.joinToString("") { "%02x".format(it) } == target
+        }
+        val app = getApplication<Application>()
+        val bluetoothOn = runCatching { app.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled == true }.getOrDefault(false) &&
+            (!com.bitchat.android.mosh.MoshRuntime.isInitialised || com.bitchat.android.mosh.MoshRuntime.prefs.bluetooth)
+        return (qrAddOverBluetooth(meshConnected, bluetoothOn) && beginQRVerification(qr)) ||
+            com.bitchat.android.mosh.MoshInvites.addFromQr(app, qr)
+    }
 
     // MARK: - Debug and Troubleshooting
     
@@ -1816,3 +1827,6 @@ class ChatViewModel(
 
 
 }
+
+/** MoshGrid: add a scanned friend the in-person way only when they're connected now and my Bluetooth is on. */
+internal fun qrAddOverBluetooth(meshConnected: Boolean, bluetoothOn: Boolean): Boolean = meshConnected && bluetoothOn
