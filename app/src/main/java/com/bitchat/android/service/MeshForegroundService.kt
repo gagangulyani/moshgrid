@@ -239,7 +239,11 @@ class MeshForegroundService : Service() {
         ensureMeshStarted()
         // MoshGrid: share location with friends and keep the heartbeat while the mesh runs
         // (after promotion: Android's foreground deadline includes onCreate()).
-        moshTicker.start()
+        try {
+            moshTicker.start()
+        } catch (e: Exception) {
+            Log.e("MeshForegroundService", "Failed to start MoshGrid ticker: ${e.javaClass.simpleName}")
+        }
         return START_STICKY
     }
 

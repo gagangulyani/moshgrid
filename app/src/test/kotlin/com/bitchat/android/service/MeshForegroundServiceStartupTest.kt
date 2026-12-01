@@ -27,7 +27,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31, 34], application = Application::class)
+@Config(sdk = [32, 35], application = Application::class)
 class MeshForegroundServiceStartupTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 

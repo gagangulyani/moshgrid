@@ -115,6 +115,16 @@ class MainActivity : OrientationAwareActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) takeOpenFindRequest(intent)
+        // An observer, not onStart(): inside onStart() the lifecycle still reads CREATED, so the
+        // best-effort start would only defer itself again. Every time the app comes to the front,
+        // not just on create: a service started from the background (after a reboot or update)
+        // gets location access back only while the app is open.
+        lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                val onboarded = runCatching { mainViewModel.onboardingState.value == OnboardingState.COMPLETE }.getOrDefault(false)
+                if (pendingMeshForegroundServiceStart || onboarded) startMeshForegroundServiceBestEffort()
+            }
+        })
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             this.setRecentsScreenshotEnabled(false)
         }
@@ -815,14 +825,6 @@ class MainActivity : OrientationAwareActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        // Every time the app comes to the front, not just on create: a service started from the
-        // background (after a reboot or update) gets location access back only while the app is open.
-        if (pendingMeshForegroundServiceStart || mainViewModel.onboardingState.value == OnboardingState.COMPLETE) {
-            startMeshForegroundServiceBestEffort()
-        }
-    }
     
     override fun onResume() {
         super.onResume()

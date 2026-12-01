@@ -19,7 +19,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31, 34], application = Application::class)
+@Config(sdk = [32, 35], application = Application::class)
 class MainActivityForegroundServiceRetryRobolectricTest {
     @Before
     fun setUp() {

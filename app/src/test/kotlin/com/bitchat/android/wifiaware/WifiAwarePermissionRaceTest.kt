@@ -38,7 +38,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [32, 34], application = Application::class)
+@Config(sdk = [32, 35], application = Application::class)
 class WifiAwarePermissionRaceTest {
     @Test
     fun `permission revoked after attach is checked before discovery`() = withService { service, callback, session, scheduler ->
