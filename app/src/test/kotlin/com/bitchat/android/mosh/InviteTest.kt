@@ -47,7 +47,7 @@ class InviteTest {
         val hex = MoshCodec.encode(p).data.joinToString("") { "%02x".format(it) }
         assertEquals("01" + "00" + "000102030405060708090a0b0c0d0e0f" + priya + priyaNostr + "05" + "5072697961" + "0102030405060708", hex)
         assertEquals(p, MoshCodec.decode(MoshCodec.encode(p)))
-        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(FriendInvite(3, token, priya, priyaNostr, "Priya", 1))))
+        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(FriendInvite(4, token, priya, priyaNostr, "Priya", 1))))   // unknown kind (3 is ADDED_QR since 1.6)
         assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(FriendInvite(0, token, priya, priyaNostr, "", 1))))
         assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(FriendInvite(0, token, priya, priyaNostr, "Priya", 0))))
     }
