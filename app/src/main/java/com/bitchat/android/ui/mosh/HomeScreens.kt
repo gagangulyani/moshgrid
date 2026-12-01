@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.repeatOnLifecycle
 import com.bitchat.android.model.DeliveryStatus
 import com.bitchat.android.mosh.FriendStatus
 import com.bitchat.android.mosh.MoshRuntime
@@ -552,6 +553,38 @@ fun NetworkScreen(chatViewModel: ChatViewModel) {
             "With signal, they also go over the internet, locked so only your friend can read them.",
             "Anything that can't get through yet waits and is sent when a route appears.",
         ))
+        FriendPathsSection()
+    }
+}
+
+/** "Friends": how each mutual friend would be reached right now. Refreshes every 5 s while the screen is resumed. */
+@Composable
+private fun FriendPathsSection() {
+    val cs = MaterialTheme.colorScheme
+    var rows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val router = com.bitchat.android.services.MessageRouter.tryGetInstance()
+                    MoshRuntime.mutualFriends().map { f ->
+                        val order = router?.let {
+                            com.bitchat.android.services.PathChooser.order(it.linkSnapshot(f.peerID, f.noiseKeyHex))
+                        } ?: emptyList()
+                        f.displayName to com.bitchat.android.mosh.PathLabels.label(order)
+                    }
+                }
+                kotlinx.coroutines.delay(5_000)
+            }
+        }
+    }
+    if (rows.isEmpty()) return
+    Text("Friends", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
+    rows.forEach { (name, label) ->
+        Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
+            Text("$name: $label", fontSize = 15.sp, color = cs.onSurfaceVariant)
+        }
     }
 }
 
