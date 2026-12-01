@@ -776,6 +776,9 @@ class MeshCore(
         sendNoisePayloadToPeer(payload, peerID)
     }
 
+    /** Noise-encrypt [payload] for [recipientPeerID] and send it over this core's transport. */
+    fun sendNoisePayload(payload: NoisePayload, recipientPeerID: String) = sendNoisePayloadToPeer(payload, recipientPeerID)
+
     private fun sendNoisePayloadToPeer(payload: NoisePayload, recipientPeerID: String) {
         scope.launch {
             try {

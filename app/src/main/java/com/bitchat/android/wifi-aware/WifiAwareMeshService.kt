@@ -1454,6 +1454,16 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
     }
 
     /**
+     * MoshGrid payloads (Help, location, meeting points, Ring, invites, groups) over Wi-Fi Aware,
+     * Noise-encrypted like the Bluetooth path. Only MoshGrid types pass this door.
+     */
+    override fun sendMoshPayload(payload: com.bitchat.android.model.NoisePayload, recipientPeerID: String): Boolean {
+        if (!com.bitchat.android.mosh.MoshCodec.isMoshType(payload.type)) return false
+        meshCore.sendNoisePayload(payload, recipientPeerID)
+        return true
+    }
+
+    /**
      * Sends a private encrypted message to a specific peer.
      *
      * @param content            The message text
