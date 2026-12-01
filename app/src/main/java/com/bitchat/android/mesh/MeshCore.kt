@@ -109,6 +109,8 @@ class MeshCore(
         )
     }
     private val securityManager = SecurityManager(encryptionService, myPeerID)
+    /** Opens private packets sealed under this core's sessions when they arrive on another transport. */
+    val noiseOpener = CrossTransportNoise.Opener { data, peer -> securityManager.decryptFromPeer(data, peer) }
     private val messageHandler = MessageHandler(myPeerID, context.applicationContext)
     private val packetProcessor = PacketProcessor(myPeerID)
     private data class VoiceFrameRequest(val recipientPeerID: String?, val payload: ByteArray)
@@ -128,6 +130,7 @@ class MeshCore(
             for (request in voiceFrameQueue) dispatchVoiceFrame(request)
         }
         messageHandler.packetProcessor = packetProcessor
+        messageHandler.transportId = transport.id
         peerManager.isPeerDirectlyConnected = { peerID -> directPeers.contains(peerID) }
         setupDelegates()
 

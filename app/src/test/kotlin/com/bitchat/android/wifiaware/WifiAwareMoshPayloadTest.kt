@@ -9,6 +9,8 @@ import com.bitchat.android.mesh.FragmentingPacketSender
 import com.bitchat.android.mesh.MeshCore
 import com.bitchat.android.model.NoisePayload
 import com.bitchat.android.model.NoisePayloadType
+import com.bitchat.android.wifiaware.WifiAwareConnectionTracker
+import com.bitchat.android.wifiaware.SyncedSocket
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,11 +54,34 @@ class WifiAwareMoshPayloadTest {
 
     private fun service() = WifiAwareMeshService(ApplicationProvider.getApplicationContext<Application>())
 
+    /** Puts a live link and an established session to [friend] in place, as after a real connect. */
+    private fun linked(s: WifiAwareMeshService): WifiAwareMeshService {
+        val field = WifiAwareMeshService::class.java.getDeclaredField("connectionTracker").apply { isAccessible = true }
+        val tracker = field.get(s) as WifiAwareConnectionTracker
+        tracker.peerSockets[friend] = Mockito.mock(SyncedSocket::class.java)
+        whenever(core.constructed().single().hasEstablishedSession(friend)).thenReturn(true)
+        return s
+    }
+
     @Test fun `Wi-Fi Aware sends MoshGrid payloads, encrypted by the shared core`() {
-        val s = service()
+        val s = linked(service())
         val help = NoisePayload(NoisePayloadType.HELP, byteArrayOf(1))
         assertTrue(s.sendMoshPayload(help, friend))
         verify(core.constructed().single()).sendNoisePayload(eq(help), eq(friend))
+    }
+
+    @Test fun `with no link to the friend it says no, so the caller falls back to Bluetooth`() {
+        val s = service()
+        whenever(core.constructed().single().hasEstablishedSession(friend)).thenReturn(true)
+        assertFalse(s.sendMoshPayload(NoisePayload(NoisePayloadType.HELP, byteArrayOf(1)), friend))
+        verify(core.constructed().single(), never()).sendNoisePayload(any(), any())
+    }
+
+    @Test fun `with a link but no session yet it says no`() {
+        val s = linked(service())
+        whenever(core.constructed().single().hasEstablishedSession(friend)).thenReturn(false)
+        assertFalse(s.sendMoshPayload(NoisePayload(NoisePayloadType.HELP, byteArrayOf(1)), friend))
+        verify(core.constructed().single(), never()).sendNoisePayload(any(), any())
     }
 
     @Test fun `other Noise types do not go through this door`() {

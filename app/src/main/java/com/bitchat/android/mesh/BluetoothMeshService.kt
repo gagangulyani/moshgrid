@@ -107,6 +107,9 @@ class BluetoothMeshService(private val context: Context) : TransportBridgeServic
         )
     }
     private val securityManager = SecurityManager(encryptionService, myPeerID)
+    override val noiseOpener = com.bitchat.android.mesh.CrossTransportNoise.Opener { data, peer ->
+        securityManager.decryptFromPeer(data, peer)
+    }
     private val messageHandler = MessageHandler(myPeerID, context.applicationContext)
     internal val connectionManager = BluetoothConnectionManager(context, myPeerID, fragmentManager) // Made internal for access
     private val packetProcessor = PacketProcessor(myPeerID)
@@ -137,6 +140,7 @@ class BluetoothMeshService(private val context: Context) : TransportBridgeServic
         VerificationService.configure(encryptionService)
         setupDelegates()
         messageHandler.packetProcessor = packetProcessor
+        messageHandler.transportId = "BLE"
         //startPeriodicDebugLogging()
 
         // Flush queued private messages as soon as a BLE Noise session authenticates,

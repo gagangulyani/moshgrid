@@ -40,6 +40,9 @@ object TransportBridgeService {
          */
         suspend fun sendAndReport(packet: RoutedPacket): Boolean = false
 
+        /** Opens private packets sealed under this transport's Noise sessions (see CrossTransportNoise). */
+        val noiseOpener: com.bitchat.android.mesh.CrossTransportNoise.Opener? get() = null
+
         /**
          * Send a packet to a specific peer via this transport (optional).
          */
@@ -67,7 +70,8 @@ object TransportBridgeService {
      */
     fun register(id: String, layer: TransportLayer) {
         Log.i(TAG, "Registering transport layer: $id")
-        transports[id] = layer
+        transports.put(id, layer)?.noiseOpener?.let { com.bitchat.android.mesh.CrossTransportNoise.unregister(id, it) }
+        layer.noiseOpener?.let { com.bitchat.android.mesh.CrossTransportNoise.register(id, it) }
     }
 
     /**
@@ -75,7 +79,7 @@ object TransportBridgeService {
      */
     fun unregister(id: String) {
         Log.i(TAG, "Unregistering transport layer: $id")
-        transports.remove(id)
+        transports.remove(id)?.noiseOpener?.let { com.bitchat.android.mesh.CrossTransportNoise.unregister(id, it) }
     }
 
     /**

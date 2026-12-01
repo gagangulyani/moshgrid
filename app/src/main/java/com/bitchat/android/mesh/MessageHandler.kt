@@ -38,6 +38,9 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
     // Reference to PacketProcessor for recursive packet handling
     var packetProcessor: PacketProcessor? = null
 
+    /** The owning transport's ID ("BLE", "WIFI"); lets a bridged copy be opened by the other transport's session. */
+    var transportId: String? = null
+
     // Coroutines
     private val handlerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -66,12 +69,20 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
         }
 
         try {
-            // Decrypt the message using the Noise service
-            val decryption = delegate?.decryptFromPeer(packet.payload, peerID)
-            if (decryption == null) {
-                Log.w(TAG, "Failed to decrypt Noise message from $peerID - may need handshake")
-                registerDecryptFailure(peerID)
-                return false
+            // Decrypt with this transport's session, or with another transport's when the packet
+            // was bridged across (each transport keeps its own sessions; see CrossTransportNoise).
+            val packetKey = "$peerID-${com.bitchat.android.sync.PacketIdUtil.computeIdHex(packet)}"
+            val outcome = CrossTransportNoise.open(transportId, packetKey, packet.payload, peerID) { data, sender ->
+                delegate?.decryptFromPeer(data, sender)
+            }
+            val decryption = when (outcome) {
+                is CrossTransportNoise.Outcome.Opened -> outcome.result
+                CrossTransportNoise.Outcome.Duplicate -> return true
+                CrossTransportNoise.Outcome.Failed -> {
+                    Log.w(TAG, "Failed to decrypt Noise message from $peerID - may need handshake")
+                    registerDecryptFailure(peerID)
+                    return false
+                }
             }
             consecutiveDecryptFailures.remove(peerID)
             val decryptedData = decryption.plaintext

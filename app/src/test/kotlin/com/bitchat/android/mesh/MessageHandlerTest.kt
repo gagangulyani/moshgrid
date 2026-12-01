@@ -55,6 +55,7 @@ class MessageHandlerTest {
     @Before
     fun setup() {
         MeshGraphService.resetForTesting()
+        CrossTransportNoise.resetForTesting()
         handler = MessageHandler(myPeerID, RuntimeEnvironment.getApplication())
         delegate = mock()
         handler.delegate = delegate
@@ -71,6 +72,7 @@ class MessageHandlerTest {
     @After
     fun tearDown() {
         MeshGraphService.resetForTesting()
+        CrossTransportNoise.resetForTesting()
     }
 
     @Test
@@ -409,6 +411,24 @@ class MessageHandlerTest {
 
         verify(delegate, never()).removeNoiseSession(any())
         verify(delegate, never()).initiateNoiseHandshake(any())
+    }
+
+    @Test
+    fun `a copy sealed under the other transport's session is opened and never counted as a failure`() = runBlocking {
+        val plaintext = NoisePayload(NoisePayloadType.DELIVERED, "id-x".toByteArray()).encode()
+        CrossTransportNoise.register("WIFI") { _, _ -> NoiseDecryptionResult(plaintext, authenticatedSession) }
+        handler.transportId = "BLE"
+        whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(null)
+        whenever(delegate.hasNoiseSession(peerID)).thenReturn(true)
+
+        repeat(4) { i ->
+            val packet = encryptedPacket().copy(payload = byteArrayOf(i.toByte()))
+            assertTrue(handler.handleNoiseEncrypted(RoutedPacket(packet, peerID, "direct-link")))
+        }
+
+        verify(delegate, never()).removeNoiseSession(any())
+        verify(delegate, never()).initiateNoiseHandshake(any())
+        verify(delegate, org.mockito.kotlin.times(4)).onDeliveryAckReceived("id-x", peerID)
     }
 
     @Test

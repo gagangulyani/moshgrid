@@ -104,6 +104,8 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
     private val powerManager = com.bitchat.android.mesh.PowerManager.getInstance(context.applicationContext)
     private val wifiTransport = WifiAwareTransport()
     private lateinit var meshCore: MeshCore
+    override val noiseOpener: com.bitchat.android.mesh.CrossTransportNoise.Opener?
+        get() = if (::meshCore.isInitialized) meshCore.noiseOpener else null
     private lateinit var fragmentingSender: FragmentingPacketSender
 
     // Service-level notification manager for background (no-UI) DMs
@@ -898,6 +900,7 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
         if (connectionTracker.hasPendingDataPathRequest(peerId)) {
             return
         }
+        if (!claimLinkSlot(peerId)) return
         if (!connectionTracker.addPendingConnection(peerId)) {
             return
         }
@@ -1118,6 +1121,7 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
         if (connectionTracker.hasPendingDataPathRequest(peerId)) {
             return
         }
+        if (!claimLinkSlot(peerId)) return
         if (!connectionTracker.addPendingConnection(peerId)) {
             return
         }
@@ -1419,6 +1423,32 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
         }
     }
 
+    private val linkBudgetLock = Any()
+
+    /**
+     * Applies [AwareLinkBudget] before a link to [peerId] is opened (server or client side).
+     * Discovery pings keep flowing either way; only the data link is held back.
+     */
+    private fun claimLinkSlot(peerId: String): Boolean = synchronized(linkBudgetLock) {
+        val linked = connectionTracker.peerSockets.keys.toSet()
+        val opening = connectionTracker.pendingDataPathPeerIds(peerId)
+        when (val decision = AwareLinkBudget.decide(peerId, linked, opening, ::isFriendPeer)) {
+            AwareLinkBudget.Decision.Open -> true
+            AwareLinkBudget.Decision.Refuse -> {
+                Log.d(TAG, "Link budget full (${AwareLinkBudget.MAX_LINKS}); not linking ${peerId.take(8)}")
+                false
+            }
+            is AwareLinkBudget.Decision.OpenEvicting -> {
+                Log.i(TAG, "Friend ${peerId.take(8)} takes the link held by ${decision.victim.take(8)}")
+                handlePeerDisconnection(decision.victim, connectionTracker.getSocketForPeer(decision.victim))
+                true
+            }
+        }
+    }
+
+    private fun isFriendPeer(peerId: String): Boolean =
+        runCatching { com.bitchat.android.mosh.MoshRuntime.friends.isFriend(peerId) }.getOrDefault(false)
+
     private fun handlePeerDisconnection(initialId: String, socket: SyncedSocket? = null) {
         serviceScope.launch {
             // Check if this socket is the current active one before nuking the session
@@ -1459,6 +1489,10 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
      */
     override fun sendMoshPayload(payload: com.bitchat.android.model.NoisePayload, recipientPeerID: String): Boolean {
         if (!com.bitchat.android.mosh.MoshCodec.isMoshType(payload.type)) return false
+        // Say no unless a direct link and a session exist, so the caller falls back to Bluetooth
+        // instead of losing the payload into a closed or half-open link.
+        if (connectionTracker.getSocketForPeer(recipientPeerID) == null) return false
+        if (!meshCore.hasEstablishedSession(recipientPeerID)) return false
         meshCore.sendNoisePayload(payload, recipientPeerID)
         return true
     }
