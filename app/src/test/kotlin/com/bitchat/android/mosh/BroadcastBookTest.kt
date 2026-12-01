@@ -3,6 +3,7 @@ package com.bitchat.android.mosh
 import android.content.Context
 import com.bitchat.android.model.DeliveryStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,6 +61,57 @@ class BroadcastBookTest {
             "m5" to DeliveryStatus.Failed("no route"),
         )
         assertEquals(3, gotIt(b) { status[it] })
+    }
+
+    @Test
+    fun records_once_every_send_settles_with_the_ids_that_arrived() {
+        val s = BroadcastSends(listOf("a", "b", "c"))
+        assertNull(s.settle("a", "m1"))
+        assertNull(s.settle("b", null))
+        assertNull(s.settle("a", "dup"))  // a second result for the same friend is ignored
+        assertEquals(BroadcastSends.Outcome(mapOf("a" to "m1", "c" to "m3"), notSent = listOf("b")), s.settle("c", "m3"))
+        assertNull(s.settle("c", "again"))  // settles only once
+    }
+
+    @Test
+    fun nothing_sent_is_an_outcome_with_no_ids() {
+        val s = BroadcastSends(listOf("a", "b"))
+        s.settle("a", null)
+        assertEquals(BroadcastSends.Outcome(emptyMap(), notSent = listOf("a", "b")), s.settle("b", null))
+    }
+
+    @Test
+    fun not_sent_line_names_one_or_two_and_counts_more() {
+        assertNull(notSentLine(emptyList()))
+        assertEquals("Not sent to Ben", notSentLine(listOf("Ben")))
+        assertEquals("Not sent to Ben and Jo", notSentLine(listOf("Ben", "Jo")))
+        assertEquals("Not sent to 3 friends", notSentLine(listOf("Ben", "Jo", "Kai")))
+    }
+
+    @Test
+    fun meta_counts_got_it_when_every_status_is_known() {
+        val b = BroadcastBook.Broadcast("hi", 0L, mapOf("a" to "m1", "b" to "m2"))
+        val status = mapOf("m1" to DeliveryStatus.Read("a", Date(1)), "m2" to DeliveryStatus.Sent)
+        assertEquals("To 2 · 1 got it · 20:14", broadcastMeta(b, "20:14") { status[it] })
+    }
+
+    @Test
+    fun meta_leaves_out_got_it_when_a_status_is_unknown() {
+        val b = BroadcastBook.Broadcast("hi", 0L, mapOf("a" to "m1", "b" to "m2"))
+        val status = mapOf("m1" to DeliveryStatus.Read("a", Date(1)))
+        assertEquals("To 2 · 20:14", broadcastMeta(b, "20:14") { status[it] })
+    }
+
+    @Test
+    fun recent_is_cached_until_a_broadcast_is_added() {
+        val p = prefs()
+        val book = BroadcastBook(p) { 5L }
+        book.add("one", mapOf("a" to "m1"))
+        // Another writer changing the store underneath is not re-read: the book keeps its own copy.
+        p.edit().putString("broadcasts_v1", "{not json").commit()
+        assertEquals(listOf("one"), book.recent().map { it.text })
+        book.add("two", mapOf("a" to "m2"))
+        assertEquals(listOf("one", "two"), book.recent().map { it.text })
     }
 
     @Test

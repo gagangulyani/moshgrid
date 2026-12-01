@@ -829,9 +829,9 @@ internal fun TextMessageLayout(
     val palette = LocalBitchatPalette.current
     val myPeerId = meshService.myPeerID
     val isSelf = message.isFromSelf(currentUserNickname, myPeerId)
-    // MoshGrid: a friend's broadcast to several friends shows as an amber bubble, without its prefix.
-    val broadcast = remember(message.content, bodyContent, bubbles, isSelf) {
-        if (bubbles && message.isPrivate && !isSelf && bodyContent == message.content) {
+    // MoshGrid: a broadcast to several friends (a friend's, or my own copy) shows as an amber bubble, without its prefix.
+    val broadcast = remember(message.content, bodyContent, bubbles) {
+        if (bubbles && message.isPrivate && bodyContent == message.content) {
             com.bitchat.android.mosh.MessageFriends.parse(message.content)
         } else null
     }

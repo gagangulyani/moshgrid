@@ -176,6 +176,17 @@ class ConversationRepository internal constructor(
         false
     }
 
+    /** Stored delivery status of each known message ID (read-only, on the store's own thread). Unknown IDs are left out. */
+    suspend fun deliveryStatuses(messageIDs: Collection<String>): Map<String, DeliveryStatus> =
+        if (messageIDs.isEmpty()) emptyMap() else withContext(dispatcher) {
+            try {
+                database.deliveryStatuses(messageIDs)
+            } catch (error: Exception) {
+                Log.e(TAG, "Unable to read delivery status: ${error.message}")
+                emptyMap()
+            }
+        }
+
     fun updateDeliveryStatus(messageID: String, status: DeliveryStatus) {
         scope.launch {
             try {
@@ -856,6 +867,23 @@ internal class ConversationDatabase(
             inserted = messageInserted,
             orphanedMediaPaths = orphanedMediaPaths
         )
+    }
+
+    fun deliveryStatuses(messageIDs: Collection<String>): Map<String, DeliveryStatus> {
+        val out = HashMap<String, DeliveryStatus>()
+        // Stay well under SQLite's bound-parameter limit.
+        messageIDs.distinct().chunked(500).forEach { chunk ->
+            readableDatabase.rawQuery(
+                "SELECT message_id, delivery_type, delivery_text, delivery_at, delivery_reached, delivery_total " +
+                    "FROM private_messages WHERE message_id IN (${chunk.joinToString(",") { "?" }})",
+                chunk.toTypedArray()
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    cursor.toDeliveryStatus()?.let { out[cursor.string("message_id")] = it }
+                }
+            }
+        }
+        return out
     }
 
     fun updateDeliveryStatus(messageID: String, status: DeliveryStatus) {

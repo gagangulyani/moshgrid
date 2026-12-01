@@ -53,7 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -61,14 +63,15 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bitchat.android.model.DeliveryStatus
 import com.bitchat.android.mosh.BroadcastBook
 import com.bitchat.android.mosh.Friend
 import com.bitchat.android.mosh.MessageFriends
 import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.mosh.broadcastPicks
 import com.bitchat.android.mosh.broadcastUnticked
-import com.bitchat.android.mosh.gotIt
+import com.bitchat.android.mosh.BroadcastSends
+import com.bitchat.android.mosh.broadcastMeta
+import com.bitchat.android.mosh.notSentLine
 import com.bitchat.android.ui.ChatViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,6 +95,11 @@ fun BroadcastPage(chatViewModel: ChatViewModel, onBack: () -> Unit) {
     var picked by remember { mutableStateOf(broadcastPicks(ids, MoshRuntime.prefs.broadcastUnticked)) }
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    // "Not sent to Ben" after a send that did not reach everyone.
+    var notice by remember { mutableStateOf<String?>(null) }
+    // Bumped when a broadcast is recorded, so the history reloads at once.
+    var version by remember { mutableIntStateOf(0) }
     LaunchedEffect(picked) { MoshRuntime.prefs.broadcastUnticked = broadcastUnticked(ids, picked) }
 
     if (picking) {
@@ -99,41 +107,58 @@ fun BroadcastPage(chatViewModel: ChatViewModel, onBack: () -> Unit) {
         BroadcastPickScreen(friends, picked, onPicked = { picked = it }, onDone = { picking = false })
     } else {
         androidx.activity.compose.BackHandler(onBack = onBack)
-        BroadcastScreen(friends, picked, draft, onDraft = { draft = it.take(280) }, onBack = onBack, onChange = { picking = true },
-            onSend = { book, onRecorded ->
+        BroadcastScreen(friends, picked, draft, sending, notice, version,
+            onDraft = { draft = it.take(280); notice = null }, onBack = onBack, onChange = { picking = true },
+            onSend = {
                 val chosen = friends.filter { it.peerID in picked }
                 val text = draft.trim()
                 val body = MessageFriends.text(text, chosen.size, friends.size)
-                // Recorded once every friend's message has its ID (onId runs on the main thread).
-                val sent = HashMap<String, String>()
+                val sends = BroadcastSends(chosen.map { it.peerID })
+                sending = true
+                notice = null
+                // Each friend's result arrives on the main thread; the last one settles the broadcast.
                 chosen.forEach { f ->
                     chatViewModel.sendPrivateTo(f.peerID, body) { id ->
-                        sent[f.peerID] = id
-                        if (sent.size == chosen.size) { book.add(text, sent.toMap()); onRecorded() }
+                        sends.settle(f.peerID, id)?.let { out ->
+                            sending = false
+                            if (out.ids.isNotEmpty()) {
+                                MoshRuntime.broadcasts.add(text, out.ids)
+                                version++
+                                if (draft.trim() == text) draft = ""
+                            }
+                            notice = notSentLine(chosen.filter { it.peerID in out.notSent }.map { it.displayName })
+                        }
                     }
                 }
-                draft = ""
             })
     }
 }
 
+/** Each sent broadcast with its meta line. Status comes from open chats, else from the stored messages. Off the main thread. */
+private suspend fun historyRows(book: BroadcastBook): List<Pair<BroadcastBook.Broadcast, String>> {
+    val list = book.recent()
+    val ids = list.flatMap { it.ids.values }.toSet()
+    val live = com.bitchat.android.services.AppStateStore.privateMessageStatuses(ids)
+    val stored = com.bitchat.android.services.ConversationRepository.tryGetInstance()?.deliveryStatuses(ids - live.keys) ?: emptyMap()
+    val time = SimpleDateFormat("HH:mm", Locale.getDefault())
+    return list.map { b -> b to broadcastMeta(b, time.format(Date(b.sentAtMs))) { live[it] ?: stored[it] } }
+}
+
 /** B1: the recipients strip, my earlier broadcasts with how many got each, a note, and the message field. */
 @Composable
-fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, onDraft: (String) -> Unit, onBack: () -> Unit,
-                    onChange: () -> Unit, onSend: (BroadcastBook, onRecorded: () -> Unit) -> Unit) {
+fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, sending: Boolean, notice: String?, version: Int,
+                    onDraft: (String) -> Unit, onBack: () -> Unit, onChange: () -> Unit, onSend: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val chosen = friends.filter { it.peerID in picked }
     val n = chosen.size
-    val book = MoshRuntime.broadcasts
-    // Bumped when a send is recorded, and every 2 s so "got it" counts follow the ticks.
-    var version by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2_000); version++ } }
-    val history = remember(version) {
-        book.recent().map { b ->
-            b to gotIt(b) { id -> com.bitchat.android.services.AppStateStore.privateMessageStatus(id) ?: confirmedStatus(id) }
+    // Reloaded at once when a broadcast is recorded, then every 2 s so "got it" follows the ticks.
+    var history by remember { mutableStateOf<List<Pair<BroadcastBook.Broadcast, String>>>(emptyList()) }
+    LaunchedEffect(version) {
+        while (true) {
+            history = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { historyRows(MoshRuntime.broadcasts) }
+            kotlinx.coroutines.delay(2_000)
         }
     }
-    val time = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Column(Modifier.fillMaxSize().background(cs.background).imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -169,11 +194,11 @@ fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, o
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val newestFirst = history.reversed()
             items(newestFirst.size) { i ->
-                val (b, got) = newestFirst[i]
+                val (b, meta) = newestFirst[i]
                 val older = newestFirst.getOrNull(i + 1)?.first
                 Column {
                     if (startsNewDay(older?.sentAtMs, b.sentAtMs)) DayPill(com.bitchat.android.mosh.DayLabels.label(b.sentAtMs))
-                    SentBroadcast(b.text, "To ${b.ids.size} · $got got it · ${time.format(Date(b.sentAtMs))}")
+                    SentBroadcast(b.text, meta)
                 }
             }
         }
@@ -199,10 +224,14 @@ fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, o
                         inner()
                     }
                 })
-            val canSend = draft.isNotBlank() && n > 0
+            if (notice != null) {
+                Text(notice, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            val canSend = draft.isNotBlank() && n > 0 && !sending
             Row(Modifier.fillMaxWidth().height(56.dp).clip(MoshShapes.Pill)
                 .background(if (canSend) MoshColors.Amber else MoshColors.Amber.copy(alpha = 0.35f))
-                .clickable(enabled = canSend, role = Role.Button) { onSend(book) { version++ } },
+                .clickable(enabled = canSend, role = Role.Button, onClick = onSend),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.Black, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(8.dp))
@@ -211,10 +240,6 @@ fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, o
         }
     }
 }
-
-/** A receipt from this run of the app when the message's chat is not in memory. */
-private fun confirmedStatus(id: String): DeliveryStatus? =
-    if (com.bitchat.android.mosh.MessageStatusTimes.confirmed(id)) DeliveryStatus.Delivered("", Date(0)) else null
 
 @Composable
 private fun SentBroadcast(text: String, meta: String) {
@@ -292,7 +317,7 @@ fun BroadcastPickScreen(friends: List<Friend>, picked: Set<String>, onPicked: (S
         } }
         Box(Modifier.fillMaxWidth().height(56.dp).clip(MoshShapes.Pill).background(MoshColors.Amber)
             .clickable(role = Role.Button, onClick = onDone), contentAlignment = Alignment.Center) {
-            Text("Done · ${picked.size} friends", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            Text(if (picked.size == 1) "Done · 1 friend" else "Done · ${picked.size} friends", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
         }
     }
 }

@@ -413,9 +413,15 @@ object AppStateStore {
             ContactDirectory.aliasesForConversation(conversationID)
     }.getOrDefault(setOf(peerID, conversationID))
 
-    /** A private message's delivery status by ID, while its chat is in memory (null once unloaded or unknown). */
-    fun privateMessageStatus(messageID: String): DeliveryStatus? =
-        _privateMessages.value.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == messageID }?.deliveryStatus }
+    /** Delivery status of the given private messages that are in memory (unloaded or unknown IDs are left out). One pass. */
+    fun privateMessageStatuses(messageIDs: Set<String>): Map<String, DeliveryStatus> {
+        if (messageIDs.isEmpty()) return emptyMap()
+        val out = HashMap<String, DeliveryStatus>()
+        _privateMessages.value.values.forEach { list ->
+            list.forEach { m -> if (m.id in messageIDs) m.deliveryStatus?.let { out[m.id] = it } }
+        }
+        return out
+    }
 
     fun hasSeenMessage(messageID: String): Boolean = synchronized(this) {
         messageID in seenMessageIds

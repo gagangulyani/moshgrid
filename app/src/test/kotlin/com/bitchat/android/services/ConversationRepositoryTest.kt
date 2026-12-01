@@ -80,6 +80,34 @@ class ConversationRepositoryTest {
     }
 
     @Test
+    fun `delivery statuses are read back by message id`() {
+        repository = ConversationRepository(
+            context = context,
+            dispatcher = dispatcher,
+            databaseName = databaseName,
+            storageCipher = InMemoryConversationStorageCipher()
+        )
+        listOf("m-read", "m-sent").forEach { id ->
+            repository.upsertMessage(
+                conversationID = "peer-alice",
+                aliases = setOf("peer-alice"),
+                displayName = "alice",
+                message = BitchatMessage(id = id, sender = "me", content = "hi", timestamp = Date(100L), isPrivate = true,
+                    deliveryStatus = com.bitchat.android.model.DeliveryStatus.Sent),
+                isRead = true
+            )
+        }
+        repository.updateDeliveryStatus("m-read", com.bitchat.android.model.DeliveryStatus.Read("alice", Date(200L)))
+        runBlocking { repository.awaitPendingWrites() }
+
+        val statuses = runBlocking { repository.deliveryStatuses(setOf("m-read", "m-sent", "m-unknown")) }
+        assertEquals(setOf("m-read", "m-sent"), statuses.keys)
+        assertTrue(statuses["m-read"] is com.bitchat.android.model.DeliveryStatus.Read)
+        assertEquals(com.bitchat.android.model.DeliveryStatus.Sent, statuses["m-sent"])
+        assertEquals(emptyMap<String, Any>(), runBlocking { repository.deliveryStatuses(emptySet()) })
+    }
+
+    @Test
     fun `panic clear drains queued writes and leaves database empty`() {
         repository = ConversationRepository(
             context = context,

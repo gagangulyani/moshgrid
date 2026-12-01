@@ -49,9 +49,6 @@ object MessageStatusTimes {
 
     fun via(id: String): Via? = times[id]?.via
 
-    /** True once the message reached their phone or was seen (this run of the app only). */
-    fun confirmed(id: String): Boolean = times[id]?.let { it.deliveredAt != null || it.readAt != null } == true
-
     fun clear() = times.clear()
 }
 

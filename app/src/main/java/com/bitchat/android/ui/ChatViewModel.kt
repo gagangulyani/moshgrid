@@ -1301,21 +1301,28 @@ class ChatViewModel(
     /**
      * MoshGrid (1.6): "Message friends": the same text to each picked friend as its own private message, through the
      * same durable path as typing it in their chat (Bluetooth or the relay, with ticks), without opening the chats.
-     * [onId] gets the message ID once it is stored (Broadcast keeps it to count who got it); never called if not sent.
+     * [onResult] is called exactly once: with the message ID once it is stored (Broadcast keeps it to count who got
+     * it), or with null when it was not sent (blocked, empty, or not stored).
      */
-    fun sendPrivateTo(peerID: String, content: String, onId: (String) -> Unit = {}) {
-        if (content.isBlank()) return
+    fun sendPrivateTo(peerID: String, content: String, onResult: (String?) -> Unit = {}) {
+        if (content.isBlank()) { onResult(null); return }
         val canonical = com.bitchat.android.services.ContactDirectory.canonicalConversationId(peerID)
         val recipientNickname = nicknameForPeer(canonical)
         viewModelScope.launch {
-            privateChatManager.sendPrivateMessageDurably(content, canonical, recipientNickname, state.getNicknameValue(), mesh.myPeerID) {
-                    messageContent, peer, recipientNicknameParam, messageId ->
-                onId(messageId)
-                val route = com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh)
-                    .sendPrivate(messageContent, peer, recipientNicknameParam, messageId)
-                if (route == com.bitchat.android.services.MessageRouter.RouteResult.NOSTR) {
-                    messageManager.updateMessageDeliveryStatus(messageId, com.bitchat.android.model.DeliveryStatus.Sent)
+            // Set only after the message is stored: from then on the durable path keeps trying to deliver it.
+            var storedId: String? = null
+            try {
+                privateChatManager.sendPrivateMessageDurably(content, canonical, recipientNickname, state.getNicknameValue(), mesh.myPeerID) {
+                        messageContent, peer, recipientNicknameParam, messageId ->
+                    storedId = messageId
+                    val route = com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh)
+                        .sendPrivate(messageContent, peer, recipientNicknameParam, messageId)
+                    if (route == com.bitchat.android.services.MessageRouter.RouteResult.NOSTR) {
+                        messageManager.updateMessageDeliveryStatus(messageId, com.bitchat.android.model.DeliveryStatus.Sent)
+                    }
                 }
+            } finally {
+                onResult(storedId)
             }
         }
     }

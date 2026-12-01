@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -157,7 +156,7 @@ fun PeopleScreen(
                 }
                 if (mutual > 1) item {
                     PeopleRow(Icons.Outlined.Campaign, MoshColors.Amber, "Broadcast to friends", "One message, to everyone you tick", null, onBroadcast,
-                        iconBg = MoshColors.Amber.copy(alpha = 0.16f).compositeOver(cs.background))
+                        iconBg = broadcastWash())
                 }
             }
             item {
