@@ -1,0 +1,65 @@
+package com.bitchat.android.mosh
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SignalTrendTest {
+    private fun feed(t: SignalTrend, values: List<Int>, startMs: Long = 0, stepMs: Long = 200): Long {
+        var at = startMs
+        values.forEach { t.add(it, at); at += stepMs }
+        return at - stepMs
+    }
+
+    @Test fun `steady strong signal is very close`() {
+        val t = SignalTrend()
+        val end = feed(t, List(10) { -55 })
+        assertEquals(SignalBand.VERY_CLOSE, t.band(end))
+    }
+
+    @Test fun `one spike does not change the band`() {
+        val t = SignalTrend()
+        val end = feed(t, List(10) { -80 } + listOf(-45) + List(2) { -80 })
+        assertEquals(SignalBand.NEARBY, t.band(end))
+    }
+
+    @Test fun `band does not flicker at the edge`() {
+        val t = SignalTrend()
+        var end = feed(t, List(15) { -60 })
+        assertEquals(SignalBand.VERY_CLOSE, t.band(end))
+        end = feed(t, List(30) { i -> if (i % 2 == 0) -63 else -64 }, startMs = end + 200)
+        assertEquals(SignalBand.VERY_CLOSE, t.band(end))
+    }
+
+    @Test fun `walking towards is warmer`() {
+        val t = SignalTrend()
+        val end = feed(t, (0 until 40).map { -85 + it / 2 })
+        assertEquals(Trend.WARMER, t.trend(end))
+    }
+
+    @Test fun `walking away is colder`() {
+        val t = SignalTrend()
+        val end = feed(t, (0 until 40).map { -60 - it / 2 })
+        assertEquals(Trend.COLDER, t.trend(end))
+    }
+
+    @Test fun `standing still is steady`() {
+        val t = SignalTrend()
+        val end = feed(t, List(40) { i -> -70 + (i % 3) - 1 })
+        assertEquals(Trend.STEADY, t.trend(end))
+    }
+
+    @Test fun `out of range values are ignored`() {
+        val t = SignalTrend()
+        t.add(127, 0); t.add(-5, 100); t.add(-120, 200)
+        assertNull(t.smoothed(200))
+        assertEquals(SignalBand.NONE, t.band(200))
+    }
+
+    @Test fun `silence for 6 s is no signal`() {
+        val t = SignalTrend()
+        val end = feed(t, List(10) { -60 })
+        assertEquals(SignalBand.NONE, t.band(end + 6_001))
+        assertEquals(Trend.STEADY, t.trend(end + 6_001))
+    }
+}
