@@ -10,7 +10,8 @@
     "Find: easier taps, a smaller Help button"
    ],
    "details": [
-    "People replaces Share: friend requests on top, Add a friend, your crew (\"Help reaches 3 of 4\"), Message all friends, and Swap socials.",
+    "People replaces Share: friend requests on top, Add a friend, your crew (\"Help reaches 3 of 4\"), Message friends, and Swap socials.",
+    "Message friends: one message to the friends you pick. Everyone is ticked to start; untick anyone, or untick all and pick the few going to the same gig. Friends see \"To all friends:\" or \"To some friends:\"; a message to one friend is plain.",
     "Add a friend in one place: send an invite link or text a contact when you're apart; show your code or scan theirs when you're together. One scanner reads friend codes, socials codes and invite links, and buzzes when it reads one.",
     "Short invite links: moshgrid.vercel.app/add#K7QX2M9P instead of a long string. They work for 4 days; the long link is still there for no-signal cases.",
     "Adding by QR works without Bluetooth: scan a friend's code with no Bluetooth link and they get \"<you> added you\" over the internet.",

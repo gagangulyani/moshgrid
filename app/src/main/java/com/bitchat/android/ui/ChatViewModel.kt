@@ -1299,7 +1299,7 @@ class ChatViewModel(
     }
 
     /**
-     * MoshGrid (1.6): "Message all friends": the same text to each friend as its own private message, through the
+     * MoshGrid (1.6): "Message friends": the same text to each picked friend as its own private message, through the
      * same durable path as typing it in their chat (Bluetooth or the relay, with ticks), without opening the chats.
      */
     fun sendPrivateTo(peerID: String, content: String) {

@@ -8,8 +8,9 @@ Only the holder of the maker key. Its public key is built into release builds (`
 `~/.gradle/gradle.properties` → `BuildConfig.MAKER_PUBKEY`); empty turns announcements off. The private key
 lives only on the maker's computer (`~/.moshgrid/announce.key`, made by `tools/announce.py keygen`).
 
-Users send to their own friends with "Message all friends" on the People tab: an ordinary private message
-to each friend, prefixed "To all friends:". That needs nothing below.
+Users send to their own friends with "Message friends" on the People tab: they tick who gets it, and each
+picked friend gets an ordinary private message, prefixed "To all friends:" when everyone was picked or
+"To some friends:" when only some were (plain when just one). That needs nothing below.
 
 ## Wire
 
