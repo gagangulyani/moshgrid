@@ -19,4 +19,15 @@ class PathLabelsTest {
 
     @Test fun staleNearbyAfterInternetReadsOverInternet() =
         assertEquals("over internet", PathLabels.label(listOf(RoutePath.INTERNET, RoutePath.BLUETOOTH)))
+
+    @Test fun reachReadsNearbyForEitherRadio() {
+        assertEquals("Nearby", PathLabels.reach(listOf(RoutePath.WIFI_AWARE, RoutePath.INTERNET)))
+        assertEquals("Nearby", PathLabels.reach(listOf(RoutePath.BLUETOOTH)))
+    }
+
+    @Test fun reachReadsOverInternet() =
+        assertEquals("Over internet", PathLabels.reach(listOf(RoutePath.INTERNET, RoutePath.BLUETOOTH)))
+
+    @Test fun reachWithNoPathReadsNotReachableNow() =
+        assertEquals("Not reachable now", PathLabels.reach(emptyList()))
 }

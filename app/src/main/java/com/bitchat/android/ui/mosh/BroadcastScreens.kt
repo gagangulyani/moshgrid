@@ -110,6 +110,8 @@ fun BroadcastPage(chatViewModel: ChatViewModel, onBack: () -> Unit) {
         BroadcastScreen(friends, picked, draft, sending, notice, version,
             onDraft = { draft = it.take(280); notice = null }, onBack = onBack, onChange = { picking = true },
             onSend = {
+                // A fast double tap lands before the button disables; send once.
+                if (sending) return@BroadcastScreen
                 val chosen = friends.filter { it.peerID in picked }
                 val text = draft.trim()
                 val body = MessageFriends.text(text, chosen.size, friends.size)
@@ -276,7 +278,7 @@ fun BroadcastPickScreen(friends: List<Friend>, picked: Set<String>, onPicked: (S
             val router = com.bitchat.android.services.MessageRouter.tryGetInstance()
             friends.associate { f ->
                 val order = router?.let { com.bitchat.android.services.PathChooser.order(it.linkSnapshot(f.peerID, f.noiseKeyHex)) } ?: emptyList()
-                f.peerID to com.bitchat.android.mosh.PathLabels.label(order).replaceFirstChar { it.uppercase() }
+                f.peerID to com.bitchat.android.mosh.PathLabels.reach(order)
             }
         }
     }
