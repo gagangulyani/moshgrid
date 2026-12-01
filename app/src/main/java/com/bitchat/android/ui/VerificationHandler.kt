@@ -122,9 +122,8 @@ class VerificationHandler(
                     if (System.currentTimeMillis() - lastToast > 60_000L) {
                         lastMutualToastAt[fp] = System.currentTimeMillis()
                         val name = resolvePeerDisplayName(peerID)
-                        val body = context.getString(R.string.verify_mutual_match_body, name)
                         addVerificationSystemMessage(peerID, context.getString(R.string.verify_mutual_system_message, name))
-                        sendVerificationNotification(context.getString(R.string.verify_mutual_match_title), body, peerID)
+                        // MoshGrid: no notification for verifying; the line in the chat is enough.
                     }
                 }
             }
@@ -169,16 +168,15 @@ class VerificationHandler(
                 identityManager.cacheNoiseFingerprint(noiseKeyHex, fp)
             }
             addVerificationSystemMessage(peerID, context.getString(R.string.verify_success_system_message, name))
-            sendVerificationNotification(context.getString(R.string.verify_success_title), context.getString(R.string.verify_success_body, name), peerID)
+            // MoshGrid: no notification for verifying; the line in the chat is enough.
 
             val lastChallenge = lastInboundVerifyChallengeAt[fp] ?: 0L
             if (System.currentTimeMillis() - lastChallenge < 600_000L) {
                 val lastToast = lastMutualToastAt[fp] ?: 0L
                 if (System.currentTimeMillis() - lastToast > 60_000L) {
                     lastMutualToastAt[fp] = System.currentTimeMillis()
-                    val body = context.getString(R.string.verify_mutual_match_body, name)
                     addVerificationSystemMessage(peerID, context.getString(R.string.verify_mutual_system_message, name))
-                    sendVerificationNotification(context.getString(R.string.verify_mutual_match_title), body, peerID)
+                    // MoshGrid: no notification for verifying; the line in the chat is enough.
                 }
             }
         }
@@ -329,10 +327,6 @@ class VerificationHandler(
     private fun resolvePeerDisplayName(peerID: String): String {
         val nick = try { meshService.getPeerInfo(peerID)?.nickname } catch (_: Exception) { null }
         return nick ?: peerID.take(8)
-    }
-
-    private fun sendVerificationNotification(title: String, body: String, peerID: String) {
-        notificationManager.showVerificationNotification(title, body, peerID)
     }
 
     private fun fingerprintFromNoiseHex(noiseHex: String): String? {

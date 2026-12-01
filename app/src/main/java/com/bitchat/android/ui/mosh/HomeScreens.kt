@@ -124,30 +124,31 @@ private fun RowScope.NavTab(label: String, on: ImageVector, off: ImageVector, se
     }
 }
 
-/** Red "Ask for help" bar above the bottom bar on Find, as in the design. Says when your Help is on. */
+/**
+ * Help on Find: a round red button bottom-right (it used to be a full-width bar that took the bottom of the
+ * screen). Opens the hold-3-seconds screen. While my Help is on it becomes a red "Help is on" pill.
+ */
 @Composable
-fun HelpBar(helpOn: Boolean, onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp).fillMaxWidth().heightIn(min = 60.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (helpOn) MoshColors.Red else MoshColors.Red.copy(alpha = 0.16f))
-            .border(2.dp, MoshColors.Red, RoundedCornerShape(20.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = if (helpOn) "Your help alert is on. Open it." else "Ask for help" }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(if (helpOn) Color.White else MoshColors.Red), contentAlignment = Alignment.Center) {
-            Text("!", color = if (helpOn) MoshColors.Red else Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+fun HelpButton(helpOn: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    if (helpOn) {
+        Row(
+            modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(MoshColors.Red)
+                .clickable(role = Role.Button, onClick = onClick)
+                .semantics(mergeDescendants = true) { contentDescription = "Your help alert is on. Open it." }
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("!", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+            Text("Help is on", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
         }
-        Column(Modifier.weight(1f)) {
-            Text(if (helpOn) "Your help alert is on" else "Ask for help", fontWeight = FontWeight.Bold,
-                color = if (helpOn) Color.White else Color(0xFFFF5A5F))
-            Text(if (helpOn) "Friends are being alerted. Tap to see." else "Hold for 3 seconds", fontSize = 14.sp,
-                color = if (helpOn) Color.White else cs.onSurface)
+        return
+    }
+    Column(modifier.clickable(role = Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = "Ask for help" },
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(MoshColors.Red), contentAlignment = Alignment.Center) {
+            Text("!", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 28.sp)
         }
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = if (helpOn) Color.White else cs.onSurface)
+        Text("Help", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color(0xFFFF5A5F))
     }
 }
 

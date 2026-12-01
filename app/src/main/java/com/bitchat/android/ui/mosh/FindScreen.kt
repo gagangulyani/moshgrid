@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -233,7 +235,8 @@ fun FindScreen(
                     }
                     // Like other map apps: one tap centres on you and zooms in.
                     MapRoundButton(Icons.Filled.MyLocation, "Go to my location",
-                        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 28.dp), size = 52.dp) {
+                        // Above the Help button, which sits bottom-right over every Find view.
+                        Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 108.dp), size = 52.dp) {
                         if (!locationOn) turnOnLocation() else if (me != null) recenter++
                     }
                     // Maps are built in for festival grounds only (downloading one would tell a server where you are).
@@ -468,7 +471,7 @@ private fun CompassView(
             Text("Not on the compass: ${off.joinToString(", ")}", fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(96.dp))  // room for the Help button
     }
     }
 }
@@ -491,7 +494,24 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxSide)
         val k = side.value / 330f
-        Box(Modifier.size(side).semantics { contentDescription = "Compass: friends around you. The top is the way your phone is facing." }) {
+        // Taps go to the nearest dot where the dots are at the moment of release: with a live compass the dots
+        // shift as the phone turns, and a dot sliding out from under the finger cancelled its own click.
+        val tapBlips by androidx.compose.runtime.rememberUpdatedState(blips)
+        val tapHeading by androidx.compose.runtime.rememberUpdatedState(headingDeg)
+        val tapK by androidx.compose.runtime.rememberUpdatedState(k)
+        val tapPick by androidx.compose.runtime.rememberUpdatedState(onPick)
+        Box(Modifier.size(side)
+            .pointerInput(Unit) {
+                detectTapGestures { pos ->
+                    val dots = tapBlips.map { b ->
+                        val r = radarFraction(b.distanceM) * 150 * tapK
+                        val a = Math.toRadians(b.bearingDeg - tapHeading)
+                        b.id to ((165 * tapK + r * Math.sin(a)) to (165 * tapK - r * Math.cos(a)))
+                    }
+                    nearestBlip(pos.x / density.toDouble(), pos.y / density.toDouble(), dots, 36.0)?.let(tapPick)
+                }
+            }
+            .semantics { contentDescription = "Compass: friends around you. The top is the way your phone is facing." }) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                 val c = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2)
                 val outer = 150.dp.toPx() * k
@@ -521,13 +541,14 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                 val a = Math.toRadians(deg - headingDeg)
                 val r = 154 * k
                 val north = letter == "N"
-                val d = if (north) 22.0 else 18.0
+                val d = 18.0
+                // Letters only, never a filled dot: a dot on the rim reads as a person.
                 Box(Modifier.offset(x = (165 * k + r * Math.sin(a) - d / 2).dp, y = (165 * k - r * Math.cos(a) - d / 2).dp)
-                    .size(d.dp).clip(CircleShape).background(if (north) accent else bg)
+                    .size(d.dp).background(bg)
                     .semantics { if (north) contentDescription = "North" },
                     contentAlignment = Alignment.Center) {
                     Text(letter, fontSize = if (north) 13.sp else 11.sp, fontWeight = if (north) FontWeight.ExtraBold else FontWeight.Bold,
-                        color = if (north) MaterialTheme.colorScheme.onPrimary else soft)
+                        color = if (north) accent else soft)
                 }
             }
             listOf(50.0 to "50 m", 200.0 to "200 m", 600.0 to "600 m").forEach { (d, label) ->
@@ -543,10 +564,12 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                 Column(
                     Modifier.offset(x = (x - 60).dp, y = (y - 24).dp).width(120.dp)
                         .alpha(if (b.stale) 0.5f else 1f)
-                        .clickable(role = Role.Button, onClickLabel = "Get an arrow") { onPick(b.id) }
+                        // Finger taps are handled by the compass (nearest dot); this keeps a screen-reader action.
                         .semantics(mergeDescendants = true) {
+                            role = Role.Button
                             contentDescription = "${b.name}, $dist, " + directionWords(b.bearingDeg - headingDeg) +
                                 (if (b.stale) ", old location" else "") + ". Get an arrow."
+                            onClick(label = "Get an arrow") { onPick(b.id); true }
                         },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -884,7 +907,8 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
             Modifier.padding(vertical = 40.dp))
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    // Bottom room for the Help button that floats over Find.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)) {
         items(friends, key = { it.peerID }) { f ->
             val l = locations[f.peerID]
             val heard = lastHeard[f.peerID]
@@ -1162,3 +1186,8 @@ private fun rememberHeading(): Compass {
     }
     return compass
 }
+
+/** The id of the dot nearest to a tap at ([x], [y]) (dp), if one is within [maxDp]. */
+internal fun nearestBlip(x: Double, y: Double, dots: List<Pair<String, Pair<Double, Double>>>, maxDp: Double): String? =
+    dots.map { (id, p) -> id to Math.hypot(p.first - x, p.second - y) }
+        .filter { it.second <= maxDp }.minByOrNull { it.second }?.first

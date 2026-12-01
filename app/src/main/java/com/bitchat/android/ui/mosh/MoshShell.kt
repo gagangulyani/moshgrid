@@ -226,6 +226,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                                             "Settings" to { tab = HomeTab.YOU },
                                         ))
                                 }
+                                HelpButton(ownHelpOn, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp)) { showHelp = true }
                             }
                         }
                         HomeTab.SHARE -> ShareTab(chatViewModel, onEditLinks = { page = Page.LINKS }, onPeopleMet = { page = Page.MET },
@@ -244,7 +245,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                         )
                     }
                 }
-                if (tab == HomeTab.FIND) HelpBar(ownHelpOn) { showHelp = true }
                 MoshHomeNav(tab) { t -> if (t != HomeTab.FIND) { findMeeting = false; findFocus = null }; tab = t }
             }
         }
