@@ -76,14 +76,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.bitchat.android.model.DeliveryStatus
 import com.bitchat.android.mosh.FriendStatus
 import com.bitchat.android.mosh.MoshRuntime
+import com.bitchat.android.mosh.MoshMonitor
+import com.bitchat.android.mosh.PathLabels
 import com.bitchat.android.services.ContactDirectory
+import com.bitchat.android.services.MessageRouter
+import com.bitchat.android.services.PathChooser
 import com.bitchat.android.ui.ChatViewModel
 import com.bitchat.android.ui.ConversationSummary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -562,20 +570,24 @@ fun NetworkScreen(chatViewModel: ChatViewModel) {
 private fun FriendPathsSection() {
     val cs = MaterialTheme.colorScheme
     var rows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                rows = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val router = com.bitchat.android.services.MessageRouter.tryGetInstance()
-                    MoshRuntime.mutualFriends().map { f ->
-                        val order = router?.let {
-                            com.bitchat.android.services.PathChooser.order(it.linkSnapshot(f.peerID, f.noiseKeyHex))
-                        } ?: emptyList()
-                        f.displayName to com.bitchat.android.mosh.PathLabels.label(order)
+                try {
+                    rows = withContext(Dispatchers.Default) {
+                        val router = MessageRouter.tryGetInstance()
+                        MoshRuntime.mutualFriends().map { f ->
+                            val order = router?.let { PathChooser.order(it.linkSnapshot(f.peerID, f.noiseKeyHex)) } ?: emptyList()
+                            f.displayName to PathLabels.label(order)
+                        }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    MoshMonitor.failed("network_paths_failed", e)
                 }
-                kotlinx.coroutines.delay(5_000)
+                delay(5_000)
             }
         }
     }
