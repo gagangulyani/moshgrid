@@ -94,8 +94,8 @@ class Phone:
         self.tap_bounds(hits[-1] if last else hits[0])
         return True
 
-    def long_press(self, label: str) -> bool:
-        hits = [b for t, b, _ in self.nodes() if t == label]
+    def long_press(self, label: str, contains: bool = False) -> bool:
+        hits = [b for t, b, _ in self.nodes() if (label in t if contains else t == label)]
         if not hits:
             return False
         x, y = (hits[0][0] + hits[0][2]) // 2, (hits[0][1] + hits[0][3]) // 2
@@ -477,7 +477,7 @@ def sc_back_navigation(r: Run):
     a.sh("input keyevent 4")
     time.sleep(2)
     r.check("back closes Help screen, app stays", PKG in a.top_activity() and "Hold for 3 seconds. Let go to stop." not in a.texts())
-    for t in ("Find", "Share", "You"):
+    for t in ("Find", "People", "You"):
         a.launch()
         a.tab(t)
         time.sleep(1)
@@ -936,7 +936,7 @@ def sc_chat_page(r: Run):
     tx = a.texts()
     r.check("chat header has Ring", f"Ring {b.name}" in tx, tx)
     r.check("chat header has a back arrow", "Back to chats" in tx, tx[:14])
-    r.check("name opens the profile", a.tap(b.name))
+    r.check("name opens the profile", a.tap(b.name, last=True))  # the header comes after any sender label in the list
     time.sleep(2)
     tx = a.texts()
     r.check("profile shows the location switch", any(t.startswith(f"Share my location with {b.name}") for t in tx), tx)
@@ -1139,7 +1139,7 @@ def sc_message_long_press(r: Run):
     r.check("B gets the reply with the quote", wait(lambda: any("e2elong" in t and "e2eanswer" in t
             for t in (open_chat(b, a) or b.texts())), 60, 10))
     b.sh("input keyevent 4")
-    a.long_press("e2eanswer") or a.long_press("↩ You: e2elong\ne2eanswer")
+    a.long_press("e2eanswer", contains=True)
     time.sleep(1.5); a.tap("Delete for me"); time.sleep(1); a.tap("Delete for me", last=True); time.sleep(2)
     r.check("Delete for me removes it here", not any("e2eanswer" in t for t in a.texts()))
     a.sh("input keyevent 4")

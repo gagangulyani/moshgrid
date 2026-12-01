@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -502,8 +503,13 @@ private fun AboutPage(onReport: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.padding(top = 4.dp)) {
-            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.bitchat.android.R.mipmap.ic_launcher), contentDescription = null,
-                modifier = Modifier.size(56.dp).clip(MoshShapes.Tile))
+            // The app icon's two vector layers (painterResource can't load the adaptive mipmap). A launcher shows
+            // the middle 72 of the layers' 108 dp, so draw them at 56 * 108 / 72 = 84 dp inside a 56 dp tile.
+            Box(Modifier.size(56.dp).clip(MoshShapes.Tile), contentAlignment = Alignment.Center) {
+                for (layer in listOf(com.bitchat.android.R.drawable.ic_launcher_background, com.bitchat.android.R.drawable.ic_launcher_foreground))
+                    androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(layer), contentDescription = null,
+                        modifier = Modifier.requiredSize(84.dp))
+            }
             Column {
                 Text("MoshGrid $version", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                 Text("Find your friends when the network gives up", fontSize = 15.sp, color = cs.onSurfaceVariant)
