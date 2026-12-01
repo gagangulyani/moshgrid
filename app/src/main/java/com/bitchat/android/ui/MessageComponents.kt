@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -342,6 +343,7 @@ fun MessagesList(
     }
 
     val layoutDirection = LocalLayoutDirection.current
+    Box(modifier) {
     LazyColumn(
         state = listState,
         // Wider side gutters than the old 12.dp: the redesign trades a little line length for
@@ -355,7 +357,7 @@ fun MessagesList(
         // Spacing is owned by each item. The exported transcript uses a consistent 8.dp rhythm;
         // a new speaker gets additional separation from the visible sender row's top inset.
         verticalArrangement = Arrangement.spacedBy(0.dp),
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         reverseLayout = true
     ) {
         val reversed = messages.asReversed()
@@ -388,6 +390,23 @@ fun MessagesList(
                 Modifier
             }
 
+            // Column, not the row itself: animateItem must stay on the item's root.
+            Column(
+                Modifier
+                    // Animates the shift when a neighbour is inserted or removed: this is what
+                    // makes the conversation glide up instead of jumping.
+                    .animateItem(
+                        // Entry fade is handled by entryModifier, together with the slide, so the
+                        // two cannot drift out of step.
+                        fadeInSpec = null,
+                        placementSpec = if (placementArmed) MessagePlacementSpec else null,
+                        fadeOutSpec = MessageFadeOutSpec
+                    )
+                    .then(entryModifier)
+            ) {
+            if (com.bitchat.android.ui.mosh.startsNewDay(previous?.timestamp?.time, message.timestamp.time)) {
+                com.bitchat.android.ui.mosh.DayPill(com.bitchat.android.mosh.DayLabels.label(message.timestamp.time))
+            }
             MessageItem(
                 message = message,
                 messages = messages,
@@ -404,20 +423,20 @@ fun MessagesList(
                 onNicknameClick = onNicknameClick,
                 onMessageLongPress = onMessageLongPress,
                 onCancelTransfer = onCancelTransfer,
-                onImageClick = onImageClick,
-                modifier = Modifier
-                    // Animates the shift when a neighbour is inserted or removed: this is what
-                    // makes the conversation glide up instead of jumping.
-                    .animateItem(
-                        // Entry fade is handled by entryModifier, together with the slide, so the
-                        // two cannot drift out of step.
-                        fadeInSpec = null,
-                        placementSpec = if (placementArmed) MessagePlacementSpec else null,
-                        fadeOutSpec = MessageFadeOutSpec
-                    )
-                    .then(entryModifier)
+                onImageClick = onImageClick
             )
+            }
         }
+    }
+    // reverseLayout: the highest visible index is the message at the top of the screen.
+    com.bitchat.android.ui.mosh.FloatingDayPill(
+        listState,
+        topAtMs = {
+            listState.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index }
+                ?.let { messages.getOrNull(messages.lastIndex - it)?.timestamp?.time }
+        },
+        modifier = Modifier.align(Alignment.TopCenter).padding(top = contentPadding.calculateTopPadding())
+    )
     }
 }
 

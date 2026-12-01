@@ -93,10 +93,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 /**
  * The Share tab: my socials code (any phone camera opens it) and a scanner for other people's codes.
@@ -360,7 +356,7 @@ fun SocialsCardSheet(card: SocialsCard, savedAt: MetPerson?, onDismiss: () -> Un
                 MoshAvatar(who, card.name + card.links.firstOrNull().orEmpty(), 60.dp)
                 Column(Modifier.weight(1f)) {
                     Text(who, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(if (savedAt != null) "Saved ${dayLabel(savedAt.atMs)}. Not a friend." else "Scanned just now. Not a friend.",
+                    Text(if (savedAt != null) "Saved ${com.bitchat.android.mosh.DayLabels.label(savedAt.atMs)}. Not a friend." else "Scanned just now. Not a friend.",
                         fontSize = 14.sp, color = cs.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
@@ -472,7 +468,7 @@ fun PeopleMetPage() {
             Text("Scan someone's socials code on the Share tab, then tap Save to People I met. Their links wait here for when you have signal.",
                 fontSize = 16.sp, color = cs.onSurfaceVariant)
         }
-        met.groupBy { dayLabel(it.atMs) }.forEach { (day, people) ->
+        met.groupBy { com.bitchat.android.mosh.DayLabels.label(it.atMs) }.forEach { (day, people) ->
             Text(day, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
                 people.forEach { p ->
@@ -493,19 +489,6 @@ fun PeopleMetPage() {
         LockNote("Only on this phone. Open someone and tap Forget to remove them; panic wipe clears the list.")
     }
     open?.let { p -> SocialsCardSheet(p.card, savedAt = p) { open = null } }
-}
-
-private fun dayLabel(atMs: Long): String {
-    val c = Calendar.getInstance().apply { timeInMillis = atMs }
-    val now = Calendar.getInstance()
-    val sameDay = c.get(Calendar.YEAR) == now.get(Calendar.YEAR) && c.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)
-    now.add(Calendar.DAY_OF_YEAR, -1)
-    val yesterday = c.get(Calendar.YEAR) == now.get(Calendar.YEAR) && c.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)
-    return when {
-        sameDay -> "Today"
-        yesterday -> "Yesterday"
-        else -> SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(atMs))
-    }
 }
 
 @Composable

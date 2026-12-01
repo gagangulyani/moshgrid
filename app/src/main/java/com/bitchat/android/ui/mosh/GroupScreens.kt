@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import com.bitchat.android.mosh.DayLabels
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -238,14 +240,16 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         if (g.muted) Text("Notifications are muted for this group. Help alerts still ring.", fontSize = 13.sp,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
         GroupRingStatus(groupId)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (g.messages.isEmpty()) item {
                 Text(if (g.roster.creatorKeyHex == me) "You made this group. Say hi." else "No messages here. Say hi.",
                     color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp))
             }
-            items(g.messages, key = { it.fromKeyHex + it.id }) { m ->
+            itemsIndexed(g.messages, key = { _, it -> it.fromKeyHex + it.id }) { i, m ->
                 val name = g.roster.members.firstOrNull { it.noiseKeyHex == m.fromKeyHex }?.name ?: "Someone"
+                if (startsNewDay(g.messages.getOrNull(i - 1)?.sentAtMs, m.sentAtMs)) DayPill(DayLabels.label(m.sentAtMs))
                 when {
                     m.kind == GroupMessage.LEFT -> Text("$name left", fontSize = 13.sp, color = cs.onSurfaceVariant,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
@@ -253,6 +257,9 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { longFor = m to name }, onTap = null)
                 }
             }
+        }
+        FloatingDayPill(list, topAtMs = { list.layoutInfo.visibleItemsInfo.minOfOrNull { it.index }?.let { g.messages.getOrNull(it)?.sentAtMs } },
+            modifier = Modifier.align(Alignment.TopCenter))
         }
         if (g.closed) {
             Text("You're not in this group any more.", color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
