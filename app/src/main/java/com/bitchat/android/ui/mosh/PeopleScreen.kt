@@ -1,0 +1,303 @@
+package com.bitchat.android.ui.mosh
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bitchat.android.mosh.FriendStatus
+import com.bitchat.android.mosh.MoshInvites
+import com.bitchat.android.mosh.MoshRuntime
+import com.bitchat.android.mosh.MoshSocials
+import com.bitchat.android.ui.ChatViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** Asks the shell to open a People page once (setup's "We're together, scan codes"). */
+object PeopleRequests {
+    val openFriendCode = kotlinx.coroutines.flow.MutableStateFlow(false)
+}
+
+/**
+ * The People tab (1.6, replaces Share): requests first, then Add a friend, your crew, and Swap socials.
+ * Mockup: canvas "MoshGrid People hub", board 1.
+ */
+@Composable
+fun PeopleScreen(
+    onScan: () -> Unit, onAddFriend: () -> Unit, onSeeAllRequests: () -> Unit, onOpenFriend: (String) -> Unit,
+    onSocials: () -> Unit, onMessageAll: () -> Unit, banners: @Composable () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val requests by MoshInvites.requests.collectAsState()
+    var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
+    var paused by remember { mutableStateOf(MoshRuntime.prefs.pausedFriends) }
+    val met by remember { MoshSocials.of(context) }.met.collectAsState()
+    LaunchedEffect(Unit) { while (true) { delay(3_000); friends = MoshRuntime.friends.friends(); paused = MoshRuntime.prefs.pausedFriends } }
+    val mutual = friends.count { it.status == FriendStatus.FRIEND }
+
+    Column(Modifier.fillMaxSize()) {
+        MoshTitle("People") {
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface)
+                .clickable(role = Role.Button, onClickLabel = "Scan a code", onClick = onScan)
+                .semantics { contentDescription = "Scan a code" }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
+            }
+        }
+        banners()
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (requests.isNotEmpty()) item {
+                Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface)
+                    .border(1.5.dp, MoshColors.Cyan, MoshShapes.Card).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    if (requests.size > 1) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button, onClick = onSeeAllRequests),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("${requests.size} friend requests", color = MoshColors.Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
+                                modifier = Modifier.weight(1f))
+                            Text("See all", color = MoshColors.Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MoshColors.Cyan)
+                        }
+                    }
+                    RequestRow(requests.maxBy { it.atMs })
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MoshShapes.Pill).background(cs.primary)
+                    .clickable(role = Role.Button, onClick = onAddFriend), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center) {
+                    Icon(Icons.Filled.Add, null, tint = cs.onPrimary)
+                    Spacer(Modifier.size(8.dp))
+                    Text("Add a friend", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = cs.onPrimary)
+                }
+            }
+            if (friends.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("No friends yet", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("Find and Help only work with friends. Add your crew before the gig, while you have signal.",
+                        fontSize = 15.sp, color = cs.onSurfaceVariant)
+                }
+            } else {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.Bottom) {
+                        Text("Your crew", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                        Text("Help reaches $mutual of ${friends.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            color = if (mutual < friends.size) MoshColors.Amber else cs.onSurfaceVariant)
+                    }
+                }
+                item {
+                    Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(vertical = 4.dp)) {
+                        friends.forEach { f ->
+                            val waiting = f.status == FriendStatus.WAITING_FOR_THEM
+                            Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open") { onOpenFriend(f.peerID) }
+                                .padding(horizontal = 14.dp, vertical = 9.dp).heightIn(min = 44.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                MoshAvatar(f.displayName, f.peerID, 40.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(f.displayName, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+                                    Text(when {
+                                        waiting -> "Waiting for them to add you"
+                                        f.peerID in paused -> "Not sharing your location"
+                                        else -> "Sees your location"
+                                    }, fontSize = 13.sp, color = if (waiting) MoshColors.Amber else cs.onSurfaceVariant, maxLines = 1)
+                                }
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                if (mutual > 1) item { PeopleRow(Icons.Outlined.Link, MoshColors.Acid, "Message all friends", "One message, to each friend", null, onMessageAll) }
+            }
+            item {
+                PeopleRow(Icons.Outlined.QrCode, MoshColors.Pink, "Swap socials", "With someone new · they don't need MoshGrid",
+                    if (met.isEmpty()) null else "${met.size} met", onSocials)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeopleRow(icon: ImageVector, tint: Color, title: String, line: String, trailing: String?, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(line, fontSize = 13.sp, color = cs.onSurfaceVariant)
+        }
+        if (trailing != null) Text(trailing, fontSize = 13.sp, color = cs.onSurfaceVariant)
+    }
+}
+
+/** Board 1a: every waiting request, newest first. */
+@Composable
+fun RequestsPage(onWhatShared: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val requests by MoshInvites.requests.collectAsState()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Newest first. Only add back people you know.", fontSize = 15.sp, color = cs.onSurfaceVariant)
+        if (requests.isEmpty()) Text("No requests right now.", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        else Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            requests.sortedByDescending { it.atMs }.forEach { RequestRow(it) }
+        }
+        InfoLink("What does adding back share?", onWhatShared)
+    }
+}
+
+/** Board 2: Add a friend. Not together yet? (link, contact) and Standing together? (my code, scan). */
+@Composable
+fun AddFriendPage(onShowMyCode: () -> Unit, onScan: () -> Unit, onWhatShared: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Best done before the gig, while you have signal.", fontSize = 15.sp, color = cs.onSurfaceVariant)
+        InviteCard()
+        AddCard(Icons.Outlined.QrCode, "Standing together?", "You scan theirs, they scan yours.") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Show my code", primary = true, modifier = Modifier.weight(1f), onClick = onShowMyCode)
+                PillButton("Scan theirs", primary = false, modifier = Modifier.weight(1f), onClick = onScan)
+            }
+        }
+        InfoLink("What can friends see?", onWhatShared)
+    }
+}
+
+/** Boards 3-4: my friend code and the scanner, one screen with a two-way switch. */
+@Composable
+fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatShared: () -> Unit, onSocials: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var scanning by rememberSaveable { mutableStateOf(startWithScan) }
+    val name = chatViewModel.nickname.collectAsState().value
+    var code by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(name) {
+        code = withContext(Dispatchers.IO) { runCatching { chatViewModel.buildMyQRString(name, chatViewModel.getCurrentNpub()) }.getOrNull() }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.padding(horizontal = 16.dp)) { TwoWayTabs("My code", "Scan", scanning) { scanning = it } }
+        Spacer(Modifier.height(12.dp))
+        if (scanning) ScanAnyCode(chatViewModel) { scanning = false }
+        else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            FullBrightness()
+            CodeCard(code, name, emptyList(), what = "Your friend code", badge = "FRIEND CODE")
+            Row(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Outlined.Info, null, tint = MoshColors.Amber)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Crew only. Shares where you are.", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    InfoLink("What can friends see?", onWhatShared)
+                }
+            }
+            PillButton("Next: scan theirs", primary = false) { scanning = true }
+            Text("Meeting someone new? Swap socials instead", color = MoshColors.Pink, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally).clickable(role = Role.Button, onClick = onSocials).heightIn(min = 44.dp).padding(vertical = 12.dp))
+        }
+    }
+}
+
+/** More info: what friends get, what they never get, and what you control. */
+@Composable
+fun WhatFriendsSeePage(onDone: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SeeCard("Friends get", MoshColors.Acid, true, listOf("Where you are, on Find", "Your Help alerts", "Meeting points you drop", "Your rings, if you allow them"))
+        SeeCard("Never", cs.onSurfaceVariant, false, listOf("Your phone number or contacts", "Your chats with anyone else", "Anything once you remove them"))
+        Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("You're in control", color = MoshColors.Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+            listOf("Pause your location for one friend, any time.", "Remove a friend from their profile.",
+                "Invite links stop after 7 days, or stop them now.").forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
+        }
+        StopOldLinksButton()
+        PillButton("Got it", primary = true, onClick = onDone)
+    }
+}
+
+@Composable
+private fun SeeCard(title: String, color: Color, yes: Boolean, lines: List<String>) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(title, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+        lines.forEach { l ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(if (yes) Icons.Filled.Check else Icons.Filled.Close, null, tint = color, modifier = Modifier.size(20.dp))
+                Text(l, fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoLink(label: String, onClick: () -> Unit) {
+    Row(Modifier.clickable(role = Role.Button, onClick = onClick).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Outlined.Info, null, tint = MoshColors.Cyan, modifier = Modifier.size(18.dp))
+        Text(label, color = MoshColors.Cyan, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun TwoWayTabs(left: String, right: String, rightOn: Boolean, onChange: (Boolean) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().height(52.dp).clip(MoshShapes.Pill).background(cs.surface).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(left to false, right to true).forEach { (label, isRight) ->
+            val on = rightOn == isRight
+            Box(Modifier.weight(1f).fillMaxSize().clip(MoshShapes.Pill).background(if (on) cs.primary else Color.Transparent)
+                .clickable(role = Role.Tab) { onChange(isRight) }, contentAlignment = Alignment.Center) {
+                Text(label, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Bold, fontSize = 15.sp,
+                    color = if (on) cs.onPrimary else cs.onSurface)
+            }
+        }
+    }
+}

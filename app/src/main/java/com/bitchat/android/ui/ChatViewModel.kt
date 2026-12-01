@@ -1296,6 +1296,26 @@ class ChatViewModel(
     }
 
     /**
+     * MoshGrid (1.6): "Message all friends": the same text to each friend as its own private message, through the
+     * same durable path as typing it in their chat (Bluetooth or the relay, with ticks), without opening the chats.
+     */
+    fun sendPrivateTo(peerID: String, content: String) {
+        if (content.isBlank()) return
+        val canonical = com.bitchat.android.services.ContactDirectory.canonicalConversationId(peerID)
+        val recipientNickname = nicknameForPeer(canonical)
+        viewModelScope.launch {
+            privateChatManager.sendPrivateMessageDurably(content, canonical, recipientNickname, state.getNicknameValue(), mesh.myPeerID) {
+                    messageContent, peer, recipientNicknameParam, messageId ->
+                val route = com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh)
+                    .sendPrivate(messageContent, peer, recipientNicknameParam, messageId)
+                if (route == com.bitchat.android.services.MessageRouter.RouteResult.NOSTR) {
+                    messageManager.updateMessageDeliveryStatus(messageId, com.bitchat.android.model.DeliveryStatus.Sent)
+                }
+            }
+        }
+    }
+
+    /**
      * MoshGrid: add the friend whose code I scanned. Over Bluetooth when they're connected (proves both keys),
      * else over the internet (1.6, ADDED_QR). False only when neither works.
      */

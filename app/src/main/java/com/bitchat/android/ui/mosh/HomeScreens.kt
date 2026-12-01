@@ -33,10 +33,10 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -88,7 +88,7 @@ import java.util.Date
 import java.util.Locale
 
 /** The four places in the bottom bar, all the same size: Chats, Find, Share and You. */
-enum class HomeTab { CHATS, FIND, SHARE, YOU }
+enum class HomeTab { CHATS, FIND, PEOPLE, YOU }
 
 /**
  * Bottom bar with four equal tabs. The open tab is one green block, icon and label together,
@@ -104,7 +104,7 @@ fun MoshHomeNav(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
     ) {
         NavTab("Chats", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, selected == HomeTab.CHATS) { onSelect(HomeTab.CHATS) }
         NavTab("Find", Icons.Filled.Explore, Icons.Outlined.Explore, selected == HomeTab.FIND) { onSelect(HomeTab.FIND) }
-        NavTab("Share", Icons.Filled.QrCode, Icons.Outlined.QrCode, selected == HomeTab.SHARE) { onSelect(HomeTab.SHARE) }
+        NavTab("People", Icons.Filled.Group, Icons.Outlined.Group, selected == HomeTab.PEOPLE) { onSelect(HomeTab.PEOPLE) }
         NavTab("You", Icons.Filled.Person, Icons.Outlined.Person, selected == HomeTab.YOU) { onSelect(HomeTab.YOU) }
     }
 }

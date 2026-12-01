@@ -106,10 +106,9 @@ class Phone:
         """Bottom navigation item (the lowest node with that label)."""
         if "Find" not in self.texts():
             self.launch()
-        # Friends is a page under the You tab, not a tab of its own.
+        # 1.6: friends live on the People tab.
         if label == "Friends":
-            self.tab("You")
-            time.sleep(1)
+            label = "People"
         hits = [b for t, b, _ in self.nodes() if t == label]
         if hits:
             self.tap_bounds(max(hits, key=lambda b: b[1]))
@@ -761,12 +760,16 @@ def sc_invite_link(r: Run):
 
 
 def sc_share_and_report_ui(r: Run):
-    """Share tab and Report a problem open on both phones; with Internet off the report says why it can't send."""
+    """Swap socials (People tab) and Report a problem open on both phones; with Internet off the report says why it can't send."""
     for p, other in ((r.a, r.b), (r.b, r.a)):
         p.launch()
-        p.tab("Share")
+        p.tab("People")
+        time.sleep(1)
+        p.tap("Swap socials")
+        time.sleep(1.5)
         tx = p.texts()
-        r.check(f"{p.alias} Share tab shows", "Share" in tx and ("My code" in tx or "Add my links" in tx), tx[:10])
+        r.check(f"{p.alias} Swap socials shows", "Swap socials" in tx and ("My code" in tx or "Add my links" in tx), tx[:10])
+        p.sh("input keyevent 4")
         open_you_page(p, "Report a problem")
         r.check(f"{p.alias} Report a problem opens", "Send report" in p.texts())
         p.sh("input keyevent 4")
@@ -812,24 +815,33 @@ def sc_friend_name_over_internet(r: Run):
 
 
 def sc_add_friend_invite(r: Run):
-    """Add a friend offers invites: an Invite tab with the link and a contact, and the link opens the share sheet."""
+    """1.6 Add a friend: not together (invite link, contact) and standing together (my code, scan); the link opens the share sheet."""
     p = r.a
     p.launch()
-    p.tab("Chats")
+    p.tab("People")
     time.sleep(1)
+    tx = p.texts()
+    r.check("People tab: Add a friend, your crew, Swap socials", all(x in tx for x in ("Add a friend", "Your crew", "Swap socials"))
+            and any(t.startswith("Help reaches") for t in tx), tx[:16])
     r.check("Add a friend opens", p.tap("Add a friend"))
     time.sleep(1.5)
     tx = p.texts()
-    r.check("sheet has My code, Scan and Invite", all(x in tx for x in ("My code", "Scan", "Invite")), tx[:14])
-    p.tap("Invite")
-    time.sleep(1.5)
-    tx = p.texts()
-    r.check("Invite tab shows the link and contact options", "Invite with a link" in tx and "Send to a contact" in tx, tx[:14])
-    p.tap("Invite with a link")
+    r.check("Add a friend has both ways", all(x in tx for x in ("Not together yet?", "Standing together?", "Send invite link",
+                                                                "Text a contact", "Show my code", "Scan theirs")), tx[:16])
+    p.tap("Send invite link")
     time.sleep(3)
     top = p.top_activity()
     r.check("invite link opens the share sheet", "Chooser" in top or "Resolver" in top or "intentresolver" in top.lower(), top)
-    for _ in range(2):
+    p.sh("input keyevent 4"); time.sleep(1)
+    r.check("Show my code opens the friend code", p.tap("Show my code"))
+    time.sleep(2)
+    tx = p.texts()
+    r.check("friend code is shown", "Your friend code" in tx and "FRIEND CODE" in tx, tx[:12])
+    p.tap("Scan"); time.sleep(1.5)
+    tx = p.texts()
+    r.check("one scanner for every code", "Point at any MoshGrid code" in tx or "Camera not allowed" in tx, tx[:12])
+    p.tap("What can friends see?") if "What can friends see?" in tx else p.tap("My code")
+    for _ in range(3):
         p.sh("input keyevent 4")
         time.sleep(0.5)
 

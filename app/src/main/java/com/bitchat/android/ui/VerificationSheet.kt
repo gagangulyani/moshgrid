@@ -155,7 +155,7 @@ fun VerificationSheet(
                     )
                     // For friends who aren't next to you: an invite link or a text to one contact.
                     2 -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
-                        com.bitchat.android.ui.mosh.InviteSection()
+                        com.bitchat.android.ui.mosh.InviteCard()
                     }
                     1 -> {
                         val pending = scanned

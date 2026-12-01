@@ -104,13 +104,13 @@ import java.util.Locale
  * See docs/MOSH_SOCIALS.md.
  */
 @Composable
-fun ShareTab(chatViewModel: ChatViewModel, onEditLinks: () -> Unit, onPeopleMet: () -> Unit, banners: @Composable () -> Unit = {}) {
+fun ShareTab(chatViewModel: ChatViewModel, onEditLinks: () -> Unit, onPeopleMet: () -> Unit, banners: @Composable () -> Unit = {}, showTitle: Boolean = true) {
     val context = LocalContext.current
     val book = remember { MoshSocials.of(context) }
     val links by book.links.collectAsState()
     var scanning by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        MoshTitle("Share")
+        if (showTitle) MoshTitle("Swap socials")
         banners()
         if (links.isEmpty() && !scanning) {
             ShareEmpty(onAdd = onEditLinks, onScan = { scanning = true })
@@ -118,7 +118,7 @@ fun ShareTab(chatViewModel: ChatViewModel, onEditLinks: () -> Unit, onPeopleMet:
         }
         TwoWay("My code", "Scan", scanning) { scanning = it }
         Spacer(Modifier.height(12.dp))
-        if (scanning) ScanSocials(chatViewModel) { scanning = false }
+        if (scanning) ScanAnyCode(chatViewModel) { scanning = false }
         else MyCode(chatViewModel.nickname.collectAsState().value, onEditLinks, onPeopleMet)
     }
 }
@@ -184,12 +184,13 @@ private fun MyCode(name: String, onEditLinks: () -> Unit, onPeopleMet: () -> Uni
 
 /** The white card with the code, my name and what it holds. Also shown over the lock screen. */
 @Composable
-fun CodeCard(code: String?, name: String, shared: List<String>, codeSize: androidx.compose.ui.unit.Dp = 240.dp) {
+fun CodeCard(code: String?, name: String, shared: List<String>, codeSize: androidx.compose.ui.unit.Dp = 240.dp,
+             what: String = "Your socials code", badge: String? = null) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val bitmap = remember(code) { code?.let(::qrBitmap) }
         if (bitmap != null) {
-            Image(bitmap.asImageBitmap(), contentDescription = "Your socials code", filterQuality = FilterQuality.None,
+            Image(bitmap.asImageBitmap(), contentDescription = what, filterQuality = FilterQuality.None,
                 modifier = Modifier.size(codeSize))
         } else {
             Box(Modifier.size(codeSize), contentAlignment = Alignment.Center) {
@@ -198,6 +199,8 @@ fun CodeCard(code: String?, name: String, shared: List<String>, codeSize: androi
             }
         }
         Text(name.ifBlank { "Your socials" }, color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        if (badge != null) Text(badge, color = Color(0xFF2C3A0E), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFE6FFB0)).padding(horizontal = 12.dp, vertical = 4.dp))
         if (shared.isNotEmpty()) Text(shared.map(SocialsCode::label).distinct().joinToString(", "), color = Color(0xFF3A3A3A), fontSize = 15.sp,
             textAlign = TextAlign.Center)
     }
@@ -241,9 +244,11 @@ private sealed interface Scan {
 
 /** Scanner for socials codes; also takes friend codes and invite links, so one scanner does everything. */
 @OptIn(ExperimentalPermissionsApi::class)
+/** One scanner for every MoshGrid code: friend codes, socials codes and invite links (board 4). */
 @Composable
-private fun ScanSocials(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
+internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
     val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
     val cs = MaterialTheme.colorScheme
     val camera = rememberPermissionState(android.Manifest.permission.CAMERA)
     var result by remember { mutableStateOf<Scan?>(null) }
@@ -253,7 +258,7 @@ private fun ScanSocials(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
             chatViewModel.buildMyQRString(chatViewModel.nickname.value, chatViewModel.getCurrentNpub()))?.noiseKeyHex
     }
     val onScan: (String) -> Unit = { text ->
-        if (result == null) result = when {
+        if (result == null) result = (when {
             SocialsCode.decode(text) != null -> Scan.Socials(SocialsCode.decode(text)!!)
             text.trim().startsWith(SocialsCode.PREFIX) -> Scan.Problem("This socials code is broken",
                 "Part of it is missing or it holds something that isn't a web link. Ask them to show it again.")
@@ -263,9 +268,9 @@ private fun ScanSocials(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
                     Scan.Problem("That's your own friend code", "Scan someone else's code.")
                 else Scan.Friend(qr)
             }
-            MoshInvites.open(text) -> null // The invite dialog takes it from here.
-            else -> Scan.Problem("That isn't a MoshGrid code", "Point at a socials code or a friend code from MoshGrid.")
-        }
+            MoshInvites.open(text) -> { scanHaptic(view); null } // The invite dialog takes it from here.
+            else -> Scan.Problem("That isn't a MoshGrid code", "Point at a friend code, a socials code or an invite link from MoshGrid.")
+        }).also { if (it is Scan.Friend || it is Scan.Socials) scanHaptic(view) }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -275,8 +280,9 @@ private fun ScanSocials(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
                 key(round) { ScannerView(onScan = onScan) }
                 Box(Modifier.fillMaxSize(0.68f).border(3.dp, cs.primary, RoundedCornerShape(18.dp)))
             }
-            Text("Point at someone's socials code", fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text("Friend codes and invite codes work here too.", fontSize = 15.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+            Text("Point at any MoshGrid code", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+            Text("Friend codes, socials codes and invite links all work. We tell you which one it is before anything happens.",
+                fontSize = 15.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         } else {
             Spacer(Modifier.height(16.dp))
             Text("Camera not allowed", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
@@ -293,19 +299,44 @@ private fun ScanSocials(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
     val done: () -> Unit = { result = null; round += 1 }
     when (val r = result) {
         is Scan.Socials -> SocialsCardSheet(r.card, savedAt = null, onDismiss = done)
-        is Scan.Friend -> AlertDialog(onDismissRequest = done,
-            title = { Text("Add ${r.qr.nickname.ifBlank { "them" }} as a friend?") },
-            text = { Text("That's a friend code, not a socials code. Friends can see where you are and get your Help alerts once you both accept.") },
-            confirmButton = { TextButton(onClick = {
-                val ok = chatViewModel.addFriendFromQr(r.qr)
-                Toast.makeText(context, if (ok) "Friend request sent to ${r.qr.nickname}." else
-                    "Couldn't reach ${r.qr.nickname}. Turn on Bluetooth or Internet and scan again.", Toast.LENGTH_LONG).show()
-                done()
-            }) { Text("Add friend") } },
-            dismissButton = { TextButton(onClick = done) { Text("Cancel") } })
+        is Scan.Friend -> ScannedFriendSheet(r.qr, onAdd = {
+            val ok = chatViewModel.addFriendFromQr(r.qr)
+            if (ok) friendAddedHaptic(view)
+            Toast.makeText(context, if (ok) "Added ${r.qr.nickname}. They'll see a request to add you back." else
+                "Couldn't reach ${r.qr.nickname}. Turn on Bluetooth or Internet and scan again.", Toast.LENGTH_LONG).show()
+            done()
+        }, onCancel = done)
         is Scan.Problem -> AlertDialog(onDismissRequest = done, title = { Text(r.title) }, text = { Text(r.line) },
             confirmButton = { TextButton(onClick = done) { Text("Scan again") } })
         null -> Unit
+    }
+}
+
+/** Scanned a friend code (board 5): who, what adding them means, Add / Cancel. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ScannedFriendSheet(qr: VerificationService.VerificationQR, onAdd: () -> Unit, onCancel: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val who = qr.nickname.ifBlank { "them" }
+    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onCancel) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            MoshAvatar(who, qr.noiseKeyHex, 84.dp)
+            Text("FRIEND CODE", color = Color(0xFF2C3A0E), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFE6FFB0)).padding(horizontal = 12.dp, vertical = 4.dp))
+            Text("Add $who as a friend?", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+            Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surfaceVariant).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("You can find each other on the map", "Your Help alerts reach each other", "Chat over Bluetooth with no signal").forEach { l ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Filled.Check, null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                        Text(l, fontSize = 15.sp)
+                    }
+                }
+            }
+            PillButton("Add $who", primary = true, onClick = onAdd)
+            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Cancel", fontWeight = FontWeight.Bold) }
+            Text("They'll see a request to add you back.", fontSize = 13.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
     }
 }
 

@@ -1,5 +1,9 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -55,6 +59,13 @@ import kotlinx.coroutines.withContext
 private fun inviteText(link: InviteLink) =
     "Add me on MoshGrid so we can find each other at the gig, even with no signal: ${link.url()}"
 
+/** Opens the share sheet with my invite link (setup's last step, and Add a friend). */
+internal suspend fun shareMyInvite(context: Context) {
+    val link = myLinkOrToast(context) ?: return
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, inviteText(link)), "Send your invite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
 /** Builds my link off the main thread (it needs the Keystore), then hands it over. */
 private suspend fun myLinkOrToast(context: Context, fresh: Boolean = false): InviteLink? {
     val link = withContext(Dispatchers.IO) { runCatching { MoshInvites.myLink(context, fresh) }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("invite_link_failed", it) }.getOrNull() }
@@ -63,42 +74,33 @@ private suspend fun myLinkOrToast(context: Context, fresh: Boolean = false): Inv
 }
 
 /**
- * Friend requests waiting for me, and the two ways to invite someone who isn't next to you:
- * share a link to any app, or pick one contact and text it to them. Contacts never leave the phone.
+ * "Not together yet?" on Add a friend: share my invite link to any app, or pick one contact and text it to
+ * them. Contacts never leave the phone. (Requests live on the People tab; "Stop old links" on What friends can see.)
  */
 @Composable
-fun InviteSection() {
+fun InviteCard() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val requests by MoshInvites.requests.collectAsState()
     val cs = MaterialTheme.colorScheme
     var contact by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var askNew by remember { mutableStateOf(false) }
     val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val uri = res.data?.data
         if (res.resultCode == Activity.RESULT_OK && uri != null) contact = readPhone(context, uri)
     }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        requests.forEach { r -> RequestRow(r) }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            InviteButton("Invite with a link", Icons.Outlined.Link, Modifier.weight(1f)) {
-                scope.launch {
-                    val link = myLinkOrToast(context) ?: return@launch
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, inviteText(link)), "Send your invite"))
-                }
-            }
-            InviteButton("Send to a contact", Icons.Outlined.Contacts, Modifier.weight(1f)) {
-                runCatching { pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
-                    .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("contact_pick_failed", it); Toast.makeText(context, "No contacts app found.", Toast.LENGTH_SHORT).show() }
+    AddCard(Icons.Outlined.Link, "Not together yet?", "They install MoshGrid, tap your link, you accept.") {
+        PillButton("Send invite link", primary = true) {
+            scope.launch {
+                val link = myLinkOrToast(context) ?: return@launch
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, inviteText(link)), "Send your invite"))
             }
         }
-        Text("Anyone with your link can ask to add you; nobody is added until you accept. Links last 7 days. " +
-            if (!MoshRuntime.prefs.internet) "Invites need Internet on, for both of you." else "",
-            fontSize = 13.sp, color = cs.onSurfaceVariant)
-        Text("Stop old links working", fontSize = 13.sp, color = cs.primary, fontWeight = FontWeight.Bold,
-            modifier = Modifier.clip(MoshShapes.Pill).clickable(role = Role.Button) { askNew = true }.padding(vertical = 6.dp))
+        PillButton("Text a contact", primary = false) {
+            runCatching { pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
+                .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("contact_pick_failed", it); Toast.makeText(context, "No contacts app found.", Toast.LENGTH_SHORT).show() }
+        }
+        if (!MoshRuntime.prefs.internet) Text("Invites need Internet on, for both of you.", fontSize = 13.sp, color = MoshColors.Amber)
     }
 
     contact?.let { (name, number) ->
@@ -138,6 +140,16 @@ fun InviteSection() {
         )
     }
 
+}
+
+/** "Stop my old invite links now", on What friends can see. */
+@Composable
+fun StopOldLinksButton() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var askNew by remember { mutableStateOf(false) }
+    Text("Stop my old invite links now", fontSize = 15.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(MoshShapes.Pill).clickable(role = Role.Button) { askNew = true }.heightIn(min = 44.dp).padding(vertical = 12.dp))
     if (askNew) {
         AlertDialog(
             onDismissRequest = { askNew = false },
@@ -154,42 +166,77 @@ fun InviteSection() {
     }
 }
 
+/** A card on Add a friend: an icon, a title, one line, then its buttons. */
 @Composable
-private fun RequestRow(r: InviteRequest) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+internal fun AddCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, line: String, content: @Composable ColumnScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MoshAvatar(r.name, r.noiseKeyHex, 44.dp)
-            Column(Modifier.weight(1f)) {
-                Text(r.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(if (r.inPerson) "Scanned your code and added you. Add them back and they see where you are and get your Help alerts."
-                    else "Used your invite link. Accept and they see where you are and get your Help alerts.", fontSize = 13.sp, color = cs.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
             }
+            Text(title, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.primary)
-                .clickable(role = Role.Button) { scope.launch { withContext(Dispatchers.IO) { MoshInvites.accept(context, r) } } },
-                contentAlignment = Alignment.Center) { Text(if (r.inPerson) "Add back" else "Accept", color = cs.onPrimary, fontWeight = FontWeight.Bold) }
-            // Icon-only decline, so Add back is the one clear action.
-            Box(Modifier.size(44.dp).clip(MoshShapes.Pill).background(cs.surfaceVariant)
-                .clickable(role = Role.Button, onClickLabel = "Decline ${r.name}") { MoshInvites.decline(context, r) }
-                .semantics { contentDescription = "Decline ${r.name}" },
-                contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, contentDescription = null) }
-        }
+        Text(line, fontSize = 15.sp, color = cs.onSurfaceVariant)
+        content()
     }
 }
 
 @Composable
-private fun InviteButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+internal fun PillButton(label: String, primary: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(modifier.heightIn(min = 52.dp).clip(MoshShapes.Pill).background(cs.surface).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
-        Text(label, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
+    Box(modifier.heightIn(min = 50.dp).clip(MoshShapes.Pill)
+        .background(if (primary) cs.primary else Color.Transparent)
+        .border(1.5.dp, if (primary) cs.primary else cs.outline, MoshShapes.Pill)
+        .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = if (primary) cs.onPrimary else cs.onSurface)
     }
+}
+
+@Composable
+internal fun RequestRow(r: InviteRequest) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val view = androidx.compose.ui.platform.LocalView.current
+    val cs = MaterialTheme.colorScheme
+    val ago = agoShort(System.currentTimeMillis() - r.atMs)
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        MoshAvatar(r.name, r.noiseKeyHex, 44.dp)
+        Column(Modifier.weight(1f)) {
+            Text(if (r.inPerson) "${r.name} added you" else "${r.name} wants to add you", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 2)
+            Text((if (r.inPerson) "Scanned your code" else "Used your invite link") + " · $ago", fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1)
+        }
+        Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.primary)
+            .clickable(role = Role.Button) { friendAddedHaptic(view); scope.launch { withContext(Dispatchers.IO) { MoshInvites.accept(context, r) } } }
+            .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Text(if (r.inPerson) "Add back" else "Accept", color = cs.onPrimary, fontWeight = FontWeight.ExtraBold)
+        }
+        // Icon-only decline, so Add back is the one clear action.
+        Box(Modifier.size(44.dp).clip(MoshShapes.Pill).border(1.5.dp, cs.outline, MoshShapes.Pill)
+            .clickable(role = Role.Button, onClickLabel = "Decline ${r.name}") { MoshInvites.decline(context, r) }
+            .semantics { contentDescription = "Decline ${r.name}" },
+            contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(18.dp)) }
+    }
+}
+
+internal fun agoShort(ms: Long): String = when {
+    ms < 60_000 -> "just now"
+    ms < 3_600_000 -> "${ms / 60_000} min ago"
+    ms < 86_400_000 -> "${ms / 3_600_000} h ago"
+    else -> "${ms / 86_400_000} d ago"
+}
+
+/** A short confirm buzz: a code was read. Follows the phone's touch-vibration setting. */
+internal fun scanHaptic(view: android.view.View) {
+    view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM
+        else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+}
+
+/** A double tick: a friend was added. */
+internal fun friendAddedHaptic(view: android.view.View) {
+    scanHaptic(view)
+    view.postDelayed({ scanHaptic(view) }, 120)
 }
 
 /** The tapped contact's name and number, read through the picker's one-off grant (no contacts permission). */

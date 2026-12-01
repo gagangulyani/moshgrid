@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import kotlinx.coroutines.launch
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -102,7 +103,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bitchat.android.mosh.BatteryGuide
 import com.bitchat.android.mosh.MoshPrefs
 
-private const val STEPS = 5
+private const val STEPS = 6
 
 /**
  * First-run setup: a welcome screen, then one question per step with a progress bar and Back.
@@ -122,6 +123,17 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
     var monitoring by rememberSaveable { mutableStateOf(prefs.monitoringOptIn) }
 
     BackHandler(enabled = step > 0) { step-- }
+    val finish: () -> Unit = {
+        onName(name.trim())
+        prefs.bluetooth = bluetooth; prefs.internet = internet
+        prefs.monitoringOptIn = monitoring; prefs.shareLocation = share
+        prefs.onboardingDone = true
+        // Battery was handled in step 4; don't show the older battery screen again.
+        com.bitchat.android.onboarding.BatteryOptimizationPreferenceManager.setSkipped(context, true)
+        com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
+        com.bitchat.android.mosh.monitor.Monitoring.init(context.applicationContext as android.app.Application, prefs)
+        onDone()
+    }
     // Each permission is asked where it is needed; the answer doesn't block moving on.
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     val next: () -> Unit = {
@@ -159,7 +171,8 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
                     2 -> NetworkStep(bluetooth, { bluetooth = it }, internet, { internet = it })
                     3 -> LocationStep(share) { share = it }
                     4 -> PocketStep()
-                    else -> ReportsStep(monitoring) { monitoring = it }
+                    5 -> ReportsStep(monitoring) { monitoring = it }
+                    else -> CrewStep(onScanTogether = { PeopleRequests.openFriendCode.value = true; finish() })
                 }
             }
         }
@@ -167,19 +180,7 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
             val last = step == STEPS
             Button(
                 enabled = step != 1 || name.isNotBlank(),
-                onClick = {
-                    if (!last) next() else {
-                        onName(name.trim())
-                        prefs.bluetooth = bluetooth; prefs.internet = internet
-                        prefs.monitoringOptIn = monitoring; prefs.shareLocation = share
-                        prefs.onboardingDone = true
-                        // Battery was handled in step 4; don't show the older battery screen again.
-                        com.bitchat.android.onboarding.BatteryOptimizationPreferenceManager.setSkipped(context, true)
-                        com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
-                        com.bitchat.android.mosh.monitor.Monitoring.init(context.applicationContext as android.app.Application, prefs)
-                        onDone()
-                    }
-                },
+                onClick = { if (!last) next() else finish() },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) { Text(if (last) "Start MoshGrid" else "Next", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
             if (step == 4) {
@@ -482,4 +483,15 @@ internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         Checkbox(checked = checked, onCheckedChange = null)
         Text(label, fontSize = 15.sp)
     }
+}
+
+/** Last step (board 7): Find and Help only work with friends, so add them now, while there's signal. */
+@Composable
+private fun CrewStep(onScanTogether: () -> Unit) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    StepTitle("Add your crew before the gig", "Find and Help only work with friends. Send your link now, while you have signal.")
+    PillButton("Send invite link", primary = true) { scope.launch { shareMyInvite(context) } }
+    PillButton("We're together, scan codes", primary = false, onClick = onScanTogether)
+    Text("Or tap Start MoshGrid and add friends later from People.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
