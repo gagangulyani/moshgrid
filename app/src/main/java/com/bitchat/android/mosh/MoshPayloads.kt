@@ -85,6 +85,19 @@ data class Ring(val ringId: String, val kind: Int, val reason: Int, val reply: I
     }
 }
 
+/**
+ * Close-range Find: ask a friend's phone to flash its screen in [color] so I can spot it in a crowd
+ * ([ASK]), their phone saying it is flashing ([FLASHING]) or declining ([NOT_NOW]), or either side
+ * ending it ([STOP]). [color] is one of [PALETTE] (0xRRGGBB). See docs/MOSH_FIND_CLOSE.md.
+ */
+data class FindFlash(val flashId: String, val kind: Int, val color: Int, val atMs: Long) : MoshPayload {
+    companion object {
+        const val ASK = 0; const val FLASHING = 1; const val STOP = 2; const val NOT_NOW = 3
+        const val PINK = 0xFF2D55; const val CYAN = 0x00E5FF; const val YELLOW = 0xFFD60A; const val GREEN = 0x30D158
+        val PALETTE = listOf(PINK, CYAN, YELLOW, GREEN)
+    }
+}
+
 class ProfilePhoto(val updatedAtMs: Long, val jpeg: ByteArray) : MoshPayload {
     override fun equals(other: Any?) = other is ProfilePhoto && other.updatedAtMs == updatedAtMs && other.jpeg.contentEquals(jpeg)
     override fun hashCode() = 31 * updatedAtMs.hashCode() + jpeg.contentHashCode()
@@ -194,6 +207,10 @@ object MoshCodec {
                 out.writeLong(p.atMs)
                 NoisePayloadType.RING
             }
+            is FindFlash -> {
+                out.str(p.flashId); out.writeByte(p.kind); out.writeInt(p.color); out.writeLong(p.atMs)
+                NoisePayloadType.FIND_FLASH
+            }
         }
         out.flush()
         return NoisePayload(type, bytes.toByteArray())
@@ -234,6 +251,7 @@ object MoshCodec {
                 }
                 NoisePayloadType.RING -> Ring(input.str(), input.readUnsignedByte(), input.readUnsignedByte(),
                     input.readUnsignedByte(), input.str(), input.readLong())
+                NoisePayloadType.FIND_FLASH -> FindFlash(input.str(), input.readUnsignedByte(), input.readInt(), input.readLong())
                 NoisePayloadType.PROFILE_PHOTO -> {
                     val at = input.readLong(); val len = input.readUnsignedShort()
                     if (len > MAX_PHOTO_BYTES) null else { val b = ByteArray(len); input.readFully(b); ProfilePhoto(at, b) }
@@ -249,7 +267,8 @@ object MoshCodec {
     fun isMoshType(type: NoisePayloadType): Boolean = type == NoisePayloadType.LOCATION ||
         type == NoisePayloadType.MEETING_POINT || type == NoisePayloadType.HELP || type == NoisePayloadType.HELP_CANCEL ||
         type == NoisePayloadType.PROFILE_PHOTO || type == NoisePayloadType.FRIEND_INVITE || isGroupType(type) ||
-        type == NoisePayloadType.MEDIA_CHUNK || type == NoisePayloadType.RING || type == NoisePayloadType.ANNOUNCE
+        type == NoisePayloadType.MEDIA_CHUNK || type == NoisePayloadType.RING || type == NoisePayloadType.ANNOUNCE ||
+        type == NoisePayloadType.FIND_FLASH
 
     fun isGroupType(type: NoisePayloadType): Boolean = type == NoisePayloadType.GROUP_ROSTER ||
         type == NoisePayloadType.GROUP_MESSAGE || type == NoisePayloadType.GROUP_RECEIPT
@@ -282,6 +301,8 @@ object MoshCodec {
             p.name.isNotBlank() && fits(p.name, MAX_LABEL_BYTES) && p.atMs > 0
         is Ring -> validId(p.ringId) && p.kind in Ring.RING..Ring.RECEIVED && p.reason in 0..3 && p.reply in 0..2 &&
             (p.groupId.isEmpty() || validId(p.groupId)) && p.atMs > 0
+        is FindFlash -> validId(p.flashId) && p.kind in FindFlash.ASK..FindFlash.NOT_NOW &&
+            p.color in FindFlash.PALETTE && p.atMs > 0
         // A JPEG starts FF D8 FF. Whether it really decodes to a small square is checked before it is kept.
         is ProfilePhoto -> p.updatedAtMs > 0 && p.jpeg.size <= MAX_PHOTO_BYTES && (p.jpeg.isEmpty() ||
             (p.jpeg.size >= 3 && p.jpeg[0] == 0xFF.toByte() && p.jpeg[1] == 0xD8.toByte() && p.jpeg[2] == 0xFF.toByte()))

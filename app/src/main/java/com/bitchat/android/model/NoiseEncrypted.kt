@@ -42,7 +42,10 @@ enum class NoisePayloadType(val value: UByte) {
     /** Ring a friend's phone, its answer, or stop (docs/MOSH_RING.md). */
     RING(0x4Au),
     /** A maker-signed announcement passed on over Bluetooth (docs/MOSH_ANNOUNCEMENTS.md). Not friend-gated: signed. */
-    ANNOUNCE(0x4Bu);
+    ANNOUNCE(0x4Bu),
+    // 0x4C-0x50 are reserved for Help-nearby.
+    /** Close-range Find: ask a friend's phone to flash, its answer, or stop (docs/MOSH_FIND_CLOSE.md). */
+    FIND_FLASH(0x51u);
 
 
     companion object {
