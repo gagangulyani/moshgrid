@@ -24,12 +24,15 @@ Nothing in the list: the message waits in the outbox (see Queue).
 - **Internet**: the Internet switch on the Network page is on (`MoshNetworkGate.allowsNostr()`),
   a relay is connected and the default network is validated (`InternetHealth.healthy()`), and the
   friend is a mutual friend with a known Nostr key. Never over Nostr to anyone else.
+  "Validated" counts as true until the first network callback arrives, so a missing signal never
+  blocks the internet path on its own; the relay still has to be connected.
 - A stale nearby link still gets a turn, after the internet, so a friend with no internet can be
   reached over a link that has gone quiet but not dropped.
 - If a transport refuses the message on the spot (its link dropped a moment ago), the router tries
   the next path in the same send.
-- `UnifiedMeshService` uses the same freshness rule for Wi-Fi Aware vs Bluetooth on its other sends
-  (read receipts, MoshGrid payloads).
+- `UnifiedMeshService`'s other sends (read receipts, MoshGrid payloads) check freshness for Wi-Fi
+  Aware only: fresh Wi-Fi Aware, then Bluetooth if ready (however long ago it was heard), then
+  Wi-Fi Aware if ready.
 
 ## Fallback race
 
@@ -42,8 +45,12 @@ Every sent message is watched (`DeliveryWatch`) until the friend's phone confirm
   not yet tried. **One copy per path**, at most three copies in all.
 - Next untried path not usable right now (no relay, no friend nearby): the message stays watched and
   is re-checked every tick. It does not give up while a path is still untried.
-- **Give up** when every path has been tried, or after `WATCH_TTL_MS` = 10 minutes, whichever is first.
-  A friend with no Nostr key never gets an internet try, so their message waits the full 10 minutes.
+- **Give up** only when all three paths (Wi-Fi Aware, Bluetooth and internet) have been tried, or after
+  `WATCH_TTL_MS` = 10 minutes, whichever is first.
+  So a message that went over Bluetooth and then the internet is not given up: it stays watched,
+  re-checked every tick with no re-send, until the 10 minutes run out, and it gets one Wi-Fi Aware
+  try if that path appears in the meantime. Likewise a friend with no Nostr key never gets an
+  internet try, so their message is watched the full 10 minutes.
   Giving up only stops the re-sends: the message stays "Sent" and turns "Not confirmed" at
   10 minutes, as before.
 - At most `WATCH_MAX` = 500 messages are watched; the oldest is dropped first. The watch holds the

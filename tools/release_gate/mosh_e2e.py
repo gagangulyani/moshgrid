@@ -1254,16 +1254,40 @@ def has_text(tx: list[str], s: str) -> bool:
     return any(s in t for t in tx)
 
 
+def run_token() -> str:
+    """Makes this run's message texts unique, so a copy left by an earlier run can't pass a check."""
+    return str(int(time.time()))
+
+
 def chat_texts(p: Phone, friend: Phone) -> list[str]:
+    return [t for t, _ in chat_nodes(p, friend)]
+
+
+def chat_nodes(p: Phone, friend: Phone) -> list[tuple[str, list[int]]]:
     open_chat(p, friend)
-    tx = p.texts()
+    nodes = [(t, b) for t, b, _ in p.nodes() if t]
     p.sh("input keyevent 4")
-    return tx
+    return nodes
+
+
+def same_bubble(nodes: list[tuple[str, list[int]]], text: str, other: str, other_below: bool, gap: int = 200) -> bool:
+    """[other] sits in the same bubble as [text]: in the same node, or right above (label) or below (meta) it."""
+    for t, b in nodes:
+        if text not in t:
+            continue
+        if other in t:
+            return True
+        for t2, b2 in nodes:
+            if other in t2 and 0 <= ((b2[1] - b[3]) if other_below else (b[1] - b2[3])) <= gap:
+                return True
+    return False
 
 
 def sc_message_friends(r: Run):
     """1.7 Broadcast (People > Broadcast to friends): one friend gets a plain message, everyone gets "Broadcast to N friends"."""
     a, b = r.a, r.b
+    tok = run_token()
+    only, to_all = f"e2eonlyben{tok}", f"e2etoall{tok}"
     # Synthetic friends (made-up names, synthetic coordinates) so A has more than one friend to pick from.
     a.hook("mosh_demo", lat="0.5", lon="0.25")
     time.sleep(2)
@@ -1272,26 +1296,29 @@ def sc_message_friends(r: Run):
     n = pick_on_broadcast(a, [b.name])
     tx = a.texts()
     r.check("only Ben ticked", n == 1 and f"Message to {b.name}" in tx and f"Send to {b.name}" in tx, (n, tx[-12:]))
-    type_broadcast(a, "e2eonlyben")
+    type_broadcast(a, only)
     a.tap(f"Send to {b.name}"); time.sleep(3)
-    got = wait(lambda: (lambda tx: tx if has_text(tx, "e2eonlyben") else None)(chat_texts(b, a)), 60, 10)
-    r.check("Ben gets a plain message (no Broadcast label)", got and not has_text(got, "Broadcast to"), (got or [])[-10:])
+    got = wait(lambda: (lambda ns: ns if has_text([t for t, _ in ns], only) else None)(chat_nodes(b, a)), 60, 10)
+    r.check("Ben gets a plain message (no Broadcast label)", got and not same_bubble(got, only, "Broadcast", other_below=False),
+            [t for t, _ in (got or [])][-10:])
     open_broadcast(a)
     n = pick_on_broadcast(a, None)
     tx = a.texts()
     r.check("everyone ticked", n > 1 and f"Message to {n} friends" in tx and f"Send to {n} friends" in tx, (n, tx[-12:]))
-    type_broadcast(a, "e2etoall")
+    type_broadcast(a, to_all)
     a.tap(f"Send to {n} friends"); time.sleep(3)
-    got = wait(lambda: (lambda tx: tx if has_text(tx, "e2etoall") else None)(chat_texts(b, a)), 60, 10)
+    got = wait(lambda: (lambda ns: ns if has_text([t for t, _ in ns], to_all) else None)(chat_nodes(b, a)), 60, 10)
     r.check(f"Ben sees it as Broadcast to {n} friends, text without the prefix",
-            got and has_text(got, f"Broadcast to {n} friends") and not has_text(got, "friends: e2etoall"),
-            (got or [])[-10:])
+            got and same_bubble(got, to_all, f"Broadcast to {n} friends", other_below=False)
+            and not has_text([t for t, _ in got], f"friends: {to_all}"),
+            [t for t, _ in (got or [])][-10:])
     a.sh("input keyevent 4")
 
 
 def sc_broadcast_to_two(r: Run):
     """Smart network: A broadcasts to Ben and one more; Ben sees the Broadcast bubble; A's history says 1 got it."""
     a, b = r.a, r.b
+    text = f"e2ebcasttwo{run_token()}"
     a.hook("mosh_demo", lat="0.5", lon="0.25")  # synthetic second friend ("Priya")
     time.sleep(2)
     if not r.check("Broadcast opens", open_broadcast(a), a.texts()[:16]):
@@ -1299,15 +1326,19 @@ def sc_broadcast_to_two(r: Run):
     n = pick_on_broadcast(a, [b.name, "Priya"])
     tx = a.texts()
     r.check("two ticked", n == 2 and "Message to 2 friends" in tx and "Send to 2 friends" in tx, (n, tx[-12:]))
-    type_broadcast(a, "e2ebcasttwo")
+    type_broadcast(a, text)
     a.tap("Send to 2 friends")
-    r.check("A's history shows the broadcast", wait(lambda: has_text(a.texts(), "e2ebcasttwo"), 30, 2), a.texts()[-12:])
-    got = wait(lambda: (lambda tx: tx if has_text(tx, "e2ebcasttwo") else None)(chat_texts(b, a)), 90, 10)
-    r.check("Ben gets it with the Broadcast label (amber bubble), text without the prefix",
-            got and has_text(got, "Broadcast to 2 friends") and not has_text(got, "friends: e2ebcasttwo"), (got or [])[-10:])
+    r.check("A's history shows the broadcast", wait(lambda: has_text(a.texts(), text), 30, 2), a.texts()[-12:])
+    got = wait(lambda: (lambda ns: ns if has_text([t for t, _ in ns], text) else None)(chat_nodes(b, a)), 90, 10)
+    r.check("Ben gets it with the Broadcast label, text without the prefix",
+            got and same_bubble(got, text, "Broadcast to 2 friends", other_below=False)
+            and not has_text([t for t, _ in got], f"friends: {text}"), [t for t, _ in (got or [])][-10:])
     # Ben opened the chat, so his phone confirmed it; Priya is made up and never does. History reloads every 2 s.
     open_broadcast(a)
-    r.check("A's history: 1 got it", wait(lambda: any("1 got it" in t for t in a.texts()), 60, 3), a.texts()[-12:])
+
+    def got_it():
+        return same_bubble([(t, b) for t, b, _ in a.nodes() if t], text, "1 got it", other_below=True)
+    r.check("A's history: this broadcast says 1 got it", wait(got_it, 60, 3), a.texts()[-12:])
     a.sh("input keyevent 4")
 
 
@@ -1335,7 +1366,7 @@ def sc_invite_picture_share(r: Run):
 
 
 def sc_fallback_to_internet(r: Run):
-    """Smart network: B's Bluetooth goes off after A lists B nearby; A's message still reaches B over the relay within 30 s."""
+    """Smart network: B's Bluetooth goes off after A lists B nearby; A's message still reaches B within 30 s."""
     a, b = r.a, r.b
 
     def order():
@@ -1351,22 +1382,31 @@ def sc_fallback_to_internet(r: Run):
             return
         at_send = order()
         r.check("internet is a path to B", "INTERNET" in at_send, at_send)
+        text = f"e2efallback{run_token()}"
+
+        def my_ids() -> set[str]:
+            return {x.get("id") for x in a.hook("chat_media", peer=b.peer_id).get("messages", []) if x.get("type") == "Message"}
+        before = my_ids()
         open_chat(a, b)
-        a.tap("Message"); a.sh("input text e2efallback"); time.sleep(0.5); a.tap("Send")
+        a.tap("Message"); a.sh(f"input text {text}"); time.sleep(0.5); a.tap("Send")
         sent_at = time.time()
         a.sh("input keyevent 4")
         # Race exercised only if A still had B on Bluetooth at send time; otherwise A went straight to the internet.
         print(f"  NOTE A's paths at send: {at_send} ({'race' if at_send[:1] == ['BLUETOOTH'] else 'direct to internet'})", flush=True)
 
         def arrived():
-            return has_text(chat_texts(b, a), "e2efallback")
+            return has_text(chat_texts(b, a), text)
         got = wait(arrived, 30, 3)
-        r.check("B receives it over the relay within 30 s", got, f"{time.time() - sent_at:.0f} s")
+        # Which path carried it can't be read without a release-code hook; with B's Bluetooth off (and no Wi-Fi Aware
+        # on emulators) the relay is the only way left, but the check claims only what it sees.
+        r.check("B receives it within 30 s with its Bluetooth off", got, f"{time.time() - sent_at:.0f} s")
+        new = my_ids() - before
+        r.check("A's message is identified", len(new) == 1, new)
 
         def delivered():
-            mine = [x for x in a.hook("chat_media", peer=b.peer_id).get("messages", []) if x.get("type") == "Message"]
-            return mine and mine[-1].get("status") in ("Delivered", "Read")
-        r.check("A's message shows delivered", wait(delivered, 60, 5))
+            return any(x.get("id") in new and x.get("status") in ("Delivered", "Read")
+                       for x in a.hook("chat_media", peer=b.peer_id).get("messages", []))
+        r.check("A's message shows delivered", new and wait(delivered, 60, 5))
     finally:
         b.bluetooth(True)
 
