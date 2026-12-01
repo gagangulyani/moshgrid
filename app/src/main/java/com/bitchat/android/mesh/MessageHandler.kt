@@ -40,6 +40,10 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
 
     /** The owning transport's ID ("BLE", "WIFI"); lets a bridged copy be opened by the other transport's session. */
     var transportId: String? = null
+        set(value) {
+            field = value
+            if (value != null) CrossTransportNoise.registerHandler(value) { routed, result -> processDecrypted(routed, result) }
+        }
 
     // Coroutines
     private val handlerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -76,14 +80,33 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 delegate?.decryptFromPeer(data, sender)
             }
             val decryption = when (outcome) {
-                is CrossTransportNoise.Outcome.Opened -> outcome.result
-                CrossTransportNoise.Outcome.Duplicate -> return true
+                is CrossTransportNoise.Outcome.Opened -> {
+                    val by = outcome.byTransportId
+                    // Sealed under the other transport's session: that transport handles it, so acks,
+                    // peer state and nicknames use the session and peers it belongs to.
+                    if (by != null && by != transportId) return CrossTransportNoise.handOff(by, routed, outcome.result)
+                    outcome.result
+                }
+                // Already handled through another copy; a copy proves nothing new about liveness.
+                CrossTransportNoise.Outcome.Duplicate -> return false
                 CrossTransportNoise.Outcome.Failed -> {
                     Log.w(TAG, "Failed to decrypt Noise message from $peerID - may need handshake")
                     registerDecryptFailure(peerID)
                     return false
                 }
             }
+            return processDecrypted(routed, decryption)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error processing Noise encrypted message from $peerID: ${e.message}")
+            return true
+        }
+    }
+
+    /** Everything after decryption: dispatch the Noise payload by type. */
+    suspend fun processDecrypted(routed: RoutedPacket, decryption: com.bitchat.android.noise.NoiseDecryptionResult): Boolean {
+        val packet = routed.packet
+        val peerID = routed.peerID ?: "unknown"
+        try {
             consecutiveDecryptFailures.remove(peerID)
             val decryptedData = decryption.plaintext
 

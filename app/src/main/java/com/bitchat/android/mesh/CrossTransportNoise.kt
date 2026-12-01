@@ -21,12 +21,23 @@ object CrossTransportNoise {
     }
 
     sealed interface Outcome {
-        data class Opened(val result: NoiseDecryptionResult) : Outcome
+        /** [byTransportId] is the transport whose session opened it; that transport must handle it. */
+        data class Opened(val result: NoiseDecryptionResult, val byTransportId: String?) : Outcome
         data object Duplicate : Outcome
         data object Failed : Outcome
     }
 
     private val openers = ConcurrentHashMap<String, Opener>()
+    private val handlers = ConcurrentHashMap<String, suspend (com.bitchat.android.model.RoutedPacket, NoiseDecryptionResult) -> Boolean>()
+
+    /** The transport's own processing of an opened packet (its MessageHandler), for hand-offs. */
+    fun registerHandler(transportId: String, handler: suspend (com.bitchat.android.model.RoutedPacket, NoiseDecryptionResult) -> Boolean) {
+        handlers[transportId] = handler
+    }
+
+    /** Lets [transportId] process a packet its session opened but another transport received. False if it is gone. */
+    suspend fun handOff(transportId: String, routed: com.bitchat.android.model.RoutedPacket, result: NoiseDecryptionResult): Boolean =
+        handlers[transportId]?.invoke(routed, result) ?: false
     private val lock = Any()
     private val opened = object : LinkedHashMap<String, Unit>(256, 0.75f, false) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > MAX_REMEMBERED
@@ -48,17 +59,19 @@ object CrossTransportNoise {
     fun open(ownTransportId: String?, packetKey: String, payload: ByteArray, peerID: String, own: Opener): Outcome =
         synchronized(lock) {
             if (opened.containsKey(packetKey)) return Outcome.Duplicate
-            val result = own.open(payload, peerID)
-                ?: openers.entries.firstNotNullOfOrNull { (id, opener) ->
-                    if (id == ownTransportId) null else opener.open(payload, peerID)
-                }
-                ?: return Outcome.Failed
-            opened[packetKey] = Unit
-            Outcome.Opened(result)
+            own.open(payload, peerID)?.let { opened[packetKey] = Unit; return Outcome.Opened(it, ownTransportId) }
+            for ((id, opener) in openers) {
+                if (id == ownTransportId) continue
+                val result = opener.open(payload, peerID) ?: continue
+                opened[packetKey] = Unit
+                return Outcome.Opened(result, id)
+            }
+            Outcome.Failed
         }
 
     fun resetForTesting() {
         openers.clear()
+        handlers.clear()
         synchronized(lock) { opened.clear() }
     }
 }

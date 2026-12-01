@@ -22,6 +22,7 @@ class CrossTransportNoiseTest {
     fun `own session opens the packet`() {
         val outcome = CrossTransportNoise.open("BLE", "k1", payload, peer) { _, _ -> result }
         assertSame(result, (outcome as CrossTransportNoise.Outcome.Opened).result)
+        assertEquals("BLE", outcome.byTransportId)
     }
 
     @Test
@@ -29,6 +30,8 @@ class CrossTransportNoiseTest {
         CrossTransportNoise.register("WIFI") { _, _ -> result }
         val outcome = CrossTransportNoise.open("BLE", "k1", payload, peer, fails)
         assertSame(result, (outcome as CrossTransportNoise.Outcome.Opened).result)
+        // The transport whose session opened it must handle it: acks and session-bound checks use that session.
+        assertEquals("WIFI", outcome.byTransportId)
     }
 
     @Test

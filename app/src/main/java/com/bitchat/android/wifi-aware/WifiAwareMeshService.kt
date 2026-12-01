@@ -769,6 +769,9 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
                     var attemptedReconnect = false
                     var missingUsableHandle = false
                     for (peerId in disconnectedPeers) {
+                        // A full phone stops asking: each ask makes the other phone hold a data-path
+                        // request open for up to 30 s, blocking its other links.
+                        if (budgetDecision(peerId) == AwareLinkBudget.Decision.Refuse) continue
                         if (amIServerFor(peerId)) {
                             val handle = publishHandles[peerId]
                             if (handle == null) {
@@ -901,9 +904,6 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
             return
         }
         if (!claimLinkSlot(peerId)) return
-        if (!connectionTracker.addPendingConnection(peerId)) {
-            return
-        }
 
         val ss = ServerSocket()
         try {
@@ -1121,18 +1121,13 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
         if (connectionTracker.hasPendingDataPathRequest(peerId)) {
             return
         }
-        if (!claimLinkSlot(peerId)) return
-        if (!connectionTracker.addPendingConnection(peerId)) {
-            return
-        }
-
-        val port = ByteBuffer.wrap(payload, 0, Int.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN).int
-
         val subSession = subscribeSession ?: run {
             Log.d(TAG, "CLIENT: subscribe session missing for server-ready from ${peerId.take(8)}")
-            connectionTracker.removePendingConnection(peerId)
             return
         }
+        if (!claimLinkSlot(peerId)) return
+
+        val port = ByteBuffer.wrap(payload, 0, Int.SIZE_BYTES).order(ByteOrder.BIG_ENDIAN).int
         val spec = WifiAwareNetworkSpecifier.Builder(subSession, peerHandle)
             .setPskPassphrase(PSK)
             .build()
@@ -1430,21 +1425,25 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
      * Discovery pings keep flowing either way; only the data link is held back.
      */
     private fun claimLinkSlot(peerId: String): Boolean = synchronized(linkBudgetLock) {
-        val linked = connectionTracker.peerSockets.keys.toSet()
-        val opening = connectionTracker.pendingDataPathPeerIds(peerId)
-        when (val decision = AwareLinkBudget.decide(peerId, linked, opening, ::isFriendPeer)) {
-            AwareLinkBudget.Decision.Open -> true
-            AwareLinkBudget.Decision.Refuse -> {
-                Log.d(TAG, "Link budget full (${AwareLinkBudget.MAX_LINKS}); not linking ${peerId.take(8)}")
-                false
-            }
-            is AwareLinkBudget.Decision.OpenEvicting -> {
-                Log.i(TAG, "Friend ${peerId.take(8)} takes the link held by ${decision.victim.take(8)}")
-                handlePeerDisconnection(decision.victim, connectionTracker.getSocketForPeer(decision.victim))
-                true
-            }
+        val decision = budgetDecision(peerId)
+        if (decision == AwareLinkBudget.Decision.Refuse) {
+            Log.d(TAG, "Link budget full (${AwareLinkBudget.MAX_LINKS}); not linking ${peerId.take(8)}")
+            return false
         }
+        // Reserve first: if this attempt is not admitted (backoff), nobody gets evicted for nothing.
+        if (!connectionTracker.addPendingConnection(peerId)) return false
+        if (decision is AwareLinkBudget.Decision.OpenEvicting) {
+            Log.i(TAG, "Friend ${peerId.take(8)} takes the link held by ${decision.victim.take(8)}")
+            // Release the stranger's link now, before this one's data path is requested (chips cap NDPs).
+            connectionTracker.disconnect(decision.victim)
+            handlePeerDisconnection(decision.victim)
+        }
+        true
     }
+
+    private fun budgetDecision(peerId: String): AwareLinkBudget.Decision = AwareLinkBudget.decide(
+        peerId, connectionTracker.peerSockets.keys.toSet(), connectionTracker.pendingDataPathPeerIds(peerId), ::isFriendPeer
+    )
 
     private fun isFriendPeer(peerId: String): Boolean =
         runCatching { com.bitchat.android.mosh.MoshRuntime.friends.isFriend(peerId) }.getOrDefault(false)

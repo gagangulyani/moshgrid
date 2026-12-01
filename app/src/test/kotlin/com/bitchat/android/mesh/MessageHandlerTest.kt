@@ -414,8 +414,12 @@ class MessageHandlerTest {
     }
 
     @Test
-    fun `a copy sealed under the other transport's session is opened and never counted as a failure`() = runBlocking {
+    fun `a copy sealed under the other transport's session is handled by that transport`() = runBlocking {
         val plaintext = NoisePayload(NoisePayloadType.DELIVERED, "id-x".toByteArray()).encode()
+        val wifiDelegate: MessageHandlerDelegate = mock()
+        val wifi = MessageHandler(myPeerID, RuntimeEnvironment.getApplication())
+        wifi.delegate = wifiDelegate
+        wifi.transportId = "WIFI"
         CrossTransportNoise.register("WIFI") { _, _ -> NoiseDecryptionResult(plaintext, authenticatedSession) }
         handler.transportId = "BLE"
         whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(null)
@@ -428,7 +432,25 @@ class MessageHandlerTest {
 
         verify(delegate, never()).removeNoiseSession(any())
         verify(delegate, never()).initiateNoiseHandshake(any())
-        verify(delegate, org.mockito.kotlin.times(4)).onDeliveryAckReceived("id-x", peerID)
+        verify(delegate, never()).onDeliveryAckReceived(any(), any())
+        verify(wifiDelegate, org.mockito.kotlin.times(4)).onDeliveryAckReceived("id-x", peerID)
+    }
+
+    @Test
+    fun `a second copy of an opened packet is dropped without proving liveness or counting as a failure`() = runBlocking {
+        val plaintext = NoisePayload(NoisePayloadType.DELIVERED, "id-y".toByteArray()).encode()
+        handler.transportId = "BLE"
+        whenever(delegate.hasNoiseSession(peerID)).thenReturn(true)
+        whenever(delegate.decryptFromPeer(any(), eq(peerID)))
+            .thenReturn(NoiseDecryptionResult(plaintext, authenticatedSession))
+            .thenReturn(null)
+        val packet = encryptedPacket()
+
+        assertTrue(handler.handleNoiseEncrypted(RoutedPacket(packet, peerID, "direct-link")))
+        repeat(3) { assertFalse(handler.handleNoiseEncrypted(RoutedPacket(packet.copy(ttl = 3u), peerID, "other-link"))) }
+
+        verify(delegate, never()).removeNoiseSession(any())
+        verify(delegate, org.mockito.kotlin.times(1)).onDeliveryAckReceived("id-y", peerID)
     }
 
     @Test
