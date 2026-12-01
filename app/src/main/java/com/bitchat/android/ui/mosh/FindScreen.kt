@@ -1105,7 +1105,7 @@ private fun FindingView(
                     PillButton(if (stale) "Ask $name for an update" else "Message", MaterialTheme.colorScheme.surface,
                         MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onMessage)
                 }
-                if (!stale && !close) {
+                if (!stale && !close && !closeRange) {
                     PillButton(if (buzz) "Will buzz at 20 m" else "Buzz me at 20 m",
                         if (buzz) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                         if (buzz) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,

@@ -121,6 +121,20 @@ class ConversationSummaryTest {
     }
 
     @Test
+    fun `a reply previews its own text, with formatting markers removed`() {
+        val reply = incoming(id = "r", sender = "alice", timestamp = 5L,
+            content = "↩ Ana: Meet at the big tree\nOn my way, _5 min_")
+        val conversation = buildConversationSummaries(
+            unreadConversationIDs = emptySet(),
+            privateChats = mapOf("alice-peer" to listOf(reply)),
+            currentUserIdentifiers = setOf("me"),
+            canonicalize = { it },
+            isMessageRead = { true }
+        ).single()
+        assertEquals("On my way, 5 min", conversation.latestMessagePreview)
+    }
+
+    @Test
     fun `file preview contains filename without local path`() {
         val message = incoming(
             id = "file",

@@ -177,6 +177,8 @@ private fun BitchatMessage.conversationPreview(): String {
         BitchatMessageType.File -> content
             .substringAfterLast('/')
             .substringAfterLast('\\')
+        // MoshGrid: a reply previews its own text (not the quote line), and formatting markers are dropped.
+        BitchatMessageType.Message -> com.bitchat.android.mosh.MessageMarkup.preview(content)
         else -> content
     }
     return preview
