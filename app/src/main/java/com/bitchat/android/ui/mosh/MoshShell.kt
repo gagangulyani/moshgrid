@@ -328,6 +328,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 onRemoved = { profileOpen = null; closeChat() })
         }
     }
+    // Close-range Find: a friend asked this phone to flash and I said yes. Over everything.
+    val flashing by com.bitchat.android.mosh.MoshFlash.active.collectAsState()
+    flashing?.let { FlashScreen(it) }
     safetyFor?.let { peer ->
         Box(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
             androidx.activity.compose.BackHandler { safetyFor = null }

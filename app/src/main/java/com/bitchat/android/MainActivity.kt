@@ -876,6 +876,8 @@ class MainActivity : OrientationAwareActivity() {
     private fun handleNotificationIntent(intent: Intent) {
         // MoshGrid: opening a ring notification counts as picking up.
         com.bitchat.android.mosh.MoshRings.onOpenedFromNotification(applicationContext, intent)
+        // Close-range Find: "Flash my screen" on a friend's request.
+        com.bitchat.android.mosh.MoshFlash.onOpenedFromNotification(applicationContext, intent)
         val shouldOpenPrivateChat = intent.getBooleanExtra(
             com.bitchat.android.ui.NotificationManager.EXTRA_OPEN_PRIVATE_CHAT, 
             false

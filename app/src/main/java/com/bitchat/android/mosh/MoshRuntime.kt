@@ -86,6 +86,7 @@ object MoshRuntime {
             if (p is GroupRoster || p is GroupMessage || p is GroupReceipt) MoshGroups.onReceived(app, from, p)
             else if (p is ProfilePhoto) ProfilePhotos.onReceived(from, p)
             else if (p is Ring) MoshRings.onReceived(app, from, p)
+            else if (p is FindFlash) MoshFlash.onReceived(app, from, p)
             else {
                 // The notifier acts on what the store decided: a replayed, late or cancelled alert never rings.
                 if (p is HelpAlert) MoshRings.onHelpFrom(app, from)

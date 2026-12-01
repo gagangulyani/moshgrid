@@ -196,6 +196,7 @@
 
         <receiver android:name=".mosh.UpdateStatusReceiver" android:exported="false" />
         <receiver android:name=".mosh.RingActionReceiver" android:exported="false" />
+        <receiver android:name=".mosh.FlashActionReceiver" android:exported="false" />
         <receiver
             android:name=".service.ConversationNotificationReceiver"
             android:enabled="true"
