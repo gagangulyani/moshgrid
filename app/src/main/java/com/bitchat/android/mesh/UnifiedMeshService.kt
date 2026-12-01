@@ -157,9 +157,11 @@ class UnifiedMeshService(
     }
 
     override fun sendMoshPayload(payload: com.bitchat.android.model.NoisePayload, recipientPeerID: String): Boolean = when {
-        isWifiFresh(recipientPeerID) -> wifiService()?.sendMoshPayload(payload, recipientPeerID) ?: false
+        // A link that refuses the payload (Wi-Fi Aware may not carry MoshGrid payloads) falls through to the next.
+        isWifiFresh(recipientPeerID) && wifiService()?.sendMoshPayload(payload, recipientPeerID) == true -> true
         isBleReady(recipientPeerID) -> bluetooth.sendMoshPayload(payload, recipientPeerID)
-        isWifiReady(recipientPeerID) -> wifiService()?.sendMoshPayload(payload, recipientPeerID) ?: false
+        isWifiReady(recipientPeerID) && !isWifiFresh(recipientPeerID) &&
+            wifiService()?.sendMoshPayload(payload, recipientPeerID) == true -> true
         else -> {
             // MoshGrid: a friend can be connected with no encrypted session (after either app restarts).
             // Nothing else starts one for MoshGrid payloads, so start it here; this send falls back to

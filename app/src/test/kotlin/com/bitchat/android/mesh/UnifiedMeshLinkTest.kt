@@ -7,6 +7,7 @@ import com.bitchat.android.model.NoisePayload
 import com.bitchat.android.model.NoisePayloadType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
@@ -59,10 +60,10 @@ class UnifiedMeshLinkTest {
         noisePublicKey = null, signingPublicKey = null, isVerifiedNickname = false, lastSeen = lastSeen
     )
 
-    private fun fakeWifi(lastSeen: Long): MeshService = mock {
+    private fun fakeWifi(lastSeen: Long, accepts: Boolean = true): MeshService = mock {
         on { getPeerInfo(peerID) } doReturn wifiPeer(lastSeen)
         on { hasEstablishedSession(peerID) } doReturn true
-        on { sendMoshPayload(any(), any()) } doReturn true
+        on { sendMoshPayload(any(), any()) } doReturn accepts
     }
 
     private val payload = NoisePayload(NoisePayloadType.PRIVATE_MESSAGE, byteArrayOf(1))
@@ -115,6 +116,18 @@ class UnifiedMeshLinkTest {
         val bt = bluetoothMock()
         val u = UnifiedMeshService(RuntimeEnvironment.getApplication(), bt)
         u.sendMoshPayload(payload, peerID)
+        verify(bt).sendMoshPayload(payload, peerID)
+    }
+
+    @Test
+    fun `wifi refuses mosh payload, bluetooth is used`() {
+        setRadio(true)
+        val bt = bluetoothMock()
+        val wifi = fakeWifi(System.currentTimeMillis() - 1_000L, accepts = false)
+        val u = UnifiedMeshService(RuntimeEnvironment.getApplication(), bt)
+        u.wifiServiceOverride = wifi
+        assertTrue(u.sendMoshPayload(payload, peerID))
+        verify(wifi).sendMoshPayload(payload, peerID)
         verify(bt).sendMoshPayload(payload, peerID)
     }
 }
