@@ -1203,22 +1203,27 @@ def sc_announcement(r: Run):
 
 
 def sc_message_friends(r: Run):
-    """1.6.1: Message friends lets me tick who gets it; one friend gets a plain message, everyone gets "To all friends"."""
+    """1.6.0: Message friends lets me tick who gets it; one friend gets a plain message, everyone gets "To all friends"."""
     a, b = r.a, r.b
     # Synthetic friends (made-up names, synthetic coordinates) so A has more than one friend to pick from.
     a.hook("mosh_demo", lat="0.5", lon="0.25")
     time.sleep(2)
 
     def open_dialog():
-        a.launch(); a.tab("People"); time.sleep(1.5)
-        a.tap("Message friends"); time.sleep(1.5)
+        a.launch(); a.tab("People"); time.sleep(2)
+        a.tap("Message friends"); time.sleep(2)
+
+    def hide_keyboard():
+        # Escape closes the whole dialog; Back only closes the keyboard while it is showing.
+        if "mInputShown=true" in a.sh("dumpsys input_method"):
+            a.sh("input keyevent 4"); time.sleep(0.8)
 
     open_dialog()
     tx = a.texts()
     r.check("dialog lists friends to tick", all(n in tx for n in (b.name, "Priya", "Jo")) and "Untick all" in tx, tx[:20])
     a.tap("e.g. Leaving at 11, meet at the gate")
     a.sh("input text e2eonlyben"); time.sleep(1)
-    a.sh("input keyevent 111"); time.sleep(0.5)  # close the keyboard so the list can be tapped
+    hide_keyboard()  # so the list can be tapped
     a.tap("Untick all"); time.sleep(0.5); a.tap(b.name); time.sleep(0.5)
     r.check("only Ben ticked", f"Send to {b.name}" in a.texts() and f"1 of " in " ".join(a.texts()), a.texts()[-12:])
     a.tap(f"Send to {b.name}"); time.sleep(3)
@@ -1227,7 +1232,7 @@ def sc_message_friends(r: Run):
     b.sh("input keyevent 4")
     open_dialog()
     a.tap("e.g. Leaving at 11, meet at the gate"); a.sh("input text e2etoall"); time.sleep(1)
-    a.sh("input keyevent 111"); time.sleep(0.5)
+    hide_keyboard()
     sends = [t for t in a.texts() if t.startswith("Send to ")]
     r.check("everyone ticked to start", bool(sends) and sends[0] != f"Send to {b.name}", sends)
     a.tap(sends[0] if sends else "Send"); time.sleep(3)
