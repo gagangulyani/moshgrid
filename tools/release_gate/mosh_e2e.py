@@ -68,8 +68,9 @@ class Phone:
             return {"status": "error", "error": str(e)[:200]}
 
     def launch(self, wait: float = 4.0):
-        self.sh(f"am start -n {ACTIVITY}")
-        time.sleep(wait)
+        # -W returns once the activity is drawn; a short settle instead of a fixed 4 s.
+        self.sh(f"am start -W -n {ACTIVITY}")
+        time.sleep(min(wait, 1.0))
 
     def stop(self):
         self.sh(f"am force-stop {PKG}")
@@ -88,12 +89,18 @@ class Phone:
     def texts(self) -> list[str]:
         return [t for t, _, _ in self.nodes() if t]
 
-    def tap_bounds(self, b: list[int], wait: float = 2.0):
+    def tap_bounds(self, b: list[int], wait: float = 0.8):
         self.sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}")
         time.sleep(wait)
 
-    def tap(self, label: str, last: bool = False, starts: bool = False) -> bool:
-        hits = [b for t, b, _ in self.nodes() if (t.startswith(label) if starts else t == label)]
+    def tap(self, label: str, last: bool = False, starts: bool = False, within: float = 4.0) -> bool:
+        # Wait for the label to appear (up to [within]) instead of sleeping a fixed time before each tap.
+        end = time.time() + within
+        while True:
+            hits = [b for t, b, _ in self.nodes() if (t.startswith(label) if starts else t == label)]
+            if hits or time.time() >= end:
+                break
+            time.sleep(0.4)
         if not hits:
             return False
         self.tap_bounds(hits[-1] if last else hits[0])
@@ -152,7 +159,9 @@ class Phone:
         return self.hook("mosh_state", peer=other.peer_id)
 
 
-def wait(fn, timeout: float, step: float = 5.0):
+def wait(fn, timeout: float, step: float = 1.5):
+    # Poll often: a 5-10 s step lost up to that much after the thing already happened.
+    step = min(step, 1.5)
     end = time.time() + timeout
     last = None
     while time.time() < end:
@@ -1670,6 +1679,7 @@ def main():
     ap.add_argument("--out", default="/tmp/mosh-e2e")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--skip-prepare", action="store_true", help="devices already on the local relay and befriended")
+    ap.add_argument("--changed", metavar="GIT_REF", help="run only the scenarios for files changed since GIT_REF")
     ap.add_argument("scenarios", nargs="*", default=["all"])
     args = ap.parse_args()
     if args.list:
@@ -1681,6 +1691,9 @@ def main():
     # "none": prepare only (onboard, befriend), e.g. before tools/site_shots.py.
     names = ([] if args.scenarios == ["none"] else [n for n in SCENARIOS if n != "site_shots"] if args.scenarios == ["all"]
              else [n for n in QUICK if n in SCENARIOS] if args.scenarios == ["quick"] else args.scenarios)
+    if args.changed:
+        names = scenarios_for_change(args.changed)
+        print(f"changed since {args.changed}: {len(names)} scenarios: {' '.join(names)}", flush=True)
     unknown = [n for n in names if n not in SCENARIOS]
     if unknown:
         ap.error(f"unknown scenarios: {unknown}")
@@ -1742,6 +1755,50 @@ def main():
 
 
 # Run on every change (about 15 minutes): the core paths of each feature. `all` runs before a release.
+# Changed source files -> the scenarios that exercise them (`--changed <git-ref>`). A changed file that
+# matches nothing (build files, manifest, shared mesh code) runs the QUICK tier as well, so nothing slips.
+AREAS = [
+    (("MoshRings", "Ring", "AlertScreen", "TakeOver"), ["ring_over_internet", "group_ring", "full_screen_alerts"]),
+    (("Help", "Alert", "HelpNotifier"), ["alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
+                                          "no_false_alarm_after_replay", "full_screen_alerts"]),
+    (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
+      "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
+                                            "chat_page", "status_panel", "unread_counts", "photo_over_internet", "voice_over_internet"]),
+    (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
+      "NotificationManager"), ["messages_both_ways", "unread_counts", "status_panel", "receiver_offline"]),
+    (("Group",), ["group_both_ways", "group_ring"]),
+    (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting"),
+     ["location_sharing", "meeting_point_ui", "find_flash", "notification_opens_find"]),
+    (("nostr/", "MessageRouter", "Relay", "Network", "SendRule"),
+     ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
+      "internet_switch"]),
+    (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
+     ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues"]),
+    (("Invite", "ShortLinks", "Friend", "QR", "Scan"),
+     ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "added_in_person",
+      "added_back_before_name", "remove_friend", "friend_name_over_internet", "invite_picture_share"]),
+    (("Broadcast",), ["broadcast_to_two", "message_friends"]),
+    (("Announcement",), ["announcement"]),
+    (("Wipe", "Erase"), ["wipe"]),
+    (("MoshShell", "HomeScreens", "Theme", "Safety", "About", "Report"), ["back_navigation", "safety_and_about", "share_and_report_ui"]),
+]
+
+
+def scenarios_for_change(ref: str) -> list[str]:
+    files = subprocess.run(["git", "diff", "--name-only", ref, "--", "app/src", "tools/release_gate"],
+                           capture_output=True, text=True, check=True).stdout.split()
+    picked, unmatched = [], False
+    for f in files:
+        hit = [names for keys, names in AREAS if any(k in f for k in keys)]
+        if not hit and "/test/" not in f:
+            unmatched = True
+        for names in hit:
+            picked += names
+    if unmatched:
+        picked += QUICK
+    return [n for n in SCENARIOS if n in set(picked)]
+
+
 QUICK = [
     "alert_hold_to_send", "internet_only", "messages_both_ways", "qr_add_over_internet", "invite_link",
     "group_both_ways", "location_sharing", "no_signal_queues", "photo_over_internet", "ring_over_internet",
