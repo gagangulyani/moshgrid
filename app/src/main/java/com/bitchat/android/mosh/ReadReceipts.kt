@@ -9,7 +9,8 @@ import com.bitchat.android.model.ReadReceipt
  * Honours the Read receipts switch.
  */
 object ReadReceipts {
-    private fun on() = !MoshRuntime.isInitialised || MoshRuntime.prefs.readReceipts
+    /** The Read receipts switch (on when MoshGrid isn't set up yet, e.g. in tests). */
+    fun on() = !MoshRuntime.isInitialised || MoshRuntime.prefs.readReceipts
 
     /**
      * [meshPeerID] when Bluetooth is connected with a session, else null; [peerID] identifies them for the

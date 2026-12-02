@@ -46,7 +46,8 @@ internal class NostrBackgroundEventProcessor(
         },
         // MoshGrid 1.7.1: internet messages count as unread like Bluetooth ones (they were saved as read,
         // so Chats showed no number). The shared store drops duplicates, so nothing counts twice.
-        trackUnreadMessages = true
+        trackUnreadMessages = true,
+        queueForReadReceipts = false,
     )
     private val geohashMessageHandler = GeohashMessageHandler(
         application = application,

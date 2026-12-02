@@ -258,7 +258,7 @@ private fun SentBroadcast(text: String, meta: String) {
             }
             com.bitchat.android.core.ui.component.text.AnnotatedClickableText(
                 text = body, annotationTags = listOf("url_click"),
-                onAnnotationClick = { _, url -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }; true },
+                onAnnotationClick = { _, url -> com.bitchat.android.ui.openMessageUrl(context, url); true },   // adds https:// like chats
                 style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, lineHeight = 21.sp, color = cs.onSurface))
             Text(meta, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
         }

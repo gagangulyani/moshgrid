@@ -1,5 +1,8 @@
 package com.bitchat.android.ui.media
 
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.combinedClickable
@@ -101,7 +104,8 @@ fun VoiceNotePlayer(
         val controlsEnabled = isPrepared && !isError && progressOverride == null
         // A tonal round button that also takes long-press (IconButton would swallow it).
         androidx.compose.foundation.layout.Box(
-            Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            Modifier.minimumInteractiveComponentSize().size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .semantics { if (!controlsEnabled) disabled() }
                 .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (controlsEnabled) 1f else 0.38f))
                 .combinedClickable(enabled = controlsEnabled || onLongPress != null, role = androidx.compose.ui.semantics.Role.Button,
                     onLongClick = onLongPress, onLongClickLabel = if (onLongPress != null) "Message actions" else null,

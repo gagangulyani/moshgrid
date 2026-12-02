@@ -186,7 +186,10 @@ class NostrDirectMessageHandler(
 
                 if (isViewing && !suppressUnread) {
                     val nostrTransport = NostrTransport.getInstance(application)
-                    nostrTransport.sendReadReceiptGeohash(pm.messageID, senderPubkey, recipientIdentity)
+                    // Read receipts off (1.7.1 switch): read here, but no "seen" goes back.
+                    if (com.bitchat.android.mosh.ReadReceipts.on()) {
+                        nostrTransport.sendReadReceiptGeohash(pm.messageID, senderPubkey, recipientIdentity)
+                    }
                     seenStore.markReadLocally(pm.messageID)
                     seenStore.markReadReceiptSent(pm.messageID)
                 }

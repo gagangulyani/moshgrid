@@ -35,6 +35,8 @@ class PrivateChatManager(
     private val dataManager: DataManager,
     private val noiseSessionDelegate: NoiseSessionDelegate,
     private val trackUnreadMessages: Boolean = true,
+    /** Keep the per-chat queue used for read receipts (the headless background instance never sends them). */
+    private val queueForReadReceipts: Boolean = true,
     private val hasReadReceiptBeenSent: (messageID: String) -> Boolean = { false },
     private val markMessageReadLocally: (messageID: String) -> Unit = {}
 ) {
@@ -401,7 +403,7 @@ class PrivateChatManager(
                     !com.bitchat.android.mosh.ChatFocus.isViewing(state.getSelectedPrivateChatPeerValue(), conversationID)
                 ) {
                     val unreadList = unreadReceivedMessages.getOrPut(conversationID) { mutableListOf() }
-                    unreadList.add(message)
+                    if (queueForReadReceipts) unreadList.add(message)
                     Log.d(TAG, "Queued unread from $conversationID (count=${unreadList.size})")
                     val currentUnread = state.getUnreadPrivateMessagesValue().toMutableSet()
                     currentUnread.add(conversationID)
@@ -456,7 +458,7 @@ class PrivateChatManager(
             !com.bitchat.android.mosh.ChatFocus.isViewing(state.getSelectedPrivateChatPeerValue(), conversationID)
         ) {
             val unreadList = unreadReceivedMessages.getOrPut(conversationID) { mutableListOf() }
-            unreadList.add(message)
+            if (queueForReadReceipts) unreadList.add(message)
             val currentUnread = state.getUnreadPrivateMessagesValue().toMutableSet()
             currentUnread.add(conversationID)
             state.setUnreadPrivateMessages(currentUnread)
