@@ -170,7 +170,7 @@ class NostrDirectMessageHandler(
                     deliveryStatus = DeliveryStatus.Delivered(to = state.getNicknameValue() ?: "Unknown", at = Date())
                 )
 
-                val isViewing = state.getSelectedPrivateChatPeerValue() == conversationID
+                val isViewing = com.bitchat.android.mosh.ChatFocus.isViewing(state.getSelectedPrivateChatPeerValue(), conversationID)
                 val suppressUnread = seenStore.hasBeenReadLocally(pm.messageID)
 
                 val admitted = withContext(Dispatchers.Main) {

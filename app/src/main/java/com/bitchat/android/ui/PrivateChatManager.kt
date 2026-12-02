@@ -398,7 +398,7 @@ class PrivateChatManager(
                 // Track as unread for read receipt purposes if not focused
                 if (trackUnreadMessages &&
                     !suppressUnread &&
-                    state.getSelectedPrivateChatPeerValue() != conversationID
+                    !com.bitchat.android.mosh.ChatFocus.isViewing(state.getSelectedPrivateChatPeerValue(), conversationID)
                 ) {
                     val unreadList = unreadReceivedMessages.getOrPut(conversationID) { mutableListOf() }
                     unreadList.add(message)
@@ -453,7 +453,7 @@ class PrivateChatManager(
             senderPeerID != null &&
             trackUnreadMessages &&
             !suppressUnread &&
-            state.getSelectedPrivateChatPeerValue() != conversationID
+            !com.bitchat.android.mosh.ChatFocus.isViewing(state.getSelectedPrivateChatPeerValue(), conversationID)
         ) {
             val unreadList = unreadReceivedMessages.getOrPut(conversationID) { mutableListOf() }
             unreadList.add(message)
@@ -483,7 +483,6 @@ class PrivateChatManager(
             Log.d(TAG, "No messages found for conversation $canonicalConversationID to send read receipts")
         }
 
-        val myNickname = state.getNicknameValue() ?: "unknown"
         val hasMesh = meshPeerID != null && try {
             meshService.getPeerInfo(meshPeerID)?.isConnected == true &&
                 meshService.hasEstablishedSession(meshPeerID)
@@ -504,10 +503,10 @@ class PrivateChatManager(
                     Log.w(TAG, "Failed to persist local read for message ${msg.id}: ${e.message}")
                 }
             }
-            if (isFromTarget && meshPeerID != null && !hasReadReceiptBeenSent(msg.id)) {
+            if (isFromTarget && !hasReadReceiptBeenSent(msg.id)) {
                 try {
-                    if (hasMesh) {
-                        meshService.sendReadReceipt(msg.id, meshPeerID, myNickname)
+                    // MoshGrid 1.7.1: Bluetooth when connected, else the internet (was Bluetooth only).
+                    if (com.bitchat.android.mosh.ReadReceipts.send(meshService, msg.id, meshPeerID?.takeIf { hasMesh } ?: senderPeerID ?: canonicalConversationID)) {
                         sentCount += 1
                     }
                 } catch (e: Exception) {

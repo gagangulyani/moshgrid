@@ -277,19 +277,15 @@ class MeshDelegateHandler(
             // separate fact and may remain retryable when the peer disconnects.
             try { markMessageReadLocally(message.id) } catch (_: Exception) { }
 
-            val nickname = state.getNicknameValue().ifBlank { "unknown" }
             val mesh = getMeshService()
             try {
                 val meshPeerID = ContactDirectory.resolve(senderConversationID).meshPeerID
                     ?: senderPeerID.takeIf {
                         com.bitchat.android.services.ContactIdentityResolver.isMeshPeerId(it)
                     }
-                if (meshPeerID != null &&
-                    mesh.getPeerInfo(meshPeerID)?.isConnected == true &&
-                    mesh.hasEstablishedSession(meshPeerID)
-                ) {
-                    mesh.sendReadReceipt(message.id, meshPeerID, nickname)
-                }
+                // MoshGrid 1.7.1: Bluetooth when connected, else the internet (was Bluetooth only).
+                val viaMesh = meshPeerID != null && mesh.getPeerInfo(meshPeerID)?.isConnected == true && mesh.hasEstablishedSession(meshPeerID)
+                com.bitchat.android.mosh.ReadReceipts.send(mesh, message.id, if (viaMesh) meshPeerID!! else senderConversationID)
             } catch (_: Exception) { }
 
             // Ensure unread badge is cleared for this peer immediately.

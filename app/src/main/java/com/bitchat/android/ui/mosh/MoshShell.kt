@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.LocationOn
@@ -426,6 +427,32 @@ private fun YouScreen(
                     if (ring) "A friend can make your phone ring for 30 s. Silence one friend for an hour from the alert. Help always rings."
                     else "Rings arrive as a normal notification. Help always rings.",
                     ring, onChange = { on -> prefs.letFriendsRing = on; ring = on })
+                // Appearance: dark by default; light, or follow the phone.
+                val theme by com.bitchat.android.ui.theme.ThemePreferenceManager.themeFlow.collectAsState()
+                val themeContext = LocalContext.current
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Appearance", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth().clip(MoshShapes.Pill).background(cs.background).padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(com.bitchat.android.ui.theme.ThemePreference.Dark to "Dark",
+                            com.bitchat.android.ui.theme.ThemePreference.Light to "Light",
+                            com.bitchat.android.ui.theme.ThemePreference.System to "Like phone").forEach { (pref, label) ->
+                            val on = theme == pref
+                            Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(MoshShapes.Pill)
+                                .background(if (on) cs.primary else androidx.compose.ui.graphics.Color.Transparent)
+                                .selectable(selected = on, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                                    com.bitchat.android.ui.theme.ThemePreferenceManager.set(themeContext, pref)
+                                }, contentAlignment = Alignment.Center) {
+                                Text(label, fontWeight = FontWeight.SemiBold, color = if (on) cs.onPrimary else cs.onSurface)
+                            }
+                        }
+                    }
+                }
+                var receipts by remember { mutableStateOf(prefs.readReceipts) }
+                MoshSwitchRow("Read receipts",
+                    if (receipts) "Friends see when you've read their messages, and you see when they've read yours."
+                    else "Off: friends don't see when you've read their messages, and you don't see theirs.",
+                    receipts, onChange = { on -> prefs.readReceipts = on; receipts = on })
             }
             EraseRow(onErase)
         }

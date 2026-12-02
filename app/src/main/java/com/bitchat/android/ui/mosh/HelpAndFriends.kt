@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,51 +94,53 @@ fun HelpScreen(onClose: () -> Unit) {
     }
 
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())
-        .padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (active) "Close" else "Cancel", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+    // Three bands that fill the screen: what this is (top), the Hold button (middle, as big as fits),
+    // the optional note and the 112 line (bottom, near the thumb). Scrolls only when it doesn't fit.
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(Modifier.imePadding())) {
+    val holdSide = minOf(maxWidth - 72.dp, maxHeight - 400.dp, 320.dp).coerceAtLeast(200.dp)
+    val friendCount = remember { MoshRuntime.mutualFriends().size }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
+        .padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        // Top: what this is.
+        Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (active) "Close" else "Cancel", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            if (active) {
+                // Honest status: who it went to and how. A Bluetooth send has no receipt, so say "sent", not "received".
+                var routes by remember { mutableStateOf(MoshRuntime.help.lastRoutes) }
+                LaunchedEffect(Unit) { while (true) { routes = MoshRuntime.help.lastRoutes; delay(2_000) } }
+                val status = helpStatus(routes)
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(MoshColors.Red.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                            Text("!", color = MoshColors.Red, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                        }
+                        Text(status.headline, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
+                            color = if (status.reachedAnyone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+                    }
+                    status.lines.forEach { Text(it, fontSize = 17.sp) }
+                    Text("Trying again every minute or two", color = soft)
+                }
+            } else {
+                Text("Alert your friends", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 4.dp, bottom = 6.dp))
+                Text("They see where you are and what to look for. Only your friends.", fontSize = 17.sp, color = soft)
+                if (friendCount == 0) {
+                    Text("No friend has scanned you back yet, so nobody will get this. In danger, call 112.",
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 12.dp))
+                }
             }
         }
-        val friendCount = remember { MoshRuntime.mutualFriends().size }
-        if (active) {
-            // Honest status: who it went to and how. A Bluetooth send has no receipt, so say "sent", not "received".
-            var routes by remember { mutableStateOf(MoshRuntime.help.lastRoutes) }
-            LaunchedEffect(Unit) { while (true) { routes = MoshRuntime.help.lastRoutes; delay(2_000) } }
-            val status = helpStatus(routes)
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(MoshColors.Red.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                        Text("!", color = MoshColors.Red, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-                    }
-                    Text(status.headline, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
-                        color = if (status.reachedAnyone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
-                }
-                status.lines.forEach { Text(it, fontSize = 17.sp) }
-                Text("Trying again every minute or two", color = soft)
-                Spacer(Modifier.height(24.dp))
-                Button(onClick = { MoshRuntime.help.cancel(); active = false },
-                    modifier = Modifier.fillMaxWidth().height(56.dp), shape = MoshShapes.Pill,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
-                        contentColor = MaterialTheme.colorScheme.background)) {
-                    Text("I'm OK now, cancel", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                }
-                EmergencyLine("Not an emergency service. In danger, call 112.")
-            }
-        } else {
-            Text("Alert your friends", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-            Text("Hold for $HOLD_SECONDS seconds. Let go to stop.", fontSize = 17.sp, color = soft)
-            if (friendCount == 0) {
-                Text("No friend has scanned you back yet, so nobody will get this. In danger, call 112.",
-                    fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 12.dp))
-            }
-            Box(Modifier.fillMaxWidth().heightIn(min = 290.dp), contentAlignment = Alignment.Center) {
+        // Middle: the Hold button, as big as the screen allows.
+        if (!active) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                 val track = MoshColors.Red.copy(alpha = 0.25f)
                 Box(
-                    Modifier.size(250.dp)
+                    Modifier.size(holdSide)
                         .drawBehind {
                             drawCircle(track)
                             drawArc(MoshColors.Red, startAngle = -90f, sweepAngle = 360f * ring.value, useCenter = true)
@@ -148,28 +151,36 @@ fun HelpScreen(onClose: () -> Unit) {
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(Modifier.size(216.dp).clip(CircleShape).background(MoshColors.Red),
+                    Column(Modifier.size(holdSide - 34.dp).clip(CircleShape).background(MoshColors.Red).padding(horizontal = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(if (holding) "$left" else "Hold", fontSize = if (holding) 96.sp else 34.sp,
-                            fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = if (holding) 96.sp else 34.sp)
-                        Text(if (holding) "Keep holding" else "for $HOLD_SECONDS seconds", fontSize = 15.sp, color = Color.White)
+                        Text(if (holding) "$left" else "Hold", fontSize = if (holding) 96.sp else 40.sp,
+                            fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = if (holding) 96.sp else 40.sp)
+                        Text(if (holding) "Keep holding" else "for $HOLD_SECONDS seconds. Let go to stop.", fontSize = 15.sp, color = Color.White,
+                            textAlign = TextAlign.Center)
                     }
                 }
             }
-            OutlinedTextField(value = note, onValueChange = { note = it.take(120) },
-                label = { Text("What to look for (optional)") },
-                placeholder = { Text("e.g. Red cap, near the sound desk") },
-                supportingText = { Text("What you're wearing or a landmark, so friends spot you fast.") },
-                shape = MoshShapes.Card, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(12.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Text("Who will see where you are", fontSize = 14.sp, color = soft)
-                Text("Only your friends", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            }
-            Spacer(Modifier.height(12.dp))
-            EmergencyLine("This alerts your friends, not emergency services. In danger, call 112.")
         }
+        // Bottom, near the thumb: the note (or cancel) and the 112 line.
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (active) {
+                Button(onClick = { MoshRuntime.help.cancel(); active = false },
+                    modifier = Modifier.fillMaxWidth().height(56.dp), shape = MoshShapes.Pill,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface,
+                        contentColor = MaterialTheme.colorScheme.background)) {
+                    Text("I'm OK now, cancel", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                }
+                EmergencyLine("Not an emergency service. In danger, call 112.")
+            } else {
+                OutlinedTextField(value = note, onValueChange = { note = it.take(120) },
+                    label = { Text("What to look for (optional)") },
+                    placeholder = { Text("e.g. Red cap, near the sound desk") },
+                    supportingText = { Text("What you're wearing or a landmark, so friends spot you fast.") },
+                    shape = MoshShapes.Card, modifier = Modifier.fillMaxWidth())
+                EmergencyLine("This alerts your friends, not emergency services. In danger, call 112.")
+            }
+        }
+    }
     }
 }
 

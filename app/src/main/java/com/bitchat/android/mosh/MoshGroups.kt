@@ -132,6 +132,8 @@ object MoshGroups {
     }
 
     fun sendText(groupId: String, text: String): Boolean {
+        // Over the limit (a long draft plus a reply quote) would fail encoding: refuse instead of crashing.
+        if (text.trim().toByteArray().size > MoshCodec.MAX_GROUP_TEXT_BYTES) return false
         val m = store.addOutgoing(groupId, UUID.randomUUID().toString(), GroupMessage.TEXT, text.trim(), System.currentTimeMillis()) ?: return false
         val g = store.group(groupId) ?: return false
         store.recipients(groupId).forEach { deliver(g, m, it, allowInternet = true) }

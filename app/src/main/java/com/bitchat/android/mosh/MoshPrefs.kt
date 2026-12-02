@@ -23,6 +23,11 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(KEY_SHARE_LOCATION, true)
         set(v) = prefs.edit().putBoolean(KEY_SHARE_LOCATION, v).apply()
 
+    /** "Read receipts" (WhatsApp): on by default. Off: none sent, and friends' "seen" shows as delivered. */
+    var readReceipts: Boolean
+        get() = prefs.getBoolean("read_receipts", true)
+        set(v) = prefs.edit().putBoolean("read_receipts", v).apply()
+
     /** "Let friends ring me" (Friends page). On by default; Help is not affected. */
     var letFriendsRing: Boolean
         get() = prefs.getBoolean("let_friends_ring", true)

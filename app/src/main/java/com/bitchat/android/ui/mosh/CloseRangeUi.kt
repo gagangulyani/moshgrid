@@ -117,16 +117,17 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
     val sweeping = sweepStart != null
     val bearing = (result?.first as? SweepBearing.Result.Bearing)?.takeIf { now - result!!.second <= BEARING_VALID_MS }
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
-    // Centred in the space above the buttons; scrolls when it doesn't fit.
+    // Centred in the space above the buttons; the arrow grows into whatever room the rest leaves.
+    val arrowSide = (maxHeight - 470.dp).coerceIn(140.dp, minOf(maxWidth - 64.dp, 320.dp))
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val h = compass.headingDeg
         if (bearing != null && h != null) {
-            DotArrow(bearing.deg - h, color, dim = false, side = 220.dp,
+            DotArrow(bearing.deg - h, color, dim = false, side = arrowSide,
                 description = "$name is probably ${com.bitchat.android.mosh.directionWords(bearing.deg - h)}")
             Text("$name is probably this way", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         } else {
-            DotArrow(null, color, dim = band == SignalBand.NONE, side = 160.dp, description = "Close by")
+            DotArrow(null, color, dim = band == SignalBand.NONE, side = arrowSide, description = "Close by")
         }
         Spacer(Modifier.height(8.dp))
         Text(if (band == SignalBand.NONE) "Close" else band.words, fontSize = 56.sp, fontWeight = FontWeight.ExtraBold,

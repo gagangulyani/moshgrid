@@ -428,13 +428,14 @@ private fun ChatRowItem(r: ChatRow, onLongClick: (() -> Unit)? = null, onClick: 
 
 /** Message status as the design shows it: clock waiting, one tick sent, two delivered, two in cyan seen. */
 @Composable
-private fun StatusIcon(s: DeliveryStatus) {
+private fun StatusIcon(status: DeliveryStatus) {
     val cs = MaterialTheme.colorScheme
+    val s = com.bitchat.android.mosh.ReadReceiptPolicy.shown(status, !com.bitchat.android.mosh.MoshRuntime.isInitialised || com.bitchat.android.mosh.MoshRuntime.prefs.readReceipts)
     val (icon, tint, label) = when (s) {
         is DeliveryStatus.Sending -> Triple(Icons.Filled.Schedule, cs.onSurfaceVariant, "Waiting to send")
         is DeliveryStatus.Sent -> Triple(Icons.Filled.Done, cs.onSurfaceVariant, "Sent")
         is DeliveryStatus.Delivered -> Triple(Icons.Filled.DoneAll, cs.onSurfaceVariant, "Delivered")
-        is DeliveryStatus.Read -> Triple(Icons.Filled.DoneAll, cs.secondary, "Seen")
+        is DeliveryStatus.Read -> Triple(Icons.Filled.DoneAll, cs.primary, "Seen")   // same green as in the chat
         is DeliveryStatus.Failed -> Triple(Icons.Filled.ErrorOutline, cs.error, "Not sent")
         else -> Triple(Icons.Filled.Done, cs.onSurfaceVariant, "Sent")
     }

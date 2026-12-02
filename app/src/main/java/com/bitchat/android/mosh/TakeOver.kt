@@ -18,6 +18,10 @@ object TakeOver {
     const val KIND_RING = "ring"
     const val KIND_HELP = "help"
 
+    /** Does [incoming] take the screen from what is [showing]? An Alert outranks a ring, and stays until handled. */
+    fun replaces(showing: String?, incoming: String): Boolean =
+        showing == null || (showing == KIND_RING && incoming == KIND_HELP) || (showing == KIND_RING && incoming == KIND_RING)
+
     /** Open the screen now (not only through the notification)? Never over the lock screen this way. */
     fun openDirectly(locked: Boolean, appInFront: Boolean, canDrawOverApps: Boolean): Boolean =
         !locked && (appInFront || canDrawOverApps)
@@ -35,6 +39,13 @@ object TakeOver {
     fun canFullScreen(context: Context): Boolean =
         android.os.Build.VERSION.SDK_INT < 34 ||
             context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() != false
+
+    /** A working internet connection right now (not just the Internet switch). */
+    fun isOnline(context: Context): Boolean {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
 
     fun canDrawOverApps(context: Context): Boolean = android.provider.Settings.canDrawOverlays(context)
 

@@ -7,7 +7,7 @@ import android.content.Context
  * the clipboard is read once, the first time MoshGrid has the screen after install, and never again.
  * Anything that isn't a MoshGrid invite is ignored and not kept. The invite dialog still asks first.
  */
-class InviteClipboard(private val store: Store, private val read: () -> String?) {
+class InviteClipboard(private val store: Store, private val freshInstall: Boolean, private val read: () -> String?) {
     interface Store {
         fun checked(): Boolean
         fun markChecked()
@@ -17,7 +17,8 @@ class InviteClipboard(private val store: Store, private val read: () -> String?)
     @Synchronized fun takeOnce(): String? {
         if (store.checked()) return null
         store.markChecked()
-        return read()
+        // An update can't have an invite copied for it: don't read (Android would say "pasted from your clipboard").
+        return if (freshInstall) read() else null
     }
 
     companion object {
@@ -28,7 +29,9 @@ class InviteClipboard(private val store: Store, private val read: () -> String?)
                 override fun checked() = prefs.getBoolean("checked", false)
                 override fun markChecked() { prefs.edit().putBoolean("checked", true).apply() }
             }
-            val text = InviteClipboard(store) {
+            val fresh = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).let { it.firstInstallTime == it.lastUpdateTime } }
+                .getOrDefault(false)
+            val text = InviteClipboard(store, fresh) {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                 runCatching { cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull()
             }.takeOnce() ?: return

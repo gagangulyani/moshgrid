@@ -248,7 +248,9 @@ fun FindScreen(
                 val picked = markers.firstOrNull { it.id == mapPick }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     VenueMap(venue = venue, pins = pins, markers = markers, picked = mapPick, fitRequest = fitRequest,
-                        recenter = recenter, me = me, streetMap = streetMap, focusOn = focusOn,
+                        recenter = recenter, me = me, streetMap = streetMap, focusOn = focusOn, onFocused = { focusOn = null },
+                        // Light street map only when it can really load: online, and this area isn't saved (saved = dark style).
+                        lightStreetOk = internet && !savedHere && com.bitchat.android.mosh.TakeOver.isOnline(context),
                         onStreetMapFailed = { if (venue == null) streetFailed = true }, onLongPress = { longPress = it },
                         onMarkerTap = { mapPick = it }, onMapTap = { mapPick = null })
                     if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
@@ -480,8 +482,9 @@ private fun CompassView(
     }
     // The compass shrinks when banners (a friend's Help, a warning) take room, so "Phone facing" stays in view.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val side = minOf(maxWidth - 40.dp, maxHeight - 96.dp, 330.dp).coerceAtLeast(180.dp)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 20.dp),
+    // The radar is the screen: as wide as the phone allows, leaving room for the two lines under it.
+    val side = minOf(maxWidth - 16.dp, maxHeight - 150.dp, 520.dp).coerceAtLeast(180.dp)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Radar(blips, heading ?: 0.0, onPick, side)
         Spacer(Modifier.height(6.dp))
@@ -778,7 +781,7 @@ private fun buildPins(
 @Composable
 private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, recenter: Int,
                      me: LocationUpdate?, streetMap: Boolean, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
-                     focusOn: LatLng? = null,
+                     focusOn: LatLng? = null, onFocused: () -> Unit = {}, lightStreetOk: Boolean = false,
                      onMarkerTap: (String) -> Unit, onMapTap: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -849,8 +852,9 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     LaunchedEffect(styleReady, focusOn) {
         val at = focusOn ?: return@LaunchedEffect
         styleReady ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(150)
+        kotlinx.coroutines.delay(150)   // after the fit-everyone move that runs on the same style load
         map?.animateCamera(CameraUpdateFactory.newLatLngZoom(at, 17.0), 600)
+        onFocused()   // once: a later style reload must not jump back here
     }
 
     LaunchedEffect(recenter) {
@@ -860,11 +864,11 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     }
 
     // Built-in venue maps never touch the network. Elsewhere, with Internet on, street tiles come from OpenFreeMap.
-    LaunchedEffect(map, streetMap, light) {
+    LaunchedEffect(map, streetMap, light, lightStreetOk) {
         val m = map ?: return@LaunchedEffect
         styleReady = null
         // Light theme: light street map online; a saved (offline) map was saved with the dark style, so it stays dark.
-        val street = if (light && MoshRuntime.prefs.internet) com.bitchat.android.mosh.OfflineMaps.STREET_STYLE_LIGHT else STREET_STYLE
+        val street = if (light && lightStreetOk) com.bitchat.android.mosh.OfflineMaps.STREET_STYLE_LIGHT else STREET_STYLE
         val builder = if (streetMap) Style.Builder().fromUri(street) else Style.Builder().fromJson(baseStyle(light))
         m.setStyle(builder) { style ->
             style.addSource(GeoJsonSource("pins"))
@@ -1103,7 +1107,8 @@ private fun FindingView(
                 val rel = if (heading != null) bearing - heading else bearing
                 // The arrow shrinks when banners (a friend's Help) take room, so distance and direction stay on screen.
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val arrowSize = (maxHeight - 210.dp).coerceIn(140.dp, 300.dp)
+                // The arrow takes the room there is (it was capped at 300 dp, leaving the bottom empty).
+                val arrowSize = (maxHeight - 230.dp).coerceIn(140.dp, minOf(maxWidth - 48.dp, 440.dp))
                 // Centred in the space above the buttons; scrolls when it doesn't fit.
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

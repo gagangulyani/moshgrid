@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** App-wide MoshGrid wiring: friends, state, sending and receiving. Initialised once from the Application. */
 object MoshRuntime {
     @Volatile private var appContext: Context? = null
+    fun appContextOrNull(): Context? = appContext
 
     lateinit var friends: FriendRegistry
         private set

@@ -1015,11 +1015,13 @@ private fun BubbleTextMessageLayout(
     val chatActions = LocalChatPeerActions.current
     val canOpenStatus = isSelf && message.isPrivate && message.deliveryStatus != null && chatActions != null
     var statusOpen by remember(message.id) { mutableStateOf(false) }
+    // The row's detector outlives recompositions: always call the newest callback (newest delivery status).
+    val currentLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
 
     Column(
         // Long-press anywhere on the row (padding, time, ticks), not only on the text (WhatsApp).
         modifier = modifier.fillMaxWidth().swipeToReply(message)
-            .pointerInput(message.id) { detectTapGestures(onLongPress = { onLongPress() }) },
+            .pointerInput(message.id) { detectTapGestures(onLongPress = { currentLongPress() }) },
         horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
     ) {
         // Cap the bubble at a fraction of the row so long messages wrap instead of touching the
@@ -1383,7 +1385,10 @@ private fun deliveryCheckColors(status: DeliveryStatus?, colorScheme: ColorSchem
     val grey = colorScheme.onSurfaceVariant
     val seen = colorScheme.primary
     val hidden = Color.Transparent
-    return when (com.bitchat.android.mosh.tickFor(status, sentAtMs = sentAtMs, nowMs = nowMs)) {
+    // Read receipts off: friends' "seen" shows as delivered (WhatsApp).
+    val receiptsOn = !com.bitchat.android.mosh.MoshRuntime.isInitialised || com.bitchat.android.mosh.MoshRuntime.prefs.readReceipts
+    val shown = status?.let { com.bitchat.android.mosh.ReadReceiptPolicy.shown(it, receiptsOn) }
+    return when (com.bitchat.android.mosh.tickFor(shown, sentAtMs = sentAtMs, nowMs = nowMs)) {
         com.bitchat.android.mosh.Tick.CLOCK -> faint to faint
         com.bitchat.android.mosh.Tick.ONE_GREY -> grey to hidden
         com.bitchat.android.mosh.Tick.TWO_GREY -> grey to grey

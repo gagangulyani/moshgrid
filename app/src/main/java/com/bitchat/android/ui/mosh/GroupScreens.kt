@@ -189,6 +189,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     if (g == null) { LaunchedEffect(Unit) { onBack() }; return }
     val me = MoshGroups.myKeyHex()
     val cs = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
     var info by remember { mutableStateOf<StoredGroupMessage?>(null) }
     var draft by remember(groupId) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -304,7 +305,9 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) cs.primary else cs.surface)
                     .clickable(enabled = canSend, role = Role.Button) {
                         val text = replyTo?.let { "${it.first}\n$draft" } ?: draft
-                        if (MoshGroups.sendText(groupId, text)) { draft = ""; replyTo = null }
+                        if (text.trim().toByteArray().size > MoshCodec.MAX_GROUP_TEXT_BYTES) {
+                            android.widget.Toast.makeText(context, "Too long to send with the reply. Shorten it a little.", android.widget.Toast.LENGTH_SHORT).show()
+                        } else if (MoshGroups.sendText(groupId, text)) { draft = ""; replyTo = null }
                     }
                     .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = if (canSend) cs.onPrimary else cs.onSurfaceVariant,

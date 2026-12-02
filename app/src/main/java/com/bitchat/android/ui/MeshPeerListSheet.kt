@@ -1811,6 +1811,15 @@ fun PrivateChatSheet(
     LaunchedEffect(peerID) {
         viewModel.startPrivateChat(peerID)
     }
+    // Back to this chat from the lock screen or another app: what arrived meanwhile is read now (WhatsApp).
+    val chatLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(peerID, chatLifecycle) {
+        // Skips the first RESUMED (the effect above already opened it), then runs on every return.
+        var first = true
+        chatLifecycle.currentStateFlow.collect { st ->
+            if (st == androidx.lifecycle.Lifecycle.State.RESUMED) { if (!first) viewModel.startPrivateChat(peerID); first = false }
+        }
+    }
 
     val isNostrPeer = peerID.startsWith("nostr_") || peerID.startsWith("nostr:")
     val favoriteRelationship = remember(peerID, favoritePeers, peerFavoritedUs) {
@@ -1923,17 +1932,11 @@ fun PrivateChatSheet(
     // MoshGrid: where the friend is, as in the design's chat header ("64 m away · 2 min ago").
     val moshFriend = remember(peerID, favoritePeers) { com.bitchat.android.mosh.MoshRuntime.friendFor(peerID) }
     val moshLocations by com.bitchat.android.mosh.MoshRuntime.store.locations.collectAsStateWithLifecycle()
-    val moshMe by com.bitchat.android.mosh.MoshRuntime.myLocation.collectAsStateWithLifecycle()
     val moshLoc = moshFriend?.let { moshLocations[it.peerID] }
-    val moshWhere = moshLoc?.let { l ->
-        val mins = ((System.currentTimeMillis() - l.takenAtMs).coerceAtLeast(0) / 60_000)
-        val age = if (mins < 1) "just now" else if (mins < 60) "$mins min ago" else "${mins / 60} h ago"
-        val away = moshMe?.let { m ->
-            val d = com.bitchat.android.mosh.distanceM(m.lat, m.lon, l.lat, l.lon)
-            (if (d < 1000) "${d.toInt()} m" else "%.1f km".format(d / 1000)) + " away · "
-        } ?: ""
-        away + age
-    }
+    // MoshGrid 1.7.1: WhatsApp's "online" / "last seen today at 14:05" instead of the distance (Find has that).
+    val moshHeard by com.bitchat.android.mosh.MoshRuntime.store.lastHeardMs.collectAsStateWithLifecycle()
+    var headerClock by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(peerID) { while (true) { kotlinx.coroutines.delay(30_000); headerClock = System.currentTimeMillis() } }
 
     // MoshGrid: the same chat either as a full page (default in MoshGrid) or as the upstream sheet.
     val container: @Composable (@Composable () -> Unit) -> Unit = { body ->
@@ -2122,10 +2125,16 @@ fun PrivateChatSheet(
                         },
                         title = titleText,
                         avatarKey = peerID,
-                        subtitle = moshWhere ?: when {
-                            isConnected -> "In reach"
-                            isNostrPeer || isNostrReachableFavorite -> "Over the internet"
-                            else -> "Not in reach"
+                        subtitle = run {
+                            // Heard from: any MoshGrid message from them (location, chat), or in Bluetooth reach now.
+                            val lastChat = messages.lastOrNull { it.senderPeerID != null && it.senderPeerID != viewModel.meshServiceFacade.myPeerID && it.sender != nickname }
+                                ?.timestamp?.time
+                            val heard = listOfNotNull(moshFriend?.let { moshHeard[it.peerID] }, lastChat,
+                                headerClock.takeIf { isConnected }).maxOrNull()
+                            com.bitchat.android.mosh.LastSeen.label(heard, headerClock) ?: when {
+                                isNostrPeer || isNostrReachableFavorite -> "Over the internet"
+                                else -> "Not in reach"
+                            }
                         },
                         onBack = { if (asPage) onDismiss() else dismiss?.invoke() ?: onDismiss() },
                         onTitleClick = onProfile?.let { open -> { open(moshFriend?.peerID ?: peerID) } },

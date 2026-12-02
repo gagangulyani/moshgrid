@@ -56,19 +56,42 @@ class AlertScreenActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) { setShowWhenLocked(true); setTurnScreenOn(true) }
         else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        // Screen stays on for the first minute only (while it rings), so the phone still locks and sleeps after.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.postDelayed({ window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }, HelpNotifier.INSISTENT_MS)
         MoshRuntime.init(this)
+        // The note may show only while unlocked: follow the lock as it changes (power button, unlock).
+        registerReceiver(lockWatch, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON)
+        })
         render(intent)
     }
 
+    private val lockedState = androidx.compose.runtime.mutableStateOf(true)
+    private val lockWatch = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: Intent) {
+            lockedState.value = i.action == Intent.ACTION_SCREEN_OFF || isLockedNow()
+        }
+    }
+
+    override fun onResume() { super.onResume(); lockedState.value = isLockedNow() }
+
+    override fun onDestroy() { runCatching { unregisterReceiver(lockWatch) }; super.onDestroy() }
+
+    private var showing: String? = null
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // An Alert on screen stays until it's handled; a ring never covers it.
+        if (!TakeOver.replaces(showing, intent.getStringExtra(TakeOver.EXTRA_KIND) ?: return)) return
         setIntent(intent)
         render(intent)
     }
 
     private fun render(i: Intent) {
         val kind = i.getStringExtra(TakeOver.EXTRA_KIND)
+        showing = kind
+        lockedState.value = isLockedNow()
         val peer = i.getStringExtra(TakeOver.EXTRA_PEER)
         setContent {
             BitchatTheme(darkTheme = true) {
@@ -81,7 +104,7 @@ class AlertScreenActivity : ComponentActivity() {
         }
     }
 
-    private val locked get() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    private fun isLockedNow() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
     /** Unlock if needed, then open the app with [target]. */
     private fun openApp(target: Intent) {
@@ -123,6 +146,7 @@ class AlertScreenActivity : ComponentActivity() {
         val alert = active[peer]
         if (alert == null) { LaunchedEffect(Unit) { finish() }; return }
         val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
+        val locked by lockedState
         // Locked: who, not the note or where (same as the lock-screen notification).
         val line = when {
             locked -> "Unlock to see where they are."

@@ -1103,6 +1103,67 @@ def sc_full_screen_alerts(r: Run):
         _internet_only(r, False)
 
 
+def _chat_send(p, to, text: str):
+    open_chat(p, to)
+    # Only type once the message box has focus (typing elsewhere lands in Chats search).
+    if not p.tap("Message"):
+        raise AssertionError(f"{p.alias}: no message box in the chat with {to.name}")
+    p.sh(f"input text {text}")
+    time.sleep(1)
+    p.tap("Send")
+    time.sleep(1)
+    p.sh("input keyevent 4")
+    time.sleep(1)
+
+
+def _home_chats(p):
+    p.launch()
+    p.tap("Chats")
+    time.sleep(2)
+    # A leftover search filters the list to nothing: clear it.
+    if p.tap("Search chats"):
+        p.sh("input keyevent KEYCODE_MOVE_END"); p.sh("input keyevent " + " ".join(["67"] * 20)); p.sh("input keyevent 4")
+        time.sleep(1)
+
+
+def _unread_badge(p, name: str) -> str | None:
+    """The number on the friend's row in Chats, if any (a short all-digit text on the row's line)."""
+    nodes = p.nodes()
+    row = next((b for t, b, _ in nodes if t == name), None)
+    if not row:
+        return None
+    top, bottom = row[1] - 60, row[3] + 90
+    for t, b, _ in nodes:
+        if t.isdigit() and len(t) <= 3 and top <= b[1] <= bottom and b[0] > 700:
+            return t
+    return None
+
+
+def sc_unread_counts(r: Run):
+    """1.7.1: messages that arrive while you're on Chats (or the app is closed) show an unread number; opening clears it."""
+    a, b = r.a, r.b
+    for label, internet in (("nearby", False), ("over the internet", True)):
+        _internet_only(r, internet)
+        try:
+            _home_chats(a)
+            a.sh("input keyevent 3"); time.sleep(1)      # A is closed when they arrive
+            _chat_send(b, a, f"u1{int(internet)}")
+            _chat_send(b, a, f"u2{int(internet)}")
+            time.sleep(10)
+            _home_chats(a)
+            r.check(f"{label}: Chats shows 2 unread from B", wait(lambda: _unread_badge(a, b.name) == "2", 90, 5),
+                    [t for t in a.texts()][:30])
+            open_chat(a, b); time.sleep(2); a.sh("input keyevent 4"); time.sleep(2)
+            r.check(f"{label}: opening the chat clears it", _unread_badge(a, b.name) is None)
+            # While A sits on Chats (app open), a new message counts too.
+            _chat_send(b, a, f"u3{int(internet)}")
+            r.check(f"{label}: a message while on Chats shows 1 unread", wait(lambda: _unread_badge(a, b.name) == "1", 90, 5),
+                    [t for t in a.texts()][:30])
+            open_chat(a, b); time.sleep(2); a.sh("input keyevent 4")
+        finally:
+            _internet_only(r, False)
+
+
 def sc_find_flash(r: Run):
     """1.7: close-range Find. A asks B to flash; B is asked; B says yes; A sees it flashing; B stops; A sees it stopped."""
     a, b = r.a, r.b
@@ -1557,6 +1618,7 @@ SCENARIOS = {
     "voice_over_internet": sc_voice_over_internet,
     "ring_over_internet": sc_ring_over_internet,
     "full_screen_alerts": sc_full_screen_alerts,
+    "unread_counts": sc_unread_counts,
     "find_flash": sc_find_flash,
     "chat_formatting": sc_chat_formatting,
     "alert_hold_to_send": sc_alert_hold_to_send,
@@ -1661,7 +1723,7 @@ def main():
 QUICK = [
     "alert_hold_to_send", "internet_only", "messages_both_ways", "qr_add_over_internet", "invite_link",
     "group_both_ways", "location_sharing", "no_signal_queues", "photo_over_internet", "ring_over_internet",
-    "find_flash", "chat_formatting", "message_long_press", "full_screen_alerts",
+    "find_flash", "chat_formatting", "message_long_press", "full_screen_alerts", "unread_counts",
 ]
 
 

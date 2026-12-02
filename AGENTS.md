@@ -79,6 +79,9 @@ CI runs `testDebugUnitTest lintDebug`; instrumented tests require a device.
 Follow `docs/reproducible-builds.md` and `docs/maintainer-release-guide.md` for
 dependency and release work.
 
+Always consult the official Android documentation (developer.android.com) when dealing with Android APIs,
+and prefer Google's official Android agent skills over guessing or third-party skill collections.
+
 ## Coding Style & Naming
 
 Use official Kotlin style with four-space indentation. Classes and Composables
