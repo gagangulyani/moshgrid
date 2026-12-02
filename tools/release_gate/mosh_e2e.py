@@ -1451,6 +1451,8 @@ def pick_on_broadcast(p: Phone, names: list[str] | None) -> int:
 
 def type_broadcast(p: Phone, text: str):
     p.tap("e.g. Leaving at 11, meet at the gate")
+    # Type only once the keyboard is up: typed earlier, the first letter is lost.
+    wait(lambda: "mInputShown=true" in p.sh("dumpsys input_method"), 5, 0.3)
     p.sh(f"input text {text}"); time.sleep(1)
     # Back closes the keyboard while it shows; with no keyboard it would leave the Broadcast page.
     if "mInputShown=true" in p.sh("dumpsys input_method"):
