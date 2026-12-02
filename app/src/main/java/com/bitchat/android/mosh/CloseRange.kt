@@ -11,7 +11,12 @@ import kotlin.math.sin
  * See docs/superpowers/specs/2026-12-01-close-range-find-design.md.
  */
 enum class SignalBand(val words: String) {
-    VERY_CLOSE("Very close"), CLOSE("Close"), NEARBY("Nearby"), WEAK("Weak signal"), NONE("No signal")
+    VERY_CLOSE("Next to you"), CLOSE("Close"), NEARBY("Nearby"), WEAK("Weak signal"), NONE("No signal")
+}
+
+/** A friend's Bluetooth signal is at its strongest: they are next to you, whatever GPS says. */
+object NextToYou {
+    fun from(band: SignalBand): Boolean = band == SignalBand.VERY_CLOSE
 }
 
 enum class Trend(val words: String?) { WARMER("Getting warmer"), COLDER("Getting colder"), STEADY(null) }

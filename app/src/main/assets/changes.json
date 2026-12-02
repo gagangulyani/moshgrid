@@ -1,6 +1,28 @@
 {
  "versions": [
   {
+   "version": "1.7.1",
+   "date": "2026-12-02",
+   "highlights": [
+    "A friend's ring or Alert fills the screen like a call, even on the lock screen",
+    "Long-press anywhere on a message for Reply, Copy and Delete",
+    "Light map in light mode, Show on map from Finding, and Next to you",
+    "Group replies show what you're replying to",
+    "An invite copied before installing is picked up by itself"
+   ],
+   "details": [
+    "Rings and Alerts take over the screen like an incoming call, also when the phone is locked: who it is, and I'm OK, On my way or See where. Locked, it shows only who; anything more asks you to unlock. While you're using another app you get a banner, or the full screen if you allow MoshGrid to show over other apps.",
+    "Long-press works on the whole message (the time, the ticks, the space around the text, files), not only on the words. Swipe to reply works on photos, voice notes and files too.",
+    "Group chats show the message you're replying to above the box, with a button to cancel.",
+    "The map follows light and dark mode. Saved offline street maps stay dark for now.",
+    "Finding someone has Show on map, and the arrow page sits in the middle of the screen.",
+    "When a friend's Bluetooth signal is at its strongest, Find says Next to you, on the compass and the list too.",
+    "Names of friends in the same spot no longer cover each other on the compass and map.",
+    "Notifications and the maker's announcements show messages without the * and _ marks.",
+    "Downloaded MoshGrid from a friend's invite page? The invite opens by itself the first time you open the app (it reads the clipboard once, then never again unless you tap Paste)."
+   ]
+  },
+  {
    "version": "1.7.0",
    "date": "2026-12-02",
    "highlights": [

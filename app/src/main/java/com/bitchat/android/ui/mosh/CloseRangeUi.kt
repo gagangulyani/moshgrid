@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -115,8 +116,10 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
     val band = reading?.band ?: SignalBand.NONE
     val sweeping = sweepStart != null
     val bearing = (result?.first as? SweepBearing.Result.Bearing)?.takeIf { now - result!!.second <= BEARING_VALID_MS }
-    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
+    // Centred in the space above the buttons; scrolls when it doesn't fit.
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val h = compass.headingDeg
         if (bearing != null && h != null) {
             DotArrow(bearing.deg - h, color, dim = false, side = 220.dp,
@@ -159,6 +162,7 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
         FlashAsk(peerID, name)
         Spacer(Modifier.height(16.dp))
     }
+    }
 }
 
 @Composable
@@ -196,4 +200,26 @@ private fun FlashAsk(peerID: String, name: String) {
         if (active) MoshFlash.stopAsking(peerID) else failed = !MoshFlash.ask(context, peerID, colour)
     }
     status?.let { Text(it, fontSize = 15.sp, color = soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp)) }
+}
+
+/**
+ * Friends whose Bluetooth signal says they're next to you, while Find is on screen. Readings stay
+ * in memory only while watched (as on the Finding page) and are never stored or sent.
+ */
+@Composable
+internal fun rememberNextToYou(peerIDs: List<String>): Set<String> {
+    var near by remember { mutableStateOf(emptySet<String>()) }
+    val key = peerIDs.sorted().joinToString(",")
+    DisposableEffect(key) {
+        val stops = peerIDs.map { CloseRangeSignal.watch(it) }
+        onDispose { stops.forEach { it() } }
+    }
+    LaunchedEffect(key) {
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            near = peerIDs.filter { p -> CloseRangeSignal.reading(p, now)?.band?.let { com.bitchat.android.mosh.NextToYou.from(it) } == true }.toSet()
+            delay(1_000)
+        }
+    }
+    return near
 }

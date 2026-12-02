@@ -76,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -131,7 +132,14 @@ private const val GREY = "#6E6E6E"
 /** OpenFreeMap street tiles: outside the built-in venue maps, with Internet on or from a saved offline map. */
 private const val STREET_STYLE = com.bitchat.android.mosh.OfflineMaps.STREET_STYLE
 /** Background-only style: venue features come from the bundled GeoJSON, so no tiles or glyphs are needed. */
-private const val BASE_STYLE = """{"version":8,"sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"#050505"}}]}"""
+private fun baseStyle(light: Boolean) =
+    """{"version":8,"sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"${if (light) "#F2F1EC" else "#050505"}"}}]}"""
+
+/** Venue colours for a dark or a light map (the map follows the app's theme, like other map apps). */
+private class MapInk(val green: String, val water: String, val building: String, val amenity: String,
+                     val path: String, val minor: String, val major: String)
+private val DARK_INK = MapInk("#12301A", "#0B2A3D", "#1F1F1F", "#3A1214", "#3A3A3A", "#4A4A4A", "#7A7A7A")
+private val LIGHT_INK = MapInk("#D4EACB", "#B7D8EC", "#DEDCD6", "#F6D7D8", "#C8C6C0", "#B5B3AD", "#8E8C86")
 
 /** The three ways to look for friends, as tabs under the Find title. */
 private enum class FindView(val label: String) { COMPASS("Compass"), LIST("List"), MAP("Map") }
@@ -157,6 +165,8 @@ fun FindScreen(
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     var selected by remember { mutableStateOf(if (focusMeeting) MEETING else focusPeerID) }
     var view by remember { mutableStateOf(FindView.COMPASS) }
+    // "Show on map" from a Finding page: the marker to pick and centre once the map is up.
+    var mapFocus by remember { mutableStateOf<String?>(null) }
     var longPress by remember { mutableStateOf<LatLng?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var locationOn by remember { mutableStateOf(locationUsable(context)) }
@@ -174,16 +184,20 @@ fun FindScreen(
     androidx.activity.compose.BackHandler(enabled = selected != null) { selected = null }
     if (selected == MEETING && mp != null) {
         FindingView("Meeting point", me, LocationUpdate(mp.lat, mp.lon, 0f, mp.setAtMs, 0), now, MoshColors.Acid,
-            locationOn, turnOnLocation, place = true, onMessage = null, helpOn = helpOn, onHelp = onHelp) { selected = null }
+            locationOn, turnOnLocation, place = true, onMessage = null, helpOn = helpOn, onHelp = onHelp,
+            onShowOnMap = { mapFocus = MEETING; view = FindView.MAP; selected = null }) { selected = null }
         return
     }
     if (target != null) {
         FindingView("Finding ${target.displayName}", me, locations[target.peerID], now, avatarColor(target.peerID),
             locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) },
-            peerID = target.peerID, helpOn = helpOn, onHelp = onHelp) { selected = null }
+            peerID = target.peerID, helpOn = helpOn, onHelp = onHelp,
+            onShowOnMap = locations[target.peerID]?.let { { mapFocus = target.peerID; view = FindView.MAP; selected = null } }) { selected = null }
         return
     }
 
+    // Bluetooth says who is right beside me (GPS can't, inside its error).
+    val nextToYou = rememberNextToYou(friends.filter { it.status == FriendStatus.FRIEND }.map { it.peerID })
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         MoshTitle("Find") {
             if (onHelp != null) HelpButton(helpOn, Modifier.padding(end = 4.dp), onHelp)
@@ -201,12 +215,12 @@ fun FindScreen(
         }
         FindTabs(view) { view = it }
         when (view) {
-            FindView.COMPASS -> CompassView(friends, locations, me, meeting, now, locationOn, turnOnLocation, onAddFriend) { selected = it }
+            FindView.COMPASS -> CompassView(friends, locations, me, meeting, now, locationOn, turnOnLocation, onAddFriend, nextToYou) { selected = it }
             FindView.LIST -> Column(Modifier.fillMaxSize()) {
                 if (!locationOn) WarnNote("Your location is off, so distances can't be shown.", "Turn on", turnOnLocation)
                 else if (!MoshRuntime.prefs.shareLocation) WarnNote("You're not sharing your location, so friends can't find you.", null, null)
                 meeting?.let { MeetingRow(it, me, onFind = { selected = MEETING }) }
-                FriendList(friends, locations, lastHeard, me, now, onAddFriend) { selected = it }
+                FriendList(friends, locations, lastHeard, me, now, onAddFriend, nextToYou) { selected = it }
             }
             FindView.MAP -> {
                 val pins = buildPins(friends, locations, me, meeting, help, now, selected)
@@ -224,11 +238,17 @@ fun FindScreen(
                     now, MEETING, ME)
                 var mapPick by remember { mutableStateOf<String?>(null) }
                 var recenter by remember { mutableIntStateOf(0) }
+                var focusOn by remember { mutableStateOf<LatLng?>(null) }
+                LaunchedEffect(mapFocus) {
+                    val id = mapFocus ?: return@LaunchedEffect
+                    markers.firstOrNull { it.id == id }?.let { mapPick = it.id; focusOn = LatLng(it.lat, it.lon) }
+                    mapFocus = null
+                }
                 var about by remember { mutableStateOf(false) }
                 val picked = markers.firstOrNull { it.id == mapPick }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     VenueMap(venue = venue, pins = pins, markers = markers, picked = mapPick, fitRequest = fitRequest,
-                        recenter = recenter, me = me, streetMap = streetMap,
+                        recenter = recenter, me = me, streetMap = streetMap, focusOn = focusOn,
                         onStreetMapFailed = { if (venue == null) streetFailed = true }, onLongPress = { longPress = it },
                         onMarkerTap = { mapPick = it }, onMapTap = { mapPick = null })
                     if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
@@ -402,7 +422,8 @@ private fun reducedMotion(): Boolean {
 }
 
 private data class Blip(val id: String, val name: String, val color: Color, val distanceM: Double, val bearingDeg: Double,
-                        val stale: Boolean, val place: Boolean, val closeSlot: Int? = null, val closeSlots: Int = 0) {
+                        val stale: Boolean, val place: Boolean, val closeSlot: Int? = null, val closeSlots: Int = 0,
+                        val nextToYou: Boolean = false) {
     /** (fraction of the radius, screen angle): friends inside GPS error share the inner ring, no direction. */
     fun placement(headingDeg: Double) = com.bitchat.android.mosh.radarPlacement(distanceM, bearingDeg, headingDeg, closeSlot, closeSlots)
 }
@@ -414,7 +435,7 @@ private data class Blip(val id: String, val name: String, val color: Color, val 
 @Composable
 private fun CompassView(
     friends: List<Friend>, locations: Map<String, LocationUpdate>, me: LocationUpdate?, meeting: MeetingPoint?, now: Long,
-    locationOn: Boolean, turnOnLocation: () -> Unit, onAddFriend: () -> Unit, onPick: (String) -> Unit,
+    locationOn: Boolean, turnOnLocation: () -> Unit, onAddFriend: () -> Unit, nextToYou: Set<String>, onPick: (String) -> Unit,
 ) {
     val mates = friends.filter { it.status == FriendStatus.FRIEND }
     when {
@@ -443,24 +464,25 @@ private fun CompassView(
     val heading = compass.headingDeg
     val located = mates.mapNotNull { f -> locations[f.peerID]?.let { f to it } }
     // Inside GPS error a direction would be a guess (the problem with very close friends): no direction for them.
-    val closeIds = located.filter { (_, l) -> now - l.takenAtMs <= 600_000 && guidance(my, l) == Guidance.CloseLookAround }
-        .map { it.first.peerID }
+    // Bluetooth next to me counts as close too, whatever GPS says.
+    val closeIds = located.filter { (f, l) -> f.peerID in nextToYou ||
+        (now - l.takenAtMs <= 600_000 && guidance(my, l) == Guidance.CloseLookAround) }.map { it.first.peerID }
     val blips = located.map { (f, l) ->
         Blip(f.peerID, f.displayName, avatarColor(f.peerID), distanceM(my.lat, my.lon, l.lat, l.lon),
             com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, l.lat, l.lon), stale = now - l.takenAtMs > 600_000, place = false,
-            closeSlot = closeIds.indexOf(f.peerID).takeIf { it >= 0 }, closeSlots = closeIds.size)
+            closeSlot = closeIds.indexOf(f.peerID).takeIf { it >= 0 }, closeSlots = closeIds.size, nextToYou = f.peerID in nextToYou)
     } + listOfNotNull(meeting?.let {
         Blip(MEETING, "Meeting point", MoshColors.Acid, distanceM(my.lat, my.lon, it.lat, it.lon),
             com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, it.lat, it.lon), stale = false, place = true)
     })
     val off = friends.filter { f -> f.status != FriendStatus.FRIEND || locations[f.peerID] == null }.map { f ->
-        f.displayName + if (f.status != FriendStatus.FRIEND) " (hasn't added you yet)" else " (no location yet)"
+        f.displayName + if (f.status != FriendStatus.FRIEND) " (hasn't added you yet)" else if (f.peerID in nextToYou) " (next to you)" else " (no location yet)"
     }
     // The compass shrinks when banners (a friend's Help, a warning) take room, so "Phone facing" stays in view.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val side = minOf(maxWidth - 40.dp, maxHeight - 96.dp, 330.dp).coerceAtLeast(180.dp)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Radar(blips, heading ?: 0.0, onPick, side)
         Spacer(Modifier.height(6.dp))
         Text(if (heading != null) "Phone facing ${compassWords(heading)}" else "Top of the circle is north",
@@ -567,12 +589,16 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                 Text(label, fontSize = 12.sp, color = soft,
                     modifier = Modifier.offset(x = (172 * k).dp, y = (165 * k - r + 2).dp))
             }
-            blips.forEach { b ->
+            // Names of friends at the same spot would cover each other: stack them under the dots.
+            val spots = blips.map { b ->
                 val (fr, deg) = b.placement(headingDeg)
-                val r = fr * 150 * k
-                val a = Math.toRadians(deg)
-                val x = 165 * k + r * Math.sin(a); val y = 165 * k - r * Math.cos(a)
-                val dist = if (b.closeSlot != null) "close" else (if (b.stale) "~" else "") + metres(b.distanceM)
+                val r = fr * 150 * k; val a = Math.toRadians(deg)
+                (165 * k + r * Math.sin(a)) to (165 * k - r * Math.cos(a))
+            }
+            val nameRows = com.bitchat.android.mosh.LabelStack.rows(spots.map { (x, y) -> (x - 60).toFloat() to (y + 18).toFloat() }, 120f, 18f)
+            blips.forEachIndexed { i, b ->
+                val (x, y) = spots[i]
+                val dist = if (b.nextToYou) "next to you" else if (b.closeSlot != null) "close" else (if (b.stale) "~" else "") + metres(b.distanceM)
                 Column(
                     Modifier.offset(x = (x - 60).dp, y = (y - 24).dp).width(120.dp)
                         .alpha(if (b.stale) 0.5f else 1f)
@@ -605,6 +631,7 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                             }
                         }
                     }
+                    if (nameRows[i] > 0) Spacer(Modifier.height((nameRows[i] * 18).dp))
                     Text(if (b.place) "Meeting point" else "${b.name} · $dist", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 6.dp))
                 }
@@ -644,7 +671,7 @@ private fun MapRoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector
  * meeting point, a red "!" for Help. Old locations are dimmed and say how old they are.
  */
 @Composable
-private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, onTap: () -> Unit, onHold: () -> Unit) {
+private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, nameRow: Int = 0, onTap: () -> Unit, onHold: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     val now = System.currentTimeMillis()
     val label = when (m.kind) {
@@ -675,6 +702,7 @@ private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, on
                 Text("!", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
             }
         }
+        if (nameRow > 0) Spacer(Modifier.height((nameRow * 20).dp))
         Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 1.dp))
@@ -750,9 +778,11 @@ private fun buildPins(
 @Composable
 private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, recenter: Int,
                      me: LocationUpdate?, streetMap: Boolean, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
+                     focusOn: LatLng? = null,
                      onMarkerTap: (String) -> Unit, onMapTap: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val mapView = remember {
         com.bitchat.android.mosh.OfflineMaps.ensure(context)
         MapView(context).apply { onCreate(Bundle()) }
@@ -801,13 +831,26 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     if (shown != null && styleReady != null && cameraTick >= 0) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         Box(Modifier.fillMaxSize()) {
-            markers.forEach { mk ->
+            val spots = markers.map { mk ->
                 val p = shown.projection.toScreenLocation(LatLng(mk.lat, mk.lon))
-                val x = with(density) { p.x.toDp() }; val y = with(density) { p.y.toDp() }
-                MapMarkerLabel(mk, picked == mk.id, Modifier.offset(x = x - 70.dp, y = y - 18.dp),
+                with(density) { p.x.toDp() } to with(density) { p.y.toDp() }
+            }
+            // Names of people at the same spot would cover each other: stack them under the dots.
+            val nameRows = com.bitchat.android.mosh.LabelStack.rows(spots.map { (x, y) -> (x.value - 70f) to (y.value + 20f) }, 140f, 20f)
+            markers.forEachIndexed { i, mk ->
+                val (x, y) = spots[i]
+                MapMarkerLabel(mk, picked == mk.id, Modifier.offset(x = x - 70.dp, y = y - 18.dp), nameRow = nameRows[i],
                     onTap = { onMarkerTap(mk.id) }, onHold = { onLongPress(LatLng(mk.lat, mk.lon)) })
             }
         }
+    }
+
+    // "Show on map": centre on that person once the map has its style (after the fit-everyone move).
+    LaunchedEffect(styleReady, focusOn) {
+        val at = focusOn ?: return@LaunchedEffect
+        styleReady ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(150)
+        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(at, 17.0), 600)
     }
 
     LaunchedEffect(recenter) {
@@ -817,10 +860,12 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     }
 
     // Built-in venue maps never touch the network. Elsewhere, with Internet on, street tiles come from OpenFreeMap.
-    LaunchedEffect(map, streetMap) {
+    LaunchedEffect(map, streetMap, light) {
         val m = map ?: return@LaunchedEffect
         styleReady = null
-        val builder = if (streetMap) Style.Builder().fromUri(STREET_STYLE) else Style.Builder().fromJson(BASE_STYLE)
+        // Light theme: light street map online; a saved (offline) map was saved with the dark style, so it stays dark.
+        val street = if (light && MoshRuntime.prefs.internet) com.bitchat.android.mosh.OfflineMaps.STREET_STYLE_LIGHT else STREET_STYLE
+        val builder = if (streetMap) Style.Builder().fromUri(street) else Style.Builder().fromJson(baseStyle(light))
         m.setStyle(builder) { style ->
             style.addSource(GeoJsonSource("pins"))
             style.addLayer(CircleLayer("pins", "pins").withProperties(
@@ -834,9 +879,9 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     }
 
     // Venue drawing follows the venue (it changes when your first fix arrives or you walk to another one).
-    LaunchedEffect(styleReady, venue?.id) {
+    LaunchedEffect(styleReady, venue?.id, light) {
         val style = styleReady ?: return@LaunchedEffect
-        replaceVenueLayers(context, style, venue)
+        replaceVenueLayers(context, style, venue, if (light) LIGHT_INK else DARK_INK)
     }
 
     // Frame everyone: when the venue changes, someone appears or disappears, or "Show everyone" is tapped.
@@ -870,7 +915,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
 private val VENUE_LAYERS = listOf("green", "water", "building", "amenity", "path", "road_minor", "road_major")
 
 /** Swap the drawn venue. Venue layers sit below the pins so pins are never hidden. */
-private fun replaceVenueLayers(context: Context, style: Style, venue: Venue?) {
+private fun replaceVenueLayers(context: Context, style: Style, venue: Venue?, ink: MapInk) {
     VENUE_LAYERS.forEach { style.removeLayer(it) }
     style.removeSource("venue")
     venue ?: return
@@ -879,16 +924,16 @@ private fun replaceVenueLayers(context: Context, style: Style, venue: Venue?) {
     style.addSource(GeoJsonSource("venue", json))
     fun kind(k: String) = Expression.eq(Expression.get("kind"), Expression.literal(k))
     fun add(layer: org.maplibre.android.style.layers.Layer) = style.addLayerBelow(layer, "pins")
-    add(FillLayer("green", "venue").withFilter(kind("green")).withProperties(PropertyFactory.fillColor("#12301A")))
-    add(FillLayer("water", "venue").withFilter(kind("water")).withProperties(PropertyFactory.fillColor("#0B2A3D")))
-    add(FillLayer("building", "venue").withFilter(kind("building")).withProperties(PropertyFactory.fillColor("#1F1F1F")))
-    add(FillLayer("amenity", "venue").withFilter(kind("amenity")).withProperties(PropertyFactory.fillColor("#3A1214")))
+    add(FillLayer("green", "venue").withFilter(kind("green")).withProperties(PropertyFactory.fillColor(ink.green)))
+    add(FillLayer("water", "venue").withFilter(kind("water")).withProperties(PropertyFactory.fillColor(ink.water)))
+    add(FillLayer("building", "venue").withFilter(kind("building")).withProperties(PropertyFactory.fillColor(ink.building)))
+    add(FillLayer("amenity", "venue").withFilter(kind("amenity")).withProperties(PropertyFactory.fillColor(ink.amenity)))
     add(LineLayer("path", "venue").withFilter(kind("path")).withProperties(
-        PropertyFactory.lineColor("#3A3A3A"), PropertyFactory.lineWidth(1f)))
+        PropertyFactory.lineColor(ink.path), PropertyFactory.lineWidth(1f)))
     add(LineLayer("road_minor", "venue").withFilter(kind("road_minor")).withProperties(
-        PropertyFactory.lineColor("#4A4A4A"), PropertyFactory.lineWidth(1.5f)))
+        PropertyFactory.lineColor(ink.minor), PropertyFactory.lineWidth(1.5f)))
     add(LineLayer("road_major", "venue").withFilter(kind("road_major")).withProperties(
-        PropertyFactory.lineColor("#7A7A7A"), PropertyFactory.lineWidth(3f)))
+        PropertyFactory.lineColor(ink.major), PropertyFactory.lineWidth(3f)))
 }
 
 private fun loadVenues(context: Context): List<Venue> = runCatching {
@@ -914,7 +959,7 @@ internal fun FindPill(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpdate>, lastHeard: Map<String, Long>, me: LocationUpdate?,
-                       now: Long, onAddFriend: () -> Unit, onPick: (String) -> Unit) {
+                       now: Long, onAddFriend: () -> Unit, nextToYou: Set<String> = emptySet(), onPick: (String) -> Unit) {
     if (friends.isEmpty()) {
         CentreCard("Nobody to find yet", "Friends appear here once you've added each other.", "Add a friend", onAddFriend,
             Modifier.padding(vertical = 40.dp))
@@ -927,6 +972,7 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
             val stale = l != null && now - l.takenAtMs > 600_000
             val line = when {
                 f.status == FriendStatus.WAITING_FOR_THEM -> "Waiting for them to add you"
+                f.peerID in nextToYou -> "Next to you"
                 l == null -> "No location yet"
                 else -> {
                     val dist = me?.let { metres(distanceM(it.lat, it.lon, l.lat, l.lon)) + " · " } ?: ""
@@ -939,7 +985,9 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
                 MoshAvatar(f.displayName, f.peerID, size = 48.dp)
                 Column(Modifier.weight(1f)) {
                     Text(f.displayName, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
-                    Text(line, fontSize = 14.sp, color = if (stale) MoshColors.Amber else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(line, fontSize = 14.sp, fontWeight = if (f.peerID in nextToYou) FontWeight.Bold else null,
+                        color = when { f.peerID in nextToYou -> MaterialTheme.colorScheme.primary; stale -> MoshColors.Amber
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant })
                     if (silent && f.status == FriendStatus.FRIEND) {
                         Text(if (heard == null) "Not heard from yet" else "Last heard ${ago(now - heard)}", fontSize = 13.sp, color = MoshColors.Amber)
                     }
@@ -1002,6 +1050,7 @@ private fun FindingView(
     title: String, me: LocationUpdate?, target: LocationUpdate?, now: Long, color: Color,
     locationOn: Boolean, turnOnLocation: () -> Unit, name: String = "", place: Boolean = false,
     onMessage: (() -> Unit)?, peerID: String? = null, helpOn: Boolean = false, onHelp: (() -> Unit)? = null,
+    onShowOnMap: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val compass = rememberHeading()
@@ -1055,8 +1104,9 @@ private fun FindingView(
                 // The arrow shrinks when banners (a friend's Help) take room, so distance and direction stay on screen.
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val arrowSize = (maxHeight - 210.dp).coerceIn(140.dp, 300.dp)
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
+                // Centred in the space above the buttons; scrolls when it doesn't fit.
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     DotArrow(if (close) null else rel, color, dim = stale, side = arrowSize,
                         description = if (close) "Close by" else "Arrow pointing ${directionWords(rel)}, ${metres(dist ?: 0.0)}")
                     Spacer(Modifier.height(12.dp))
@@ -1100,16 +1150,21 @@ private fun FindingView(
             }
         }
         if (locationOn && target != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onMessage != null) {
                     PillButton(if (stale) "Ask $name for an update" else "Message", MaterialTheme.colorScheme.surface,
                         MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onMessage)
                 }
+                if (onShowOnMap != null) {
+                    PillButton("Show on map", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onShowOnMap)
+                }
+            }
                 if (!stale && !close && !closeRange) {
                     PillButton(if (buzz) "Will buzz at 20 m" else "Buzz me at 20 m",
                         if (buzz) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                         if (buzz) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                        Modifier.weight(1f).semantics { stateDescription = if (buzz) "On" else "Off" }) { buzz = !buzz }
+                        Modifier.fillMaxWidth().semantics { stateDescription = if (buzz) "On" else "Off" }) { buzz = !buzz }
                 }
             }
         }

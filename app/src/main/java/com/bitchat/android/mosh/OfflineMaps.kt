@@ -32,6 +32,8 @@ data class SavedMap(
  */
 object OfflineMaps {
     const val STREET_STYLE = "https://tiles.openfreemap.org/styles/dark"
+    /** Light theme, online only (saved maps use [STREET_STYLE]). */
+    const val STREET_STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron"
 
     private val _maps = MutableStateFlow<List<SavedMap>>(emptyList())
     val maps: StateFlow<List<SavedMap>> = _maps.asStateFlow()

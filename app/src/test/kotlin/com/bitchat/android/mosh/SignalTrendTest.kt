@@ -62,4 +62,15 @@ class SignalTrendTest {
         assertEquals(SignalBand.NONE, t.band(end + 6_001))
         assertEquals(Trend.STEADY, t.trend(end + 6_001))
     }
+
+    @Test fun `the strongest band says the friend is next to you`() {
+        org.junit.Assert.assertEquals("Next to you", SignalBand.VERY_CLOSE.words)
+    }
+
+    @Test fun `next to you only for the strongest band`() {
+        org.junit.Assert.assertTrue(NextToYou.from(SignalBand.VERY_CLOSE))
+        listOf(SignalBand.CLOSE, SignalBand.NEARBY, SignalBand.WEAK, SignalBand.NONE).forEach {
+            org.junit.Assert.assertFalse(it.name, NextToYou.from(it))
+        }
+    }
 }

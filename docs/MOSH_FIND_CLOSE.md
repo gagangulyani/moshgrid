@@ -5,7 +5,7 @@ signal instead. Friends only. Nothing measured here is stored or sent.
 
 ## What the seeker sees
 
-- **Signal band**, never metres: "Very close", "Close", "Nearby", "Weak signal", "No signal". From the
+- **Signal band**, never metres: "Next to you", "Close", "Nearby", "Weak signal", "No signal". From the
   friend's Bluetooth adverts: median of the last 5 readings, then a moving average, with 3 dB
   hysteresis so the words don't flicker. Bodies cost 5–20 dB and phones differ by ±10 dB, so bands are
   coarse on purpose. Edges: −62, −74, −86 dBm at the reference transmit level (to be tuned).
