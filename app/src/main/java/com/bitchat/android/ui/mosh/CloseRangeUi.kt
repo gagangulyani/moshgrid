@@ -1,6 +1,17 @@
 package com.bitchat.android.ui.mosh
 
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,8 +20,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +31,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,10 +38,22 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bitchat.android.mosh.CloseRangeHint
@@ -38,15 +62,15 @@ import com.bitchat.android.mosh.CloseRangeSignal
 import com.bitchat.android.mosh.FindFlash
 import com.bitchat.android.mosh.MoshFlash
 import com.bitchat.android.mosh.SignalBand
-import com.bitchat.android.mosh.SweepBearing
-import com.bitchat.android.mosh.turningFast
+import com.bitchat.android.mosh.SignalFill
 import kotlinx.coroutines.delay
 
 // Pink stands out against stage lights and most phone screens; one colour keeps the page simple.
-private const val FLASH_COLOUR = FindFlash.PINK
-private const val FLASH_COLOUR_NAME = "pink"
-private const val BEARING_VALID_MS = 30_000L
+private const val LIGHT_COLOUR = FindFlash.PINK
+private const val LIGHT_COLOUR_NAME = "pink"
 private const val NO_ANSWER_MS = 120_000L
+/** "Turn slowly to find the direction" is offered once, for this long after a signal first shows. */
+private const val ASK_TURN_MS = 12_000L
 
 /** Live signal reading for [peerID] while the Find page is open for them, refreshed twice a second. */
 @Composable
@@ -63,101 +87,145 @@ internal fun rememberCloseRangeReading(peerID: String?): CloseRangeReading? {
     return reading
 }
 
+/** Text colour on the friend's colour (the "Next to you" screen). */
+internal fun onFriendColour(c: Color): Color = if (c.luminance() > 0.4f) Color(0xFF111111) else Color.White
+
 /**
- * Close-range guidance for a friend inside GPS error: the Bluetooth signal as a band and a trend,
- * "Turn to find" (which way the signal is strongest while turning), and "make them flash".
+ * Close-range guidance for a friend inside GPS error, driven by their Bluetooth signal (research:
+ * docs/research/2026-12-02-close-range-ui-and-papers.md): a circle in their colour that fills as the
+ * signal gets stronger, a wedge for the direction they probably are (compass + body shadow), the
+ * whole screen in their colour at "Next to you", one line, and one button to light up their phone.
+ * [flood]: the caller paints the whole screen in [color] (the "Next to you" state).
  */
 @Composable
 internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass: Compass, reading: CloseRangeReading?,
-                             modifier: Modifier = Modifier) {
+                             flood: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    val view = LocalView.current
     // Scan and advertise at full speed while this is on screen (held 15 s after, see PowerManager).
     DisposableEffect(Unit) {
         val release = runCatching { com.bitchat.android.mesh.PowerManager.getInstance(context).acquireCloseRangeBoost() }.getOrNull()
         onDispose { release?.invoke() }
     }
+    // The compass feeds the direction estimate, only while it is sure of itself.
     val heading by rememberUpdatedState(compass.headingDeg)
-    val compassUsable by rememberUpdatedState(compass.available && !compass.needsCalibration)
-    val headings = remember { ArrayDeque<Pair<Long, Double>>() }
+    val compassSure by rememberUpdatedState(compass.available && !compass.needsCalibration)
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    var sweepStart by remember { mutableStateOf<Long?>(null) }
-    var sweepSectors by remember { mutableIntStateOf(0) }
-    var result by remember { mutableStateOf<Pair<SweepBearing.Result, Long>?>(null) }
+    // Recent headings: while the phone turns fast the body shadow changes, not the distance, so no trend then.
+    val headings = remember { ArrayDeque<Pair<Long, Double>>() }
     LaunchedEffect(Unit) {
         while (true) {
             now = SystemClock.elapsedRealtime()
-            heading?.let { h -> headings.addLast(now to h) }
-            while (headings.isNotEmpty() && now - headings.first().first > SweepBearing.TURN_MS + 2_000) headings.removeFirst()
-            // A sweep with an unsure compass would give a confident wrong arrow: stop it.
-            if (!compassUsable) sweepStart = null
-            sweepStart?.let { start ->
-                val turned = headings.filter { it.first >= start }
-                sweepSectors = turned.map { SweepBearing.sectorOf(it.second) }.toSet().size
-                val done = now - start >= SweepBearing.TURN_MS || (sweepSectors == SweepBearing.SECTORS && now - start >= 12_000)
-                if (done) {
-                    val pairs = SweepBearing.pair(CloseRangeSignal.samplesSince(peerID, start), turned)
-                    result = SweepBearing.estimate(pairs) to now
-                    sweepStart = null
-                }
-            }
+            val h = heading
+            if (h != null) { headings.addLast(now to h); while (now - headings.first().first > 2_000) headings.removeFirst() }
+            if (h != null && compassSure) CloseRangeSignal.onHeading(now, h)
             delay(50)
         }
     }
-
     val band = reading?.band ?: SignalBand.NONE
-    val sweeping = sweepStart != null
-    val bearing = (result?.first as? SweepBearing.Result.Bearing)?.takeIf { now - result!!.second <= BEARING_VALID_MS }
-    var calibrate by remember { mutableStateOf(false) }
-    if (calibrate && !compass.needsCalibration) calibrate = false
-    // Flash: one colour, no picker; the line under "Close" says which.
+    var firstSignalAt by remember { mutableStateOf<Long?>(null) }
+    if (band != SignalBand.NONE && firstSignalAt == null) firstSignalAt = now
+    val direction = reading?.directionDeg?.takeIf { compassSure && heading != null }
     val outgoing by MoshFlash.outgoing.collectAsState()
     val mine = outgoing[peerID]
-    var flashFailed by remember { mutableStateOf(false) }
-    var wall by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(mine?.state) { while (true) { wall = System.currentTimeMillis(); delay(1_000) } }
-    val flashing = mine?.state == MoshFlash.OutState.ASKING || mine?.state == MoshFlash.OutState.FLASHING
-    val sweepFailed = !sweeping && result != null && bearing == null && now - result!!.second <= BEARING_VALID_MS
+    var failed by remember { mutableStateOf(false) }
+    val lightOn = mine?.state == MoshFlash.OutState.ASKING || mine?.state == MoshFlash.OutState.FLASHING
+    val wall = System.currentTimeMillis()
     val hint = CloseRangeHint.of(
-        name, band, reading?.trend?.words?.takeIf { !turningFast(headings.toList(), now) },
-        sweepStart?.let { sweepSectors }, sweepFailed, result?.first == SweepBearing.Result.TurnMore, calibrate,
-        mine?.state, FLASH_COLOUR_NAME, mine?.state == MoshFlash.OutState.ASKING && wall - mine.startedMs > NO_ANSWER_MS,
-        flashFailed && mine == null, pointing = bearing != null && compass.headingDeg != null,
+        name, band, reading?.trend?.words?.takeIf { !com.bitchat.android.mosh.turningFast(headings.toList(), now) }, pointing = direction != null,
+        askTurn = compassSure && direction == null && band != SignalBand.WEAK && (firstSignalAt?.let { now - it < ASK_TURN_MS } ?: false),
+        light = mine?.state, lightColour = LIGHT_COLOUR_NAME,
+        noAnswer = mine?.state == MoshFlash.OutState.ASKING && wall - mine.startedMs > NO_ANSWER_MS,
+        failed = failed && mine == null,
     )
-    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // The arrow takes the room the word and the line leave.
-            val arrowSide = (maxHeight - 170.dp).coerceIn(140.dp, minOf(maxWidth - 40.dp, 340.dp))
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                val h = compass.headingDeg
-                if (bearing != null && h != null) {
-                    DotArrow(bearing.deg - h, color, dim = false, side = arrowSide,
-                        description = "$name is probably ${com.bitchat.android.mosh.directionWords(bearing.deg - h)}")
-                } else {
-                    DotArrow(null, color, dim = band == SignalBand.NONE, side = arrowSide, description = "Close by")
+    // Haptic pulses that speed up as the signal gets stronger; they follow the phone's touch-vibration setting.
+    LaunchedEffect(band, lightOn) {
+        if (lightOn) return@LaunchedEffect
+        while (true) {
+            when (band) {
+                SignalBand.NEARBY -> { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); delay(1_500) }
+                SignalBand.CLOSE -> { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); delay(800) }
+                SignalBand.VERY_CLOSE -> {
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); delay(180)
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); delay(1_220)
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(if (band == SignalBand.NONE) "Close" else band.words,
-                    fontSize = 56.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 60.sp, textAlign = TextAlign.Center)
-                Text(hint.text, fontSize = 17.sp, textAlign = TextAlign.Center,
-                    color = if (hint.warn) amberText() else soft, modifier = Modifier.padding(top = 6.dp))
+                else -> return@LaunchedEffect
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            when {
-                sweeping -> PillButton("Cancel", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
-                    Modifier.weight(1f)) { sweepStart = null }
-                compass.available -> PillButton("Turn to find", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary,
-                    Modifier.weight(1f)) {
-                    result = null
-                    if (compass.needsCalibration) calibrate = true else { calibrate = false; sweepStart = SystemClock.elapsedRealtime() }
-                }
+    }
+    val ink = if (flood) onFriendColour(color) else LocalContentColor.current
+    val soft = if (flood) ink.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val side = (maxHeight - 150.dp).coerceIn(160.dp, minOf(maxWidth - 24.dp, 340.dp))
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                val words = when (band) { SignalBand.NONE -> "Close by"; SignalBand.WEAK -> "Faint signal"; else -> band.words }
+                SignalCircle(band, SignalFill.of(band, reading?.smoothed), direction?.let { d -> heading?.let { d - it } },
+                    color, ink, flood, side,
+                    description = "Signal: $words" + (reading?.trend?.words?.let { ", ${it.lowercase()}" } ?: "") +
+                        (direction?.let { d -> heading?.let { ". $name is probably ${com.bitchat.android.mosh.directionWords(d - it)}" } } ?: ""))
+                Spacer(Modifier.height(10.dp))
+                Text(words, fontSize = 52.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 56.sp, textAlign = TextAlign.Center, color = ink)
+                Text(hint.text, fontSize = 17.sp, textAlign = TextAlign.Center, color = if (hint.warn) amberText() else soft,
+                    modifier = Modifier.padding(top = 6.dp))
             }
-            if (!sweeping) PillButton(if (flashing) "Stop flashing" else "Flash $name",
-                if (flashing) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                if (flashing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary, Modifier.weight(1f)) {
-                if (flashing) MoshFlash.stopAsking(peerID) else flashFailed = !MoshFlash.ask(context, peerID, FLASH_COLOUR)
+        }
+        val primaryBg = if (flood) ink else MaterialTheme.colorScheme.primary
+        val primaryFg = if (flood) color else MaterialTheme.colorScheme.onPrimary
+        PillButton(if (lightOn) "Turn off the light" else "Light up $name's phone",
+            if (lightOn) MaterialTheme.colorScheme.surface else primaryBg,
+            if (lightOn) MaterialTheme.colorScheme.onSurface else primaryFg, Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            if (lightOn) MoshFlash.stopAsking(peerID) else failed = !MoshFlash.ask(context, peerID, LIGHT_COLOUR)
+        }
+    }
+}
+
+/**
+ * The signal circle: an outline in the friend's colour, filled to [fill] (animated), pulsing while
+ * there is no signal yet; a wide wedge at [relDeg] (direction minus heading) when a direction is
+ * known; and at "Next to you" a heartbeat: the dot beats twice every 1.4 s and sends one ring out.
+ */
+@Composable
+private fun SignalCircle(band: SignalBand, fill: Double, relDeg: Double?, color: Color, ink: Color, flood: Boolean,
+                         side: Dp, description: String) {
+    val shown by animateFloatAsState(fill.toFloat(), tween(600, easing = FastOutSlowInEasing), label = "fill")
+    val beat = rememberInfiniteTransition(label = "beat")
+    val pulse by beat.animateFloat(0f, 1f, infiniteRepeatable(tween(1_800, easing = LinearEasing)), label = "pulse")
+    val heart by beat.animateFloat(1f, 1f, infiniteRepeatable(keyframes {
+        durationMillis = 1_400
+        1f at 0; 1.28f at 110; 1f at 220; 1.18f at 330; 1f at 450
+    }, RepeatMode.Restart), label = "heart")
+    val ring by beat.animateFloat(0f, 1f, infiniteRepeatable(keyframes {
+        durationMillis = 1_400
+        0f at 0; 1f at 770; 1f at 1_400
+    }), label = "ring")
+    Canvas(Modifier.size(side).semantics { contentDescription = description }) {
+        val c = Offset(size.width / 2, size.height / 2)
+        val r = size.minDimension / 2 * 0.8f
+        if (flood) {
+            // Three still rings, darker towards the centre, as in the approved mockup.
+            listOf(Triple(1f, 0.18f, 2f), Triple(0.7f, 0.4f, 3f), Triple(0.4f, 0.62f, 4f)).forEach { (f, a, w) ->
+                drawCircle(ink.copy(alpha = a), r * f, c, style = Stroke(w.dp.toPx()))
+            }
+            if (ring < 1f) drawCircle(ink.copy(alpha = 0.6f * (1 - ring)), r * (0.22f + 0.8f * ring), c, style = Stroke(3.dp.toPx()))
+            drawCircle(ink, 26f / 120f * r * heart, c)
+            return@Canvas
+        }
+        drawCircle(color.copy(alpha = 0.08f), r, c)
+        drawCircle(color.copy(alpha = 0.55f), r, c, style = Stroke(2.dp.toPx(),
+            pathEffect = if (band == SignalBand.NONE) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 8.dp.toPx())) else null))
+        listOf(0.25f, 0.5f, 0.8f).forEach { drawCircle(color.copy(alpha = 0.18f), r * it, c, style = Stroke(1.dp.toPx())) }
+        if (band == SignalBand.NONE) drawCircle(color.copy(alpha = 0.8f * (1 - pulse)), r * (0.55f + 0.45f * pulse), c, style = Stroke(3.dp.toPx()))
+        if (shown > 0f) drawCircle(color, r * shown, c)
+        // Which way the phone faces: a small mark at the top.
+        val mark = Path().apply { moveTo(c.x, c.y - r - 14.dp.toPx()); lineTo(c.x - 6.dp.toPx(), c.y - r - 4.dp.toPx()); lineTo(c.x + 6.dp.toPx(), c.y - r - 4.dp.toPx()); close() }
+        drawPath(mark, ink.copy(alpha = 0.5f))
+        if (relDeg != null) {
+            val wr = r + 14.dp.toPx()
+            rotate(relDeg.toFloat(), c) {
+                drawArc(color, -90f - 45f, 90f, useCenter = false, topLeft = Offset(c.x - wr, c.y - wr), size = Size(wr * 2, wr * 2),
+                    style = Stroke(12.dp.toPx(), cap = StrokeCap.Round))
             }
         }
     }
@@ -183,4 +251,33 @@ internal fun rememberNextToYou(peerIDs: List<String>): Set<String> {
         }
     }
     return near
+}
+
+/**
+ * Probable directions (compass bearings) of close friends, for the Find compass: the same estimate
+ * as the Finding page. Feeds the compass heading while it is sure; readings stay in memory only.
+ */
+@Composable
+internal fun rememberCloseDirections(peerIDs: List<String>, compass: Compass): Map<String, Double> {
+    var dirs by remember { mutableStateOf(emptyMap<String, Double>()) }
+    val heading by rememberUpdatedState(compass.headingDeg)
+    val sure by rememberUpdatedState(compass.available && !compass.needsCalibration)
+    val key = peerIDs.sorted().joinToString(",")
+    DisposableEffect(key) {
+        val stops = peerIDs.map { CloseRangeSignal.watch(it) }
+        onDispose { stops.forEach { it() } }
+    }
+    LaunchedEffect(key) {
+        var tick = 0
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            val h = heading
+            if (h != null && sure) CloseRangeSignal.onHeading(now, h)
+            if (tick++ % 10 == 0) dirs = if (!sure) emptyMap() else peerIDs.mapNotNull { p ->
+                CloseRangeSignal.reading(p, now)?.directionDeg?.let { p to it }
+            }.toMap()
+            delay(50)
+        }
+    }
+    return dirs
 }

@@ -21,9 +21,12 @@ object NextToYou {
 
 enum class Trend(val words: String?) { WARMER("Getting warmer"), COLDER("Getting colder"), STEADY(null) }
 
-/** One friend's signal: median of the last 5 readings (drops spikes), then a moving average. */
+/**
+ * One friend's signal: median of the readings in the last [MEDIAN_MS] (drops spikes; by time, because
+ * in a crowd readings fall to about one a second), then a moving average.
+ */
 class SignalTrend {
-    private val raw = ArrayDeque<Int>()
+    private val raw = ArrayDeque<Pair<Long, Int>>()
     private var ema: Double? = null
     private var lastAtMs = Long.MIN_VALUE
     private var band = SignalBand.NONE
@@ -33,9 +36,10 @@ class SignalTrend {
     fun add(rssi: Int, atMs: Long) {
         if (rssi !in MIN_RSSI..MAX_RSSI) return
         if (stale(atMs)) { raw.clear(); ema = null; history.clear(); band = SignalBand.NONE }
-        raw.addLast(rssi)
-        if (raw.size > MEDIAN_OF) raw.removeFirst()
-        val median = raw.sorted()[raw.size / 2].toDouble()
+        raw.addLast(atMs to rssi)
+        while (raw.size > 1 && atMs - raw.first().first > MEDIAN_MS) raw.removeFirst()
+        val sorted = raw.map { it.second }.sorted()
+        val median = sorted[sorted.size / 2].toDouble()
         val next = ema?.let { it + ALPHA * (median - it) } ?: median
         ema = next
         lastAtMs = atMs
@@ -48,12 +52,23 @@ class SignalTrend {
 
     fun band(nowMs: Long): SignalBand = if (stale(nowMs)) SignalBand.NONE else band
 
+    /**
+     * Warmer or colder only on a change bigger than the noise (RSSI varies 6-10 dB in place), seen at
+     * the last two readings, with enough readings in the window to trust it.
+     */
     fun trend(nowMs: Long): Trend {
-        val now = smoothed(nowMs) ?: return Trend.STEADY
-        val before = history.lastOrNull { lastAtMs - it.first >= TREND_WINDOW_MS }?.second ?: return Trend.STEADY
+        if (smoothed(nowMs) == null || history.size < 2) return Trend.STEADY
+        if (history.count { lastAtMs - it.first <= TREND_WINDOW_MS } < MIN_TREND_READINGS) return Trend.STEADY
+        fun change(i: Int): Double? {
+            val (at, v) = history[i]
+            val before = history.lastOrNull { at - it.first >= TREND_WINDOW_MS }?.second ?: return null
+            return v - before
+        }
+        val last = change(history.size - 1) ?: return Trend.STEADY
+        val previous = change(history.size - 2) ?: return Trend.STEADY
         return when {
-            now - before >= TREND_DB -> Trend.WARMER
-            before - now >= TREND_DB -> Trend.COLDER
+            last >= TREND_DB && previous >= TREND_DB -> Trend.WARMER
+            last <= -TREND_DB && previous <= -TREND_DB -> Trend.COLDER
             else -> Trend.STEADY
         }
     }
@@ -63,12 +78,13 @@ class SignalTrend {
     companion object {
         const val MIN_RSSI = -110
         const val MAX_RSSI = -20
-        const val MEDIAN_OF = 5
+        const val MEDIAN_MS = 2_500L
+        const val MIN_TREND_READINGS = 5
         const val ALPHA = 0.3
         const val STALE_MS = 6_000L
         const val TREND_WINDOW_MS = 3_000L
         const val HISTORY_MS = 10_000L
-        const val TREND_DB = 3.0
+        const val TREND_DB = 5.0
         const val HYSTERESIS_DB = 3.0
         /** Lower edge of each band, strongest first. Tune after the two-phone walk test. */
         private val EDGES = listOf(SignalBand.VERY_CLOSE to -62.0, SignalBand.CLOSE to -74.0, SignalBand.NEARBY to -86.0)
@@ -84,7 +100,7 @@ class SignalTrend {
 }
 
 /**
- * "Turn to find": with the phone held at the chest, the body blocks the signal from behind, so the
+ * Direction from the body shadow (used by [DirectionTracker]): with the phone at the chest, the body blocks the signal from behind, so the
  * signal is strongest while facing the friend. From (heading, rssi) pairs over one slow turn, pick
  * the strongest 45° sector, and only answer when it clearly beats the opposite side.
  */
@@ -112,7 +128,8 @@ object SweepBearing {
             if (kotlin.math.abs(h.first - s.atMs) > PAIR_WITHIN_MS) null else h.second to s.rssi
         }
     const val MIN_SAMPLES_PER_SECTOR = 2
-    const val MIN_CONTRAST_DB = 6.0
+    /** Research 2026-12-02 (SpinLoc): plain-RSSI spins are unreliable, so only a clear difference counts. */
+    const val MIN_CONTRAST_DB = 8.0
 
     fun sectorOf(headingDeg: Double): Int = ((((headingDeg % 360) + 360) % 360) / (360.0 / SECTORS)).toInt() % SECTORS
 
@@ -138,7 +155,49 @@ object SweepBearing {
     }
 }
 
-data class CloseRangeReading(val band: SignalBand, val trend: Trend, val smoothed: Double?)
+/** [directionDeg]: compass bearing they probably are at (see [DirectionTracker]), null when unknown. */
+data class CloseRangeReading(val band: SignalBand, val trend: Trend, val smoothed: Double?, val directionDeg: Double? = null)
+
+/**
+ * Which way a friend probably is, from the compass and the body's shadow: while the page is open,
+ * every reading is paired with the heading when it arrived (last [WINDOW_MS]). Once a slow turn has
+ * covered most directions and one side clearly wins, that direction is kept for [KEEP_MS], or until
+ * the signal band changes (they moved). An unsure compass simply sends no headings.
+ */
+class DirectionTracker {
+    private val headings = ArrayDeque<Pair<Long, Double>>()
+    private val samples = ArrayDeque<SignalSample>()
+    private data class Found(val deg: Double, val atMs: Long, var band: SignalBand?)
+    private var found: Found? = null
+
+    fun onHeading(atMs: Long, deg: Double) { headings.addLast(atMs to deg); trim(headings, atMs) { it.first } }
+
+    /** Each new reading re-checks the last [WINDOW_MS]; a clear answer replaces the old one. */
+    fun onSample(s: SignalSample) {
+        samples.addLast(s); trim(samples, s.atMs) { it.atMs }
+        val r = SweepBearing.estimate(SweepBearing.pair(samples.toList(), headings.toList()))
+        if (r is SweepBearing.Result.Bearing) found = Found(r.deg, s.atMs, null)
+    }
+
+    fun headingCount(): Int = headings.size
+
+    /** The direction, or null; [band] is the signal now (a different band than when found means they moved). */
+    fun direction(nowMs: Long, band: SignalBand): Double? {
+        val f = found ?: return null
+        if (f.band == null) f.band = band
+        if (nowMs - f.atMs > KEEP_MS || f.band != band) { found = null; return null }
+        return f.deg
+    }
+
+    private fun <T> trim(q: ArrayDeque<T>, nowMs: Long, at: (T) -> Long) {
+        while (q.isNotEmpty() && nowMs - at(q.first()) > WINDOW_MS) q.removeFirst()
+    }
+
+    companion object {
+        const val WINDOW_MS = 20_000L
+        const val KEEP_MS = 30_000L
+    }
+}
 
 /** One reading, already corrected for the sender's transmit level. */
 data class SignalSample(val atMs: Long, val rssi: Int)
@@ -150,12 +209,11 @@ data class SignalSample(val atMs: Long, val rssi: Int)
 object CloseRangeSignal {
     /** Readings are corrected to this transmit level (Android's medium level is about −7 dBm). */
     const val REFERENCE_TX_DBM = -7
-    private const val KEEP_SAMPLES_MS = 30_000L
 
     private class Watched(var holders: Int) {
         var trend = SignalTrend()
+        var direction = DirectionTracker()
         var txDbm: Int? = null
-        val samples = ArrayDeque<SignalSample>()
     }
 
     private val watched = HashMap<String, Watched>()
@@ -179,22 +237,22 @@ object CloseRangeSignal {
         val w = watched[peerID] ?: return
         val tx = txDbm?.takeIf { it in -40..20 }
         // Their transmit level follows their power mode; a change is not them moving, so start the trend afresh.
-        if (tx != w.txDbm) { if (w.txDbm != null || w.samples.isNotEmpty()) { w.trend = SignalTrend(); w.samples.clear() }; w.txDbm = tx }
+        if (tx != w.txDbm) { if (w.txDbm != null || w.trend.smoothed(atMs) != null) { w.trend = SignalTrend(); w.direction = DirectionTracker() }; w.txDbm = tx }
         val corrected = if (tx != null) rssi - tx + REFERENCE_TX_DBM else rssi
         if (corrected !in SignalTrend.MIN_RSSI..SignalTrend.MAX_RSSI) return
         w.trend.add(corrected, atMs)
-        w.samples.addLast(SignalSample(atMs, corrected))
-        while (w.samples.isNotEmpty() && atMs - w.samples.first().atMs > KEEP_SAMPLES_MS) w.samples.removeFirst()
+        w.direction.onSample(SignalSample(atMs, corrected))
     }
 
     @Synchronized fun reading(peerID: String, nowMs: Long): CloseRangeReading? {
         val w = watched[peerID] ?: return null
-        return CloseRangeReading(w.trend.band(nowMs), w.trend.trend(nowMs), w.trend.smoothed(nowMs))
+        val band = w.trend.band(nowMs)
+        return CloseRangeReading(band, w.trend.trend(nowMs), w.trend.smoothed(nowMs), w.direction.direction(nowMs, band))
     }
 
-    /** Readings that arrived after [sinceMs], oldest first (for "turn to find"). */
-    @Synchronized fun samplesSince(peerID: String, sinceMs: Long): List<SignalSample> =
-        watched[peerID]?.samples?.filter { it.atMs > sinceMs }.orEmpty()
+    /** The phone's compass heading, from whichever Find view is on screen; only while the compass is sure. */
+    @Synchronized fun onHeading(atMs: Long, deg: Double) = watched.values.forEach { it.direction.onHeading(atMs, deg) }
+
 
     @Synchronized fun resetForTesting() = watched.clear()
 }

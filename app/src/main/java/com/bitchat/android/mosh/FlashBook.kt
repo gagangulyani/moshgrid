@@ -1,7 +1,7 @@
 package com.bitchat.android.mosh
 
 /**
- * The friend's side of "make them flash": asks waiting for a tap, and the one flash that is on.
+ * The friend's side of "light up their phone": asks waiting for a tap, and the one light that is on.
  * Late, repeated or already-stopped asks do nothing. A flash ends by itself after [MAX_FLASH_MS].
  */
 class FlashBook(private val clock: () -> Long) {

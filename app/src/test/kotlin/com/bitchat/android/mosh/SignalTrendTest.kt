@@ -73,4 +73,25 @@ class SignalTrendTest {
             org.junit.Assert.assertFalse(it.name, NextToYou.from(it))
         }
     }
+
+    // Research 2026-12-02: RSSI noise is 6-10 dB, and in crowds readings fall to about 1 a second.
+    @Test fun `a 4 dB change is noise, not warmer`() {
+        val t = SignalTrend()
+        var end = feed(t, List(20) { -80 })
+        end = feed(t, List(8) { -76 }, startMs = end + 200)
+        assertEquals(Trend.STEADY, t.trend(end))
+    }
+
+    @Test fun `with too few readings there is no trend`() {
+        val t = SignalTrend()
+        val end = feed(t, listOf(-90, -84, -78, -72, -66), stepMs = 1_000)
+        assertEquals(Trend.STEADY, t.trend(end))
+    }
+
+    @Test fun `smoothing goes by time, so sparse crowd readings still move it`() {
+        val t = SignalTrend()
+        var end = feed(t, List(6) { -80 }, stepMs = 1_000)
+        end = feed(t, List(2) { -60 }, startMs = end + 1_000, stepMs = 1_000)
+        org.junit.Assert.assertTrue("smoothed ${t.smoothed(end)}", t.smoothed(end)!! > -78.0)
+    }
 }

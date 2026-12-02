@@ -59,9 +59,4 @@ class CloseRangeSignalTest {
         assertEquals(SignalBand.NONE, CloseRangeSignal.reading(priya, end + 6_001)!!.band)
     }
 
-    @Test fun `samples since a time are fresh readings only`() {
-        CloseRangeSignal.watch(priya)
-        feed(-60, null, 0, n = 5)
-        assertEquals(listOf(600L, 800L), CloseRangeSignal.samplesSince(priya, 500).map { it.atMs })
-    }
 }

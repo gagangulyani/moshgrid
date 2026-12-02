@@ -115,7 +115,7 @@ def add_code(a, b): fresh(a, "People"); a.tap("Add a friend"); expect(a, "Not to
 def chat_reply(a, b): fresh(a, "Chats"); a.tap("Ben"); expect(a, "On my way now")
 def close_range(a, b):
     fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); tap_row_button(a, "Priya", "Find")
-    a.hook("close_demo", name="Priya", seconds="40"); expect(a, "Turn to find"); time.sleep(3)
+    a.hook("close_demo", name="Priya", seconds="40"); expect(a, "Light up Priya's phone"); time.sleep(3)
 def flash(a, b):
     fresh(a, "Chats"); a.hook("flash_demo", name="Ben"); expect(a, "Hold it up high")
 

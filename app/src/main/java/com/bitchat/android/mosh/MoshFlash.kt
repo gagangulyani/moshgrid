@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 /**
- * "Make them flash" (close-range Find): I ask a friend nearby to flash their screen in a colour so I
+ * "Light up their phone" (close-range Find): I ask a friend nearby to light up their screen in a colour so I
  * can spot them in a crowd. Their phone asks first ("Jo is looking for you nearby"); one tap flashes.
  * Either side can stop; a flash ends by itself after 10 minutes. See docs/MOSH_FIND_CLOSE.md.
  */
@@ -78,7 +78,7 @@ object MoshFlash {
     }
 
     /**
-     * "Flash my screen": start the flash and tell the seeker. [flashId] must match the waiting ask, so
+     * "Light up my screen": start the light and tell the seeker. [flashId] must match the waiting ask, so
      * another app opening MoshGrid with a made-up extra can't start it. Null only from the debug hook.
      */
     @Synchronized
@@ -117,7 +117,7 @@ object MoshFlash {
         if (_active.value != null && book.expired()) endMine()
     }
 
-    /** The notification (or its "Flash my screen" button) opened the app. */
+    /** The notification (or its "Light up my screen" button) opened the app. */
     fun onOpenedFromNotification(context: Context, intent: Intent?) {
         val from = intent?.getStringExtra(EXTRA_FLASH_FROM) ?: return
         val flashId = intent.getStringExtra(EXTRA_FLASH_ID)
@@ -145,7 +145,7 @@ object MoshFlash {
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Friends finding you", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "A friend nearby asks your phone to flash so they can spot you"
+                description = "A friend nearby asks to light up your screen so they can spot you"
             })
         }
         val id = notificationId(from)
@@ -160,14 +160,14 @@ object MoshFlash {
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$name is looking for you nearby")
-            .setContentText("Tap to flash your screen so $name can spot you.")
+            .setContentText("Tap to light up your screen so $name can spot you.")
             .setColor(0xFF000000.toInt() or f.color)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(flash)
             .setAutoCancel(true)
             .setTimeoutAfter(RingBook.FRESH_MS)
-            .addAction(NotificationCompat.Action(0, "Flash my screen", flash))
+            .addAction(NotificationCompat.Action(0, "Light up my screen", flash))
             .addAction(NotificationCompat.Action(0, "Not now", notNow))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()

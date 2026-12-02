@@ -17,4 +17,11 @@ class RadarPlacementTest {
         assertEquals(0.0, first.second, 1e-9)
         assertEquals(180.0, second.second, 1e-9)
     }
+
+    @Test fun `a close friend with a Bluetooth direction sits inside the inner ring, that way`() {
+        val (r, a) = radarPlacement(5.0, bearingDeg = 200.0, headingDeg = 30.0, closeSlot = 0, closeSlots = 2, closeDirectionDeg = 100.0)
+        org.junit.Assert.assertEquals(CLOSE_WITH_DIRECTION_FRACTION, r, 1e-9)
+        org.junit.Assert.assertEquals(70.0, a, 1e-9)
+        org.junit.Assert.assertTrue(r < radarFraction(50.0))
+    }
 }

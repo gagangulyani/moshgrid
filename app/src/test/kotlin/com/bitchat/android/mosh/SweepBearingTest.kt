@@ -38,4 +38,10 @@ class SweepBearingTest {
     @Test fun `empty input asks to turn more`() {
         assertEquals(SweepBearing.Result.TurnMore, SweepBearing.estimate(emptyList()))
     }
+
+    // Research 2026-12-02 (SpinLoc): plain-RSSI spins are unreliable; only a clear 8 dB difference counts.
+    @Test fun `a 7 dB difference is not a direction`() {
+        val weak = (0 until 360 step 5).map { h -> h.toDouble() to (-70 + 3.5 * Math.cos(Math.toRadians(h - 90.0))).toInt() }
+        assertEquals(SweepBearing.Result.NoClearDirection, SweepBearing.estimate(weak))
+    }
 }

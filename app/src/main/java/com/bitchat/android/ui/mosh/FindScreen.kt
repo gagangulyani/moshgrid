@@ -426,9 +426,9 @@ private fun reducedMotion(): Boolean {
 
 private data class Blip(val id: String, val name: String, val color: Color, val distanceM: Double, val bearingDeg: Double,
                         val stale: Boolean, val place: Boolean, val closeSlot: Int? = null, val closeSlots: Int = 0,
-                        val nextToYou: Boolean = false) {
-    /** (fraction of the radius, screen angle): friends inside GPS error share the inner ring, no direction. */
-    fun placement(headingDeg: Double) = com.bitchat.android.mosh.radarPlacement(distanceM, bearingDeg, headingDeg, closeSlot, closeSlots)
+                        val nextToYou: Boolean = false, val closeDirectionDeg: Double? = null) {
+    /** (fraction of the radius, screen angle): friends inside GPS error share the inner ring; with a Bluetooth direction, that way. */
+    fun placement(headingDeg: Double) = com.bitchat.android.mosh.radarPlacement(distanceM, bearingDeg, headingDeg, closeSlot, closeSlots, closeDirectionDeg)
 }
 
 /**
@@ -470,10 +470,13 @@ private fun CompassView(
     // Bluetooth next to me counts as close too, whatever GPS says.
     val closeIds = located.filter { (f, l) -> f.peerID in nextToYou ||
         (now - l.takenAtMs <= 600_000 && guidance(my, l) == Guidance.CloseLookAround) }.map { it.first.peerID }
+    // Bluetooth plus the compass can say which way a close friend probably is (same estimate as the Finding page).
+    val closeDirections = rememberCloseDirections(closeIds, compass)
     val blips = located.map { (f, l) ->
         Blip(f.peerID, f.displayName, avatarColor(f.peerID), distanceM(my.lat, my.lon, l.lat, l.lon),
             com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, l.lat, l.lon), stale = now - l.takenAtMs > 600_000, place = false,
-            closeSlot = closeIds.indexOf(f.peerID).takeIf { it >= 0 }, closeSlots = closeIds.size, nextToYou = f.peerID in nextToYou)
+            closeSlot = closeIds.indexOf(f.peerID).takeIf { it >= 0 }, closeSlots = closeIds.size, nextToYou = f.peerID in nextToYou,
+            closeDirectionDeg = closeDirections[f.peerID])
     } + listOfNotNull(meeting?.let {
         Blip(MEETING, "Meeting point", MoshColors.Acid, distanceM(my.lat, my.lon, it.lat, it.lon),
             com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, it.lat, it.lon), stale = false, place = true)
@@ -561,6 +564,17 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                         0f to Color.Transparent, 290f / 360f to Color.Transparent, 1f to accent.copy(alpha = 0.33f), center = c),
                         radius = outer, center = c)
                 }
+                // A close friend's probable direction: a wide wedge (±45°) in their colour inside the 50 m ring.
+                blips.forEach { b ->
+                    val dir = b.closeDirectionDeg ?: return@forEach
+                    val wr = (radarFraction(50.0) * outer).toFloat()
+                    val start = (dir - headingDeg - 90 - 45).toFloat()
+                    val tl = androidx.compose.ui.geometry.Offset(c.x - wr, c.y - wr)
+                    val sz = androidx.compose.ui.geometry.Size(wr * 2, wr * 2)
+                    drawArc(b.color.copy(alpha = 0.32f), start, 90f, useCenter = true, topLeft = tl, size = sz)
+                    drawArc(b.color, start, 90f, useCenter = false, topLeft = tl, size = sz,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
                 // Heading line from the top edge to you, with a pointer at the top.
                 drawLine(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(accent, Color.Transparent), startY = 0f, endY = c.y),
                     androidx.compose.ui.geometry.Offset(c.x, 0f), c, strokeWidth = 2.dp.toPx())
@@ -610,7 +624,8 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
                             contentDescription = "${b.name}, $dist, " +
-                                (if (b.closeSlot != null) "direction unknown" else directionWords(b.bearingDeg - headingDeg)) +
+                                (if (b.closeSlot != null) b.closeDirectionDeg?.let { "probably " + directionWords(it - headingDeg) } ?: "direction unknown"
+                                    else directionWords(b.bearingDeg - headingDeg)) +
                                 (if (b.stale) ", old location" else "") + ". Get an arrow."
                             onClick(label = "Get an arrow") { onPick(b.id); true }
                         },
@@ -1088,7 +1103,12 @@ private fun FindingView(
     LaunchedEffect(buzz, close) {
         if (buzz && close && !stale) { vibrate(context); buzz = false }
     }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // "Next to you": the whole screen turns the friend's colour (approved mockup, 2026-12-03).
+    val flood = closeRange && signal?.band == com.bitchat.android.mosh.SignalBand.VERY_CLOSE
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalContentColor provides if (flood) onFriendColour(color) else androidx.compose.material3.LocalContentColor.current,
+    ) {
+    Column(Modifier.fillMaxSize().background(if (flood) color else MaterialTheme.colorScheme.background)) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -1097,7 +1117,7 @@ private fun FindingView(
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
         when {
-            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, Modifier.weight(1f))
+            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, Modifier.weight(1f))
             !locationOn -> CentreCard("Your location is off",
                 "Turn it on so MoshGrid can point you to ${if (place) "the meeting point" else name}.",
                 "Turn on location", turnOnLocation, Modifier.weight(1f))
@@ -1167,11 +1187,12 @@ private fun FindingView(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onMessage != null) {
                     // "Ask for an update" fits half the width ("Ask <name> for an update" didn't).
-                    PillButton(if (stale) "Ask for an update" else "Message", MaterialTheme.colorScheme.surface,
-                        MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onMessage)
+                    PillButton(if (stale) "Ask for an update" else "Message", if (flood) Color.Black.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                        if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onMessage)
                 }
                 if (onShowOnMap != null) {
-                    PillButton("Show on map", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onShowOnMap)
+                    PillButton("Show on map", if (flood) Color.Black.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+                        if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onShowOnMap)
                 }
             }
                 if (!stale && !close && !closeRange) {
@@ -1182,6 +1203,7 @@ private fun FindingView(
                 }
             }
         }
+    }
     }
 }
 

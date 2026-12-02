@@ -122,9 +122,19 @@ fun fitBox(points: List<Pair<Double, Double>>, minSpanM: Double = 250.0): GeoBox
  * Friends inside GPS error ([closeSlot] set) have no knowable direction, so they share the inner
  * ring at fixed, evenly spaced places that don't turn with the phone (nothing pretends to point).
  */
-fun radarPlacement(distanceM: Double, bearingDeg: Double, headingDeg: Double, closeSlot: Int?, closeSlots: Int): Pair<Double, Double> =
-    if (closeSlot != null) radarFraction(0.0) to 360.0 * closeSlot / closeSlots.coerceAtLeast(1)
-    else radarFraction(distanceM) to bearingDeg - headingDeg
+/** Inside the inner ring, where a close friend with a Bluetooth direction sits (in their wedge). */
+const val CLOSE_WITH_DIRECTION_FRACTION = 0.3
+
+/**
+ * [closeDirectionDeg]: for a friend inside GPS error, the compass bearing their Bluetooth signal says
+ * they're probably at (see DirectionTracker); without it they share the inner ring with no direction.
+ */
+fun radarPlacement(distanceM: Double, bearingDeg: Double, headingDeg: Double, closeSlot: Int?, closeSlots: Int,
+                   closeDirectionDeg: Double? = null): Pair<Double, Double> = when {
+    closeSlot != null && closeDirectionDeg != null -> CLOSE_WITH_DIRECTION_FRACTION to closeDirectionDeg - headingDeg
+    closeSlot != null -> radarFraction(0.0) to 360.0 * closeSlot / closeSlots.coerceAtLeast(1)
+    else -> radarFraction(distanceM) to bearingDeg - headingDeg
+}
 
 fun radarFraction(distanceM: Double): Double {
     val d = distanceM.coerceIn(0.0, 800.0)
