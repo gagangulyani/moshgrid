@@ -110,6 +110,16 @@ jobs:
         with:
           cache-disabled: true
 
+      # Downloaded jars only (no build outputs), so a run doesn't depend on every repository answering.
+      # Every file is still checked against gradle/verification-metadata.xml before use.
+      - name: Restore container Gradle downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            .reproducible-build/gradle-home-container/caches/modules-2
+            .reproducible-build/gradle-home-container/wrapper/dists
+          key: repro-gradle-${{ hashFiles('gradle/verification-metadata.xml', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+
       - name: Build canonical unsigned release
         run: tools/reproducible-builds/build-in-container.sh "$RUNNER_TEMP/release-${{ matrix.replica }}"
 
