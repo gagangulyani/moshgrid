@@ -1,6 +1,20 @@
 {
  "versions": [
   {
+   "version": "1.7.2",
+   "date": "2026-12-02",
+   "highlights": [
+    "Saved offline maps work in light mode too",
+    "No more asking to show over other apps: rings in use show like a WhatsApp call",
+    "Steadier updates and builds behind the scenes"
+   ],
+   "details": [
+    "Saved maps now keep a light copy as well, so the map stays light with no signal when you use the Light look. It uses the same map data, so it adds little space, and the list still shows one map per area. Maps saved before 1.7.2 get their light copy the next time you open MoshGrid with Internet on.",
+    "MoshGrid no longer asks you to allow Show over other apps. Android greys that setting out for apps installed from an APK, so the ask led nowhere. A ring or Alert while you're using another app shows at the top like a WhatsApp call, with I'm OK, On my way and See where, and stays there until you answer. On the lock screen it still fills the screen.",
+    "Behind the scenes: the build checks that make sure the download matches the source code are faster and more reliable."
+   ]
+  },
+  {
    "version": "1.7.1",
    "date": "2026-12-02",
    "highlights": [

@@ -32,4 +32,8 @@ friend who has confirmed a ring before) or "Ring sent. Jo's MoshGrid may be olde
   ringing until 30 s after the newest ring. Buttons: I'm OK, On my way, Silence (1 h); tapping opens the
   chat and counts as picking up. Answers go to every current ringer.
 - Help wins: no Ring button while my own Help is on; a friend's Help silences their ring.
-- No `USE_FULL_SCREEN_INTENT`: a ring is never more intrusive than Help.
+- How it shows (since 1.7.1, like a WhatsApp call): a `CATEGORY_CALL` notification with a full-screen
+  intent. Screen off or locked: the ring screen opens over the lock screen (only the name until unlocked).
+  Phone in use: Android shows it as a heads-up call notification that stays at the top with its buttons.
+  MoshGrid never asks for "Show over other apps" (Android greys it out for apps installed from an APK);
+  if the user grants it anyway, the ring screen opens over other apps too. Help uses the same path.
