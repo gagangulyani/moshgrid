@@ -5,21 +5,26 @@
    "date": "2026-12-02",
    "highlights": [
     "A friend's ring or Alert fills the screen like a call, even on the lock screen",
-    "Long-press anywhere on a message for Reply, Copy and Delete",
-    "Light map in light mode, Show on map from Finding, and Next to you",
-    "Group replies show what you're replying to",
-    "An invite copied before installing is picked up by itself"
+    "Seen ticks over the internet too, and last seen at the top of a chat",
+    "Unread counts that show up every time, like WhatsApp",
+    "Dark by default, with a Light option; long-press anywhere on a message",
+    "Bigger compass and Alert button, Show on map, and Next to you"
    ],
    "details": [
     "Rings and Alerts take over the screen like an incoming call, also when the phone is locked: who it is, and I'm OK, On my way or See where. Locked, it shows only who; anything more asks you to unlock. While you're using another app you get a banner, or the full screen if you allow MoshGrid to show over other apps.",
-    "Long-press works on the whole message (the time, the ticks, the space around the text, files), not only on the words. Swipe to reply works on photos, voice notes and files too.",
+    "Seen: two green ticks when a friend has read your message, now over the internet as well as Bluetooth. Read receipts can be turned off in You (then you don't see theirs either, like WhatsApp).",
+    "The top of a chat says online or last seen today at 14:05, instead of the distance.",
+    "Unread numbers on Chats now appear for every message you haven't read, including ones that arrive over the internet or while MoshGrid is in the background with that chat left open.",
+    "Dark is the default look. You can pick Light or Like phone in You.",
+    "Long-press works on the whole message (time, ticks, the space around the text, files, voice notes). Swipe to reply works on photos, voice notes and files too.",
     "Group chats show the message you're replying to above the box, with a button to cancel.",
-    "The map follows light and dark mode. Saved offline street maps stay dark for now.",
-    "Finding someone has Show on map, and the arrow page sits in the middle of the screen.",
+    "The compass, the arrow to a friend and the Alert button grow to fill the screen. Finding someone has Show on map.",
     "When a friend's Bluetooth signal is at its strongest, Find says Next to you, on the compass and the list too.",
-    "Names of friends in the same spot no longer cover each other on the compass and map.",
-    "Notifications and the maker's announcements show messages without the * and _ marks.",
-    "Downloaded MoshGrid from a friend's invite page? The invite opens by itself the first time you open the app (it reads the clipboard once, then never again unless you tap Paste)."
+    "The map is light in light mode (saved offline maps stay dark for now). Names of friends in the same spot no longer cover each other.",
+    "The status bar shows the MoshGrid logo instead of a chat bubble.",
+    "Notifications, the Broadcast page and the maker's announcements show bold, lists and links properly, without the * and _ marks.",
+    "Downloaded MoshGrid from a friend's invite page? The invite opens by itself the first time you open the app (it reads the clipboard once, only on a fresh install).",
+    "Fixes: a long message plus a reply quote in a group no longer crashes; very long distances fit on one line; amber warnings are readable in light mode."
    ]
   },
   {
