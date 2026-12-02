@@ -173,7 +173,7 @@ fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, s
             }
             Column(Modifier.weight(1f)) {
                 Text("Broadcast", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, modifier = Modifier.semantics { heading() })
-                Text("To $n of ${friends.size} friends", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MoshColors.Amber)
+                Text("To $n of ${friends.size} friends", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = amberText())
             }
         }
         // Who gets it: a few faces, the names, and Change.
@@ -214,7 +214,7 @@ fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, s
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val one = chosen.singleOrNull()?.displayName
             val label = if (one != null) "Message to $one" else "Message to $n friends"
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = MoshColors.Amber)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = amberText())
             BasicTextField(draft, onDraft, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).semantics { contentDescription = label },
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, color = cs.onSurface), minLines = 3, maxLines = 5,
                 cursorBrush = SolidColor(MoshColors.Amber),
@@ -341,7 +341,7 @@ private fun PickChip(label: String, selected: Boolean, onClick: () -> Unit) {
         .background(if (selected) broadcastWash() else Color.Transparent)
         .border(1.5.dp, if (selected) MoshColors.Amber else cs.outline, MoshShapes.Pill)
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = if (selected) MoshColors.Amber else cs.onSurface,
+        Text(label, color = if (selected) amberText() else cs.onSurface,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold, fontSize = 15.sp)
     }
 }

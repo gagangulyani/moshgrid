@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -179,3 +180,9 @@ fun MoshBottomNav(items: List<MoshNavItem>, selected: Int, onSelect: (Int) -> Un
         }
     }
 }
+
+/** Amber for warning TEXT: the bright amber reads on black but not on white, so light mode gets a deep amber (≥4.5:1). */
+@androidx.compose.runtime.Composable
+fun amberText(): androidx.compose.ui.graphics.Color =
+    if (androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() > 0.5f)
+        androidx.compose.ui.graphics.Color(0xFF8A5A00) else MoshColors.Amber

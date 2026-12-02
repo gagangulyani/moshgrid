@@ -134,7 +134,7 @@ fun PeopleScreen(
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.Bottom) {
                         Text("Your crew", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
                         Text("Help reaches $mutual of ${friends.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            color = if (mutual < friends.size) MoshColors.Amber else cs.onSurfaceVariant)
+                            color = if (mutual < friends.size) amberText() else cs.onSurfaceVariant)
                     }
                 }
                 item {
@@ -151,7 +151,7 @@ fun PeopleScreen(
                                         waiting -> "Waiting for them to add you"
                                         f.peerID in paused -> "Not sharing your location"
                                         else -> "Sees your location"
-                                    }, fontSize = 13.sp, color = if (waiting) MoshColors.Amber else cs.onSurfaceVariant, maxLines = 1)
+                                    }, fontSize = 13.sp, color = if (waiting) amberText() else cs.onSurfaceVariant, maxLines = 1)
                                 }
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
                             }

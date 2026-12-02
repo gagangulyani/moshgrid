@@ -121,7 +121,7 @@ fun InviteCard() {
             runCatching { pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
                 .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("contact_pick_failed", it); Toast.makeText(context, "No contacts app found.", Toast.LENGTH_SHORT).show() }
         }
-        if (!MoshRuntime.prefs.internet) Text("Invites need Internet on, for both of you.", fontSize = 13.sp, color = MoshColors.Amber)
+        if (!MoshRuntime.prefs.internet) Text("Invites need Internet on, for both of you.", fontSize = 13.sp, color = amberText())
         else Text("The link works for 4 days. No signal where they are? Send the long link instead, it works for 7.",
             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Send the long link", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,

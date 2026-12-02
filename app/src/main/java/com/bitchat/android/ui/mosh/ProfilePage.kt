@@ -83,7 +83,7 @@ fun ProfilePage(
         MoshAvatar(f.displayName, f.peerID, 112.dp)
         Text(f.displayName, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
         Text(if (mutual) "Friend · you scanned each other's codes" else "Waiting for them to add you",
-            fontSize = 14.sp, color = if (mutual) cs.onSurfaceVariant else MoshColors.Amber)
+            fontSize = 14.sp, color = if (mutual) cs.onSurfaceVariant else amberText())
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ProfileAction("Message", Modifier.weight(1f), onMessage)

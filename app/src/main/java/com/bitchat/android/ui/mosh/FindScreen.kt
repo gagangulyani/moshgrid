@@ -499,7 +499,7 @@ private fun CompassView(
             fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
         if (compass.needsCalibration) {
-            Text("Compass unsure: move your phone in a figure of 8.", fontSize = 14.sp, color = MoshColors.Amber,
+            Text("Compass unsure: move your phone in a figure of 8.", fontSize = 14.sp, color = amberText(),
                 textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
         if (off.isNotEmpty()) {
@@ -745,7 +745,7 @@ private fun MarkerCard(m: MapMarker, me: LocationUpdate?, now: Long, modifier: M
                     MarkerKind.MEETING -> "Set ${ago(now - m.atMs)}"
                     MarkerKind.HELP -> "Asked for help ${ago(now - m.atMs)}"
                     MarkerKind.FRIEND -> if (m.stale) "Old location · updated ${ago(now - m.atMs)}" else "Updated ${ago(now - m.atMs)}"
-                }, fontSize = 14.sp, color = if (m.stale) MoshColors.Amber else soft)
+                }, fontSize = 14.sp, color = if (m.stale) amberText() else soft)
             }
             IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Close, contentDescription = "Close")
@@ -950,7 +950,11 @@ private fun ago(ms: Long): String = when {
     else -> "${ms / 3_600_000} h ago"
 }
 
-private fun metres(d: Double): String = if (d < 1000) "${d.toInt()} m" else "%.1f km".format(d / 1000)
+private fun metres(d: Double): String = when {
+    d < 1000 -> "${d.toInt()} m"
+    d < 100_000 -> "%.1f km".format(d / 1000)
+    else -> "%,d km".format(Math.round(d / 1000))   // far away: tenths add nothing
+}
 
 /** Small acid pill, the design's "Find" button. */
 @Composable
@@ -990,10 +994,10 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
                 Column(Modifier.weight(1f)) {
                     Text(f.displayName, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
                     Text(line, fontSize = 14.sp, fontWeight = if (f.peerID in nextToYou) FontWeight.Bold else null,
-                        color = when { f.peerID in nextToYou -> MaterialTheme.colorScheme.primary; stale -> MoshColors.Amber
+                        color = when { f.peerID in nextToYou -> MaterialTheme.colorScheme.primary; stale -> amberText()
                             else -> MaterialTheme.colorScheme.onSurfaceVariant })
                     if (silent && f.status == FriendStatus.FRIEND) {
-                        Text(if (heard == null) "Not heard from yet" else "Last heard ${ago(now - heard)}", fontSize = 13.sp, color = MoshColors.Amber)
+                        Text(if (heard == null) "Not heard from yet" else "Last heard ${ago(now - heard)}", fontSize = 13.sp, color = amberText())
                     }
                 }
                 if (f.status == FriendStatus.FRIEND) FindPill("Find") { onPick(f.peerID) }
@@ -1039,10 +1043,13 @@ private fun MeetingRow(mp: MeetingPoint, me: LocationUpdate?, onFind: () -> Unit
 @Composable
 private fun BigDistance(d: Double, approx: Boolean = false) {
     val (num, unit) = metres(d).split(" ").let { it[0] to it.getOrElse(1) { "" } }
+    // Big, but always on one line with its unit: long numbers ("12,775 km") step down in size.
+    val shown = (if (approx) "~" else "") + num
+    val size = when { shown.length <= 3 -> 88; shown.length == 4 -> 76; shown.length == 5 -> 64; else -> 52 }
     Text(buildAnnotatedString {
-        append((if (approx) "~" else "") + num)
+        append(shown)
         withStyle(SpanStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" $unit") }
-    }, fontSize = 88.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 88.sp, letterSpacing = (-2).sp)
+    }, fontSize = size.sp, fontWeight = FontWeight.ExtraBold, lineHeight = size.sp, letterSpacing = (-2).sp, maxLines = 1, softWrap = false)
 }
 
 /**
@@ -1133,14 +1140,14 @@ private fun FindingView(
                             stale -> "$name's location is ${ago(now - target.takenAtMs).removeSuffix(" ago")} old. $name may have moved."
                             else -> "Location from ${ago(now - target.takenAtMs)}"
                         },
-                        fontSize = 15.sp, color = if (stale) MoshColors.Amber else soft, textAlign = TextAlign.Center,
+                        fontSize = 15.sp, color = if (stale) amberText() else soft, textAlign = TextAlign.Center,
                     )
                     if (heading == null && !close) {
                         Text(if (compass.available) "Hold your phone flat to point the arrow the way you face."
                             else "No compass on this phone: the arrow points as if up is north.",
                             fontSize = 14.sp, color = soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                     } else if (compass.needsCalibration && !close) {
-                        Text("Compass unsure: move your phone in a figure of 8.", fontSize = 14.sp, color = MoshColors.Amber,
+                        Text("Compass unsure: move your phone in a figure of 8.", fontSize = 14.sp, color = amberText(),
                             textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                     }
                     if (close) {

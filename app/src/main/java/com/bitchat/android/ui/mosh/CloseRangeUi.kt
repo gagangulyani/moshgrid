@@ -153,7 +153,7 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
             !compass.available -> Text("No compass on this phone, so Turn to find can't work here.", fontSize = 14.sp, color = soft,
                 textAlign = TextAlign.Center)
             compass.needsCalibration -> Text("Compass unsure: move your phone in a figure of 8, then Turn to find.",
-                fontSize = 14.sp, color = MoshColors.Amber, textAlign = TextAlign.Center)
+                fontSize = 14.sp, color = amberText(), textAlign = TextAlign.Center)
             sweeping -> PillButton("Cancel", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
                 Modifier.fillMaxWidth()) { sweepStart = null }
             else -> PillButton("Turn to find", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary,

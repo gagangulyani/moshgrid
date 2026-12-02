@@ -1175,6 +1175,14 @@ def sc_unread_counts(r: Run):
             _internet_only(r, False)
 
 
+def sc_site_shots(r: Run):
+    """Website screenshots in dark and light (tools/site_shots.py); not part of `all`."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import site_shots
+    site_shots.run(r.a, r.b)
+    r.check("site screenshots written", True)
+
+
 def sc_find_flash(r: Run):
     """1.7: close-range Find. A asks B to flash; B is asked; B says yes; A sees it flashing; B stops; A sees it stopped."""
     a, b = r.a, r.b
@@ -1630,6 +1638,7 @@ SCENARIOS = {
     "ring_over_internet": sc_ring_over_internet,
     "full_screen_alerts": sc_full_screen_alerts,
     "unread_counts": sc_unread_counts,
+    "site_shots": sc_site_shots,
     "find_flash": sc_find_flash,
     "chat_formatting": sc_chat_formatting,
     "alert_hold_to_send": sc_alert_hold_to_send,
@@ -1668,7 +1677,8 @@ def main():
         return
     if not args.serial_a or not args.serial_b:
         ap.error("--serial-a and --serial-b are required")
-    names = (list(SCENARIOS) if args.scenarios == ["all"]
+    # "none": prepare only (onboard, befriend), e.g. before tools/site_shots.py.
+    names = ([] if args.scenarios == ["none"] else [n for n in SCENARIOS if n != "site_shots"] if args.scenarios == ["all"]
              else [n for n in QUICK if n in SCENARIOS] if args.scenarios == ["quick"] else args.scenarios)
     unknown = [n for n in names if n not in SCENARIOS]
     if unknown:

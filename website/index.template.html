@@ -143,6 +143,22 @@ p{margin:0 0 1rem;max-width:38rem}
 .shot img{border-radius:1.3rem;aspect-ratio:540/1130;object-fit:cover;object-position:top;width:100%}
 .shot figcaption{margin-top:1rem;font-size:1rem;color:#BDBDBD;max-width:17rem}
 .shot figcaption b{display:block;font-family:var(--mono);color:var(--white);font-size:1rem;margin-bottom:.2rem}
+/* Dark / light: light copies of the clips sit on top and wipe in, one phone after another. */
+.themes{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:.3rem;margin-top:1.4rem;border-radius:999px;
+  background:#121212;box-shadow:0 0 0 1px #2a2a2a;font-family:var(--mono);font-weight:700}
+.themes button{position:relative;z-index:1;font:inherit;font-size:.95rem;color:#BDBDBD;background:none;border:0;cursor:pointer;
+  padding:.55rem 1.3rem;border-radius:999px;min-height:44px;transition:color .3s}
+.themes button[aria-pressed="true"]{color:#000}
+.themes::before{content:"";position:absolute;top:.3rem;bottom:.3rem;left:.3rem;width:calc(50% - .3rem);border-radius:999px;
+  background:var(--acid);transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+html[data-shots="light"] .themes::before{transform:translateX(100%)}
+.shot .frame{position:relative}
+.shot .frame picture.l{position:absolute;inset:.4rem;clip-path:inset(0 100% 0 0);
+  transition:clip-path .7s cubic-bezier(.2,.8,.2,1) calc(var(--d,0) * 90ms)}
+.shot .frame picture.l img{height:100%}
+html[data-shots="light"] .shot .frame picture.l{clip-path:inset(0 0 0 0)}
+html[data-shots="light"] .shot .frame{background:#e8e8e3;box-shadow:0 0 0 1px #cfcfc8}
+@media (prefers-reduced-motion:reduce){.shot .frame picture.l,.themes::before,.themes button{transition:none}}
 .shot:nth-child(even){margin-top:3rem}
 .more{margin:2.6rem 0 0;font-family:var(--mono);font-size:1.05rem}
 
@@ -429,11 +445,15 @@ footer p{max-width:none;margin:0}
     <section class="rule" aria-labelledby="screens-h">
       <h2 data-r id="screens-h">One press, and your friends know where you are.</h2>
       <p class="sub" data-r>Real screens from the app. Help keeps resending until it gets through.</p>
+      <div class="themes" role="group" aria-label="Show the screens in" data-r>
+        <button type="button" data-t="dark" aria-pressed="true">Dark</button>
+        <button type="button" data-t="light" aria-pressed="false">Light</button>
+      </div>
       <div class="shots">
-        <div class="shot" data-r="tilt" style="--d:0"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/help_hold_still.webp"><img src="img/help_hold.webp" width="540" height="1130" loading="lazy" alt="The Alert your friends screen with a large red Hold button, a note for what to look for, and a line saying it alerts friends, not emergency services."></picture></div><figcaption><b>Hold Alert for 3 seconds</b>Your friends' phones ring, with an arrow to you.</figcaption></figure></div>
-        <div class="shot" data-r="tilt" style="--d:1"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/help_alert_still.webp"><img src="img/help_alert.webp" width="540" height="1130" loading="lazy" alt="A friend's phone: Priya asked for help, look for a red cap near the sound desk. A dotted arrow points to her, 64 metres ahead, slightly right."></picture></div><figcaption><b>Your friends get an arrow to you</b>With how far away you are and what to look for.</figcaption></figure></div>
-        <div class="shot" data-r="tilt" style="--d:2"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/compass_still.webp"><img src="img/compass.webp" width="540" height="1130" loading="lazy" alt="The Find compass: Priya 64 metres away, Jo 130 metres, a meeting point, and Ben close by in the middle, with the Alert button at the top right."></picture></div><figcaption><b>See everyone around you</b>The compass turns with your phone. Close by, it goes by Bluetooth signal.</figcaption></figure></div>
-        <div class="shot" data-r="tilt" style="--d:3"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/group_still.webp"><img src="img/group.webp" width="540" height="1130" loading="lazy" alt="A group chat called Camp crew: you send On my way, 2 min, the ticks go from sent to delivered to read, and Priya replies."></picture></div><figcaption><b>Group chats, no signal needed</b>Ticks show who has your message and who read it. Friends' photos show beside their messages.</figcaption></figure></div>
+        <div class="shot" data-r="tilt" style="--d:0"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/help_hold_still.webp"><img src="img/help_hold.webp" width="540" height="1130" loading="lazy" alt="The Alert your friends screen with a large red Hold button, a note for what to look for, and a line saying it alerts friends, not emergency services."></picture><picture class="l"><source media="(prefers-reduced-motion: reduce)" srcset="img/help_hold_still.light.webp"><img src="img/help_hold.light.webp" width="540" height="1130" loading="lazy" alt="" aria-hidden="true"></picture></div><figcaption><b>Hold Alert for 3 seconds</b>Your friends' phones ring, with an arrow to you.</figcaption></figure></div>
+        <div class="shot" data-r="tilt" style="--d:1"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/help_alert_still.webp"><img src="img/help_alert.webp" width="540" height="1130" loading="lazy" alt="A friend's phone: Priya asked for help, look for a red cap near the sound desk. A dotted arrow points to her, 64 metres ahead, slightly right."></picture><picture class="l"><source media="(prefers-reduced-motion: reduce)" srcset="img/help_alert_still.light.webp"><img src="img/help_alert.light.webp" width="540" height="1130" loading="lazy" alt="" aria-hidden="true"></picture></div><figcaption><b>Your friends get an arrow to you</b>With how far away you are and what to look for.</figcaption></figure></div>
+        <div class="shot" data-r="tilt" style="--d:2"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/compass_still.webp"><img src="img/compass.webp" width="540" height="1130" loading="lazy" alt="The Find compass: Priya 64 metres away, Jo 130 metres, a meeting point, and Ben close by in the middle, with the Alert button at the top right."></picture><picture class="l"><source media="(prefers-reduced-motion: reduce)" srcset="img/compass_still.light.webp"><img src="img/compass.light.webp" width="540" height="1130" loading="lazy" alt="" aria-hidden="true"></picture></div><figcaption><b>See everyone around you</b>The compass turns with your phone. Close by, it goes by Bluetooth signal.</figcaption></figure></div>
+        <div class="shot" data-r="tilt" style="--d:3"><figure><div class="frame"><picture><source media="(prefers-reduced-motion: reduce)" srcset="img/group_still.webp"><img src="img/group.webp" width="540" height="1130" loading="lazy" alt="A group chat called Camp crew: you send On my way, 2 min, the ticks go from sent to delivered to read, and Priya replies."></picture><picture class="l"><source media="(prefers-reduced-motion: reduce)" srcset="img/group_still.light.webp"><img src="img/group.light.webp" width="540" height="1130" loading="lazy" alt="" aria-hidden="true"></picture></div><figcaption><b>Group chats, no signal needed</b>Ticks show who has your message and who read it. Friends' photos show beside their messages.</figcaption></figure></div>
       </div>
       <p class="more" data-r><a href="/screens">See more screens from the app</a></p>
     </section>
@@ -757,6 +777,11 @@ footer p{max-width:none;margin:0}
   let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { size(); layout(); if (reduce) requestAnimationFrame(frame); }, 150); });
   document.fonts.ready.then(init);
 })();
+</script>
+<script>
+(function(){var h=document.documentElement,k="moshgrid-shots",t="dark";try{t=localStorage.getItem(k)||"dark"}catch(e){}
+function set(v){h.setAttribute("data-shots",v);document.querySelectorAll(".themes button").forEach(function(b){b.setAttribute("aria-pressed",String(b.dataset.t===v))});try{localStorage.setItem(k,v)}catch(e){}}
+set(t);document.querySelectorAll(".themes button").forEach(function(b){b.addEventListener("click",function(){set(b.dataset.t)})})})();
 </script>
 </body>
 </html>

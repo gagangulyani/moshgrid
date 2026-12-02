@@ -413,7 +413,7 @@ private fun ChatRowItem(r: ChatRow, onLongClick: (() -> Unit)? = null, onClick: 
                     r.outgoing -> "You: ${com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())}"
                     else -> com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())
                 }
-                Text(text, fontSize = 15.sp, color = if (r.preview == null && !r.mutual && !r.isGroup) MoshColors.Amber else cs.onSurfaceVariant,
+                Text(text, fontSize = 15.sp, color = if (r.preview == null && !r.mutual && !r.isGroup) amberText() else cs.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (r.unread > 0) {
                     Box(Modifier.heightIn(min = 22.dp).widthIn(min = 22.dp).clip(RoundedCornerShape(11.dp)).background(cs.secondary)

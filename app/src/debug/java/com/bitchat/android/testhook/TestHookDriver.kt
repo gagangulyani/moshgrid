@@ -81,7 +81,10 @@ object TestHookDriver {
             "favorite_status" -> favoriteStatus(context, intent.requiredString("peer"))
             // MoshGrid (debug only): make a peer a friend, send friend-only payloads, read state.
             "mosh_befriend" -> moshBefriend(context, intent.requiredString("peer"), intent.getStringExtra("name") ?: "Test friend", intent.getBooleanExtra("exchange_key", false) || intent.getStringExtra("exchange_key") == "true")
-            "mosh_send" -> moshSend(context, intent.requiredString("peer"), intent.requiredString("kind"), intent.getStringExtra("token") ?: "t")
+            "mosh_send" -> {
+                extraLat = intent.getStringExtra("lat")?.toDoubleOrNull(); extraLon = intent.getStringExtra("lon")?.toDoubleOrNull()
+                moshSend(context, intent.requiredString("peer"), intent.requiredString("kind"), intent.getStringExtra("token") ?: "t")
+            }
             "mosh_state" -> moshState(context, intent.requiredString("peer"))
             // Website screenshots in both themes (debug only).
             "theme" -> {
@@ -724,11 +727,15 @@ object TestHookDriver {
         from(sam, "d4", "Battery low, coming in 10", 2)
     }
 
+    private var extraLat: Double? = null
+    private var extraLon: Double? = null
+
     private fun moshSend(context: Context, peerID: String, kind: String, token: String): JSONObject {
         com.bitchat.android.mosh.MoshRuntime.init(context)
         val now = System.currentTimeMillis()
         val payload: com.bitchat.android.mosh.MoshPayload = when (kind) {
-            "location" -> com.bitchat.android.mosh.LocationUpdate(0.5, 0.25, 5f, now, 50)
+            // Optional lat/lon (website screenshots at the demo venue point); synthetic 0.5,0.25 otherwise.
+            "location" -> com.bitchat.android.mosh.LocationUpdate(extraLat ?: 0.5, extraLon ?: 0.25, 5f, now, 50)
             "meeting" -> com.bitchat.android.mosh.MeetingPoint("mp-$token", 0.5, 0.25, "test $token", now, "lab", false)
             "help" -> com.bitchat.android.mosh.HelpAlert("h-$token", 0.5, 0.25, 5f, "test $token", now)
             "help_cancel" -> com.bitchat.android.mosh.HelpCancel("h-$token", now)
