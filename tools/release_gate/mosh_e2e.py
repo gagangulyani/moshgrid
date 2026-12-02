@@ -683,7 +683,8 @@ def sc_location_sharing(r: Run):
     time.sleep(20)
     before = a.state_of(b).get("location_at")
     b.hook("mosh_me", n="80", e="80")
-    time.sleep(150)
+    # Sharing sends every 15 s (LocationSharer.UPDATE_INTERVAL_MS): three intervals prove it stopped (was 150 s).
+    time.sleep(45)
     after = a.state_of(b).get("location_at")
     r.check("no new location reaches A while sharing is off", after == before, (before, after))
     r.check("B switches sharing on again", set_switch(b, "Location", "Share my location", True, "sharing", a))
