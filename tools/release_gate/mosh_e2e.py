@@ -537,9 +537,8 @@ def sc_radios_off_never_block(r: Run):
     r.check("Location-off banner", any(t.startswith("Location is off") for t in a.texts()))
     a.location(True)
     a.bluetooth(True)
-    time.sleep(6)
     a.launch(2)
-    r.check("banners go away", not any(t.startswith(("Bluetooth is off", "Location is off")) for t in a.texts()))
+    r.check("banners go away", wait(lambda: not any(t.startswith(("Bluetooth is off", "Location is off")) for t in a.texts()), 30))
 
 def sc_messages_both_ways(r: Run):
     """Private messages through the UI both ways; a message to a backgrounded app notifies without crashing."""
