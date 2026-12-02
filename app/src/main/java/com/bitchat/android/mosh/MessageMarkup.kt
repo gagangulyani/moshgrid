@@ -79,6 +79,9 @@ object MessageMarkup {
     }
 
     /** One line for chat lists and notifications: a reply's own text, markers removed. */
+    /** A notification's full text: the reply's own words (no quote line), markers removed, lines kept. */
+    fun notificationText(raw: String): String = plain(ReplyQuote.parse(raw)?.body ?: raw).trim()
+
     fun preview(raw: String): String = plain(ReplyQuote.parse(raw)?.body ?: raw).replace('\n', ' ').trim()
 
     /** Text without markers, for notifications, previews and screen readers. */

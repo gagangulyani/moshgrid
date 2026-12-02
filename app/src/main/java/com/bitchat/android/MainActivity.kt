@@ -830,6 +830,12 @@ class MainActivity : OrientationAwareActivity() {
     }
 
     
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // A friend's invite copied before installing: picked up once, on the first launch.
+        if (hasFocus) runCatching { com.bitchat.android.mosh.InviteClipboard.checkOnce(this) }
+    }
+
     override fun onResume() {
         super.onResume()
         // Revoke stale live-location work before any resumed UI can use cached channels.

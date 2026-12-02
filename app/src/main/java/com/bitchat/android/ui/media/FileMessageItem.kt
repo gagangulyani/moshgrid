@@ -2,7 +2,8 @@ package com.bitchat.android.ui.media
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,18 +39,20 @@ import com.bitchat.android.model.BitchatFilePacket
 /**
  * Modern chat-style file message display
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileMessageItem(
     packet: BitchatFilePacket,
     onFileClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
 ) {
     var showDialog by remember { mutableStateOf(false) }
 
     Card(
         modifier = modifier
             .fillMaxWidth(0.8f)
-            .clickable { showDialog = true },
+            .combinedClickable(onLongClick = onLongPress, onLongClickLabel = if (onLongPress != null) "Message actions" else null) { showDialog = true },
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)

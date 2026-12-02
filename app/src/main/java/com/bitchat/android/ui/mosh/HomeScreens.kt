@@ -643,7 +643,15 @@ private fun AnnouncementCard() {
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("From MoshGrid", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = MoshColors.Acid)
-            Text(a.text, fontSize = 15.sp)
+            // Bullets, bold and links, drawn like a chat message.
+            val palette = com.bitchat.android.ui.theme.LocalBitchatPalette.current
+            val body = remember(a.text, cs.onSurface, cs.secondary) {
+                com.bitchat.android.ui.formatPlainBody(a.text, palette, cs.onSurface, cs.secondary)
+            }
+            com.bitchat.android.core.ui.component.text.AnnotatedClickableText(
+                text = body, annotationTags = listOf("url_click"),
+                onAnnotationClick = { _, url -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }; true },
+                style = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, color = cs.onSurface))
             a.link?.let { link ->
                 Text("Open", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.primary,
                     modifier = Modifier.clickable(role = Role.Button) {

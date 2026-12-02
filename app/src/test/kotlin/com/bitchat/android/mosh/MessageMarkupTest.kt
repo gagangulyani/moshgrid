@@ -77,4 +77,9 @@ class MessageMarkupTest {
         assertTrue(r.text.length <= s.length)
         assertTrue(r.spans.all { it.start in 0..it.end && it.end <= r.text.length })
     }
+
+    @Test fun `notification text drops the quote line and markers but keeps line breaks`() {
+        val raw = "↩ Priya: meet at the bar\n*Yes*, on my way:\n- left gate\n- then _straight_"
+        assertEquals("Yes, on my way:\n• left gate\n• then straight", MessageMarkup.notificationText(raw))
+    }
 }

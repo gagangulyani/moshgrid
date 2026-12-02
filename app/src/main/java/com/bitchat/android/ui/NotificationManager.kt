@@ -347,7 +347,7 @@ class NotificationManager(
             .setGroupConversation(false)
         notifications.takeLast(MAX_MESSAGES_IN_NOTIFICATION).forEach { notification ->
             messagingStyle.addMessage(
-                notification.messageContent,
+                com.bitchat.android.mosh.MessageMarkup.notificationText(notification.messageContent),
                 notification.timestamp,
                 person
             )

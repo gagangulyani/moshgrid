@@ -655,7 +655,7 @@ private fun SpamVerdict.debugLabel(): String = when (this) {
             else -> null to null
         }
         Column(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().swipeToReply(message),
             // Bubble mode aligns self-authored file rows to the end side, mirroring text bubbles.
             horizontalAlignment = if (bubbles && message.isFromSelf(currentUserNickname, meshService.myPeerID)) {
                 Alignment.End
@@ -731,7 +731,8 @@ private fun SpamVerdict.debugLabel(): String = when (this) {
                                 packet = packet,
                                 onFileClick = {
                                     // handled inside FileMessageItem via dialog
-                                }
+                                },
+                                onLongPress = onMessageLongPress?.let { cb -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); cb(message) } },
                             )
                         }
 
@@ -1016,7 +1017,9 @@ private fun BubbleTextMessageLayout(
     var statusOpen by remember(message.id) { mutableStateOf(false) }
 
     Column(
-        modifier = modifier.fillMaxWidth().swipeToReply(message),
+        // Long-press anywhere on the row (padding, time, ticks), not only on the text (WhatsApp).
+        modifier = modifier.fillMaxWidth().swipeToReply(message)
+            .pointerInput(message.id) { detectTapGestures(onLongPress = { onLongPress() }) },
         horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
     ) {
         // Cap the bubble at a fraction of the row so long messages wrap instead of touching the
@@ -1119,6 +1122,7 @@ private fun BubbleTextMessageLayout(
                     if (quote != null) {
                         QuoteBox(
                             quote,
+                            onLongPress = onLongPress,
                             accent = if (quote.name == "You") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.fillMaxWidth().widthIn(max = with(density) { textCapPx.toDp() }).padding(bottom = 4.dp),
                         )

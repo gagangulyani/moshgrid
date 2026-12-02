@@ -238,6 +238,13 @@ fun formatTextMessageBody(
     return builder.toAnnotatedString()
 }
 
+/** Formatted text that isn't a chat message (the maker's announcement): bullets, bold, links. */
+fun formatPlainBody(content: String, palette: BitchatPalette, contentColor: Color, linkColor: Color): AnnotatedString {
+    val builder = AnnotatedString.Builder()
+    appendIOSFormattedContent(builder, content, "", palette, contentColor, linkColor, emptyMap())
+    return builder.toAnnotatedString()
+}
+
 /**
  * Build a system / background-action line, e.g. `// Tor started. Routing all chats… 11:09:56`.
  *

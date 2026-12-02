@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.media
 
+import com.bitchat.android.ui.swipeToReply
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,7 +67,7 @@ fun MediaBubbleShell(
     val bubbleShape = com.bitchat.android.ui.MoshBubbleShape
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().swipeToReply(message),
         horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
     ) {
         Box(

@@ -3,6 +3,8 @@ package com.bitchat.android.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,12 +85,17 @@ fun resolveQuotes(messages: List<BitchatMessage>, isMine: (BitchatMessage) -> Bo
 }
 
 /** The quote at the top of a reply bubble: a coloured bar, who, and one line. Tap to jump to it. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun QuoteBox(quote: QuoteView, accent: Color, modifier: Modifier = Modifier) {
+fun QuoteBox(quote: QuoteView, accent: Color, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null) {
     val jump = LocalJumpTo.current
     Row(
         modifier.height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp)).background(accent.copy(alpha = 0.12f))
-            .then(if (jump != null) Modifier.clickable(onClickLabel = "Go to the message") { jump(quote.targetId) } else Modifier)
+            .then(if (jump != null || onLongPress != null) Modifier.combinedClickable(
+                onClickLabel = if (jump != null) "Go to the message" else null,
+                onLongClickLabel = if (onLongPress != null) "Message actions" else null,
+                onLongClick = onLongPress,
+                onClick = { jump?.invoke(quote.targetId) }) else Modifier)
             .semantics(mergeDescendants = true) {},
     ) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(accent))

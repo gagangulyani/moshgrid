@@ -92,8 +92,8 @@ object MoshAnnouncements {
             val open = PendingIntent.getActivity(app, NOTIFICATION_ID, Intent(app, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             NotificationManagerCompat.from(app).notify(NOTIFICATION_ID, NotificationCompat.Builder(app, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification).setContentTitle("MoshGrid").setContentText(a.text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(a.text)).setContentIntent(open).setAutoCancel(true).build())
+                .setSmallIcon(R.drawable.ic_notification).setContentTitle("MoshGrid").setContentText(MessageMarkup.preview(a.text))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(MessageMarkup.notificationText(a.text))).setContentIntent(open).setAutoCancel(true).build())
         }.onFailure { MoshMonitor.failed("notify_failed", it) }
     }
 

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material3.AlertDialog
@@ -195,11 +196,12 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     var ringSheet by remember { mutableStateOf(false) }
     // 1.6: long-press actions on a message, and the message being replied to.
     var longFor by remember { mutableStateOf<Pair<StoredGroupMessage, String>?>(null) }
-    var replyTo by remember(groupId) { mutableStateOf<String?>(null) }
+    // The quote line that goes on the wire, and what the reply bar shows ("You" for my own message).
+    var replyTo by remember(groupId) { mutableStateOf<Pair<String, String>?>(null) }
     longFor?.let { (m, who) ->
         val ownText = com.bitchat.android.mosh.ReplyQuote.parse(m.text)?.body ?: m.text
         com.bitchat.android.ui.MessageActionsSheet(preview = com.bitchat.android.mosh.MessageMarkup.plain(ownText), copyText = ownText, onDismiss = { longFor = null },
-            onReply = { replyTo = groupReplyLine(g, m) },
+            onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) },
             onDelete = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) },
             info = null, onInfo = if (m.fromKeyHex == MoshGroups.myKeyHex()) ({ info = m }) else null)
     }
@@ -265,9 +267,9 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     m.kind == GroupMessage.LEFT -> Text("$name left", fontSize = 13.sp, color = cs.onSurfaceVariant,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                     m.fromKeyHex == me -> Bubble(m, null, mine = true, onLong = { longFor = m to "You" },
-                        quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) }) { info = m }
+                        quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) }) { info = m }
                     else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { longFor = m to name },
-                        quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) }, onTap = null)
+                        quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) }, onTap = null)
                 }
             }
         }
@@ -278,19 +280,30 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
             Text("You're not in this group any more.", color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp))
         } else {
+            // Replying: the quoted message above the box, with Cancel (as in private chats).
+            replyTo?.let { (_, shown) ->
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp)
+                    .background(cs.surfaceVariant, RoundedCornerShape(14.dp))
+                    .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(shown, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { replyTo = null }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Cancel reply")
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface)
                     .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
                     if (draft.isEmpty()) Text("Message", color = cs.onSurfaceVariant, fontSize = 16.sp)
-                    BasicTextField(draft, { v -> if (v.toByteArray().size <= MoshCodec.MAX_GROUP_TEXT_BYTES) draft = v },
+                    BasicTextField(draft, { v -> if (v.toByteArray().size + (replyTo?.first?.let { it.toByteArray().size + 1 } ?: 0) <= MoshCodec.MAX_GROUP_TEXT_BYTES) draft = v },
                         textStyle = TextStyle(color = cs.onSurface, fontSize = 16.sp), cursorBrush = SolidColor(cs.primary), maxLines = 5,
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" })
                 }
                 val canSend = draft.isNotBlank()
                 Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) cs.primary else cs.surface)
                     .clickable(enabled = canSend, role = Role.Button) {
-                        val text = replyTo?.let { "$it\n$draft" } ?: draft
+                        val text = replyTo?.let { "${it.first}\n$draft" } ?: draft
                         if (MoshGroups.sendText(groupId, text)) { draft = ""; replyTo = null }
                     }
                     .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
@@ -373,6 +386,10 @@ private fun FindPeopleSheet(g: Group, me: String?, onFind: (String) -> Unit, onD
 }
 
 /** A reply's quote line: the real sender name (other phones resolve it themselves) and the shared snippet. */
+/** What the reply bar shows: "↩ You: …" for my own message, else the sender's name. */
+private fun groupReplyShown(g: Group, m: StoredGroupMessage, me: String?): String =
+    if (m.fromKeyHex == me) "↩ You: " + com.bitchat.android.mosh.ReplyQuote.snippetOf(m.text) else groupReplyLine(g, m)
+
 private fun groupReplyLine(g: Group, m: StoredGroupMessage): String {
     val name = g.roster.members.firstOrNull { it.noiseKeyHex == m.fromKeyHex }?.name ?: "Someone"
     return "↩ $name: " + com.bitchat.android.mosh.ReplyQuote.snippetOf(m.text)
@@ -432,7 +449,8 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
             if (quote != null) {
                 androidx.compose.runtime.CompositionLocalProvider(com.bitchat.android.ui.LocalJumpTo provides onJump) {
                     com.bitchat.android.ui.QuoteBox(quote, if (quote.name == "You") cs.primary else cs.secondary,
-                        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp))
+                        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
+                        onLongPress = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong() })
                 }
             }
             // Same drawing as private chats: formatting, links you can tap, @names. Taps and long-press still work.
