@@ -100,10 +100,10 @@ def seed(a: Phone, b: Phone):
     b.hook("mosh_send", peer=a.peer_id, kind="location", token="site", lat="0.50003", lon="0.25002")
     # A asks where to meet; Ben replies quoting it.
     fresh(a, "Chats"); open_chat(a, b)
-    a.tap("Message"); a.sh("input text 'Meet%sat%sthe%sbig%stree,%sby%sthe%sbar'"); a.tap("Send"); time.sleep(6)
+    a.tap("Message"); a.type_text("'Meet%sat%sthe%sbig%stree,%sby%sthe%sbar'"); a.tap("Send"); time.sleep(6)
     fresh(b, "Chats"); open_chat(b, a); time.sleep(3)
     if b.long_press("Meet at the big tree", contains=True) and b.tap("Reply"):
-        b.tap("Message"); b.sh("input text 'On%smy%sway%snow'"); b.tap("Send"); time.sleep(6)
+        b.tap("Message"); b.type_text("'On%smy%sway%snow'"); b.tap("Send"); time.sleep(6)
 
 
 def compass(a, b): fresh(a, "Find"); a.tap("Compass"); expect(a, "Phone facing")
@@ -172,7 +172,7 @@ def clips(a: Phone, b: Phone, tmp: Path, theme: str):
         record(a, "compass", theme, lambda: time.sleep(4), 5, tmp)
         fresh(a, "Chats"); a.tap("Camp crew"); expect(a, "Battery low")
         def group():
-            a.tap("Message"); a.sh("input text 'On%smy%sway,%s2%smin'"); a.sh("input keyevent 4"); time.sleep(1)
+            a.tap("Message"); a.type_text("'On%smy%sway,%s2%smin'"); a.sh("input keyevent 4"); time.sleep(1)
             a.tap("Send"); time.sleep(5)   # keyboard hidden first, so Send is on screen
         record(a, "group", theme, group, 8, tmp)
     finally:

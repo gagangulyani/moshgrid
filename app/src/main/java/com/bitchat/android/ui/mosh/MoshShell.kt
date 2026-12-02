@@ -157,8 +157,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     val goFind: (String?, Boolean) -> Unit = { peer, meeting ->
         findFocus = peer; findMeeting = meeting; findRequest++; page = null; tab = HomeTab.FIND
     }
-    val overAppsPrefs = remember { context.getSharedPreferences("moshgrid_takeover", android.content.Context.MODE_PRIVATE) }
-    var overAppsAsked by remember { mutableStateOf(overAppsPrefs.getBoolean("asked", false)) }
     val banners: @Composable () -> Unit = {
         if (ownHelpOn && tab != HomeTab.FIND) {
             Banner("Your alert is on", "Friends get an alert every minute or two.", Tone.HELP, action = "Open") { showHelp = true }
@@ -212,12 +210,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             Banner("Full-screen alerts are off", "Friends' rings and Alerts won't show on your lock screen.", Tone.WARN, action = "Turn on") {
                 runCatching { context.startActivity(com.bitchat.android.mosh.TakeOver.fullScreenSettings(context)) }
             }
-        } else if (clockNow >= 0 && !overAppsAsked && !com.bitchat.android.mosh.TakeOver.canDrawOverApps(context)) {
-            Banner("Show rings and Alerts over other apps?", "So they fill the screen while you're using your phone.", Tone.INFO, action = "Allow",
-                onClose = { overAppsAsked = true; overAppsPrefs.edit().putBoolean("asked", true).apply() }) {
-                runCatching { context.startActivity(com.bitchat.android.mosh.TakeOver.overAppsSettings(context)) }
-            }
         }
+        // No "show over other apps" ask: like WhatsApp, a ring while the phone is in use is a call notification
+        // that stays on top with its buttons. Android greys that setting out for apps installed from an APK.
         RadioBanners()
     }
 

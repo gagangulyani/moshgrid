@@ -106,6 +106,13 @@ class Phone:
         self.tap_bounds(hits[-1] if last else hits[0])
         return True
 
+    def type_text(self, text: str):
+        """`input text` once the keyboard is up: typed before it shows, the first letters are lost."""
+        end = time.time() + 3
+        while "mInputShown=true" not in self.sh("dumpsys input_method") and time.time() < end:
+            time.sleep(0.3)
+        self.sh(f"input text {text}")
+
     def long_press(self, label: str, contains: bool = False) -> bool:
         hits = [b for t, b, _ in self.nodes() if (label in t if contains else t == label)]
         if not hits:
@@ -228,7 +235,7 @@ def onboard(p: Phone):
             p.sh("input keyevent 123")
             for _ in range(40):
                 p.sh("input keyevent 67")
-            p.sh(f"input text {p.name}")
+            p.type_text(f"{p.name}")
             time.sleep(1)
             p.sh("input keyevent 4")
             time.sleep(1)
@@ -547,7 +554,7 @@ def sc_messages_both_ways(r: Run):
     def send(p: Phone, to: Phone, text: str):
         open_chat(p, to)
         p.tap("Message")
-        p.sh(f"input text {text}")
+        p.type_text(f"{text}")
         time.sleep(1)
         p.tap("Send")
         time.sleep(1)
@@ -569,9 +576,10 @@ def sc_messages_both_ways(r: Run):
     time.sleep(2)
     pid = b.sh(f"pidof {PKG}").strip()
     send(a, b, "e2e_bg")
-    time.sleep(20)
-    out = b.sh("dumpsys notification --noredact")
-    r.check("backgrounded B gets a message notification", "e2e_bg" in out or "channel=bitchat_dm_notifications" in out)
+    def notified():
+        out = b.sh("dumpsys notification --noredact")
+        return "e2e_bg" in out or "channel=bitchat_dm_notifications" in out
+    r.check("backgrounded B gets a message notification", wait(notified, 30))
     r.check("B did not crash", b.sh(f"pidof {PKG}").strip() == pid and b.crashes() == 0)
 
 def sc_meeting_point_ui(r: Run):
@@ -580,15 +588,14 @@ def sc_meeting_point_ui(r: Run):
     a.launch()
     a.tab("Find")
     a.tap("Map")
-    time.sleep(4)
-    mb = [bb for t, bb, _ in a.nodes() if t.startswith("Showing a Map")]
+    mb = wait(lambda: [bb for t, bb, _ in a.nodes() if t.startswith("Showing a Map")], 10)
     if not r.check("map shown", mb):
         return
     cx, cy = (mb[0][0] + mb[0][2]) // 2, (mb[0][1] + mb[0][3]) // 2
     a.sh(f"input swipe {cx} {cy} {cx} {cy} 1200")
     time.sleep(2)
     a.tap("Name it")
-    a.sh("input text Gate9")
+    a.type_text("Gate9")
     time.sleep(1)
     a.tap("Set for all friends")
     time.sleep(2)
@@ -619,8 +626,7 @@ def sc_remove_friend(r: Run):
     r.check("Cancel keeps the friend", a.state_of(b).get("is_friend"))
     a.tap(f"Remove {b.name}")
     a.tap("Remove", last=True)
-    time.sleep(3)
-    r.check("removed on A", not a.state_of(b).get("is_friend"))
+    r.check("removed on A", wait(lambda: not a.state_of(b).get("is_friend"), 15))
     b.hook("mosh_help", action="raise")
     time.sleep(20)
     r.check("B's Help no longer reaches A", not help_seen(r, a, b))
@@ -641,8 +647,7 @@ def sc_wipe(r: Run):
         return
     r.check("asks to confirm", "Erase everything?" in a.texts())
     a.tap("Erase everything", last=True)
-    time.sleep(8)
-    r.check("setup shows again", "Set it up" in a.texts())
+    r.check("setup shows again", wait(lambda: "Set it up" in a.texts(), 30))
     r.check("A's Help stopped", a.hook("mosh_help", action="status").get("alert_id") is None)
     r.check("friend got the final cancel", wait(lambda: not help_seen(r, b, a), 150))
 
@@ -721,16 +726,15 @@ def sc_group_both_ways(r: Run):
     a.tap("New group")
     time.sleep(1.5)
     a.tap("Group name")
-    a.sh(f"input text {name}")
+    a.type_text(f"{name}")
     a.sh("input keyevent 4")
     time.sleep(1)
     a.tap(b.name)
     a.tap("Make group")
-    time.sleep(3)
-    r.check("A has the group", group_of(a, b, name))
+    r.check("A has the group", wait(lambda: group_of(a, b, name), 15))
     r.check("B gets the group", wait(lambda: group_of(b, a, name), 150, 10))
     a.tap("Message")
-    a.sh("input text e2e_group_hello")
+    a.type_text("e2e_group_hello")
     time.sleep(1)
     a.tap("Send")
     time.sleep(2)
@@ -747,7 +751,7 @@ def sc_group_both_ways(r: Run):
     time.sleep(2)
     r.check("A's message shows read once B opens the chat", wait(lambda: "READ" in a_states(), 150, 10), a_states())
     b.tap("Message")
-    b.sh("input text e2e_group_reply")
+    b.type_text("e2e_group_reply")
     time.sleep(1)
     b.tap("Send")
     r.check("A gets B's reply", wait(lambda: any(m["text"] == "e2e_group_reply" and not m["mine"] for m in (group_of(a, b, name) or {}).get("messages", [])), 150, 10))
@@ -767,11 +771,9 @@ def sc_invite_link(r: Run):
     time.sleep(1)
     a.tap(f"Remove {b.name}")
     a.tap("Remove", last=True)
-    time.sleep(3)
-    r.check("not friends before the invite", not a.state_of(b).get("is_friend"))
+    r.check("not friends before the invite", wait(lambda: not a.state_of(b).get("is_friend"), 15))
     b.sh(f"am start -a android.intent.action.VIEW -d '{link}' -p {PKG}")
-    time.sleep(4)
-    r.check("B is asked to add A", any(t.startswith(f"Add {a.name}") for t in b.texts()), b.texts()[:12])
+    r.check("B is asked to add A", wait(lambda: any(t.startswith(f"Add {a.name}") for t in b.texts()), 15), b.texts()[:12])
     b.tap("Send request")
     r.check("A is not friends until A accepts", not a.state_of(b).get("is_friend"))
     for _ in range(3):  # leave the Friends page: there the request is a card, not a banner
@@ -824,7 +826,7 @@ def sc_friend_name_over_internet(r: Run):
     try:
         open_chat(a, b)
         a.tap("Message")
-        a.sh("input text e2e_name_check")
+        a.type_text("e2e_name_check")
         time.sleep(1)
         a.tap("Send")
         time.sleep(1)
@@ -861,9 +863,10 @@ def sc_add_friend_invite(r: Run):
     r.check("Add a friend has both ways", all(x in tx for x in ("Not together yet?", "Standing together?", "Send invite link",
                                                                 "Text a contact", "Show my code", "Scan theirs")), tx[:16])
     p.tap("Send invite link")
-    time.sleep(3)
+    sheet = lambda t: "Chooser" in t or "Resolver" in t or "intentresolver" in t.lower()
+    wait(lambda: sheet(p.top_activity()), 10)
     top = p.top_activity()
-    r.check("invite link opens the share sheet", "Chooser" in top or "Resolver" in top or "intentresolver" in top.lower(), top)
+    r.check("invite link opens the share sheet", sheet(top), top)
     p.sh("input keyevent 4"); time.sleep(1)
     r.check("Show my code opens the friend code", p.tap("Show my code"))
     time.sleep(2)
@@ -884,8 +887,7 @@ def sc_clean_stop_no_report(r: Run):
     p.launch()
     r.check("heartbeat written while running", wait(lambda: heartbeat_exists(p), 90, 10))
     p.hook("stop")
-    time.sleep(3)
-    r.check("clean stop clears the heartbeat", not heartbeat_exists(p))
+    r.check("clean stop clears the heartbeat", wait(lambda: not heartbeat_exists(p), 15))
     p.hook("start")
     r.check("heartbeat back after restart", wait(lambda: heartbeat_exists(p), 120, 10))
     p.stop()
@@ -925,8 +927,7 @@ def sc_added_in_person(r: Run):
     p.sh("input keyevent 4")
     time.sleep(1)
     p.tab("Chats")
-    time.sleep(6)
-    r.check("Rhea is now in Chats", "Rhea" in p.texts())
+    r.check("Rhea is now in Chats", wait(lambda: "Rhea" in p.texts(), 20))
 
 
 def sc_added_back_before_name(r: Run):
@@ -948,7 +949,7 @@ def sc_added_back_before_name(r: Run):
     r.check("late name accepted", late.get("status") == "ok", late)
     p.tab("Find")
     p.tab("Chats")
-    time.sleep(6)
+    wait(lambda: "Tavi" in p.texts(), 20)
     tx = p.texts()
     r.check("friend shows their name, not Friend xxxx", "Tavi" in tx, tx[:16])
 
@@ -992,7 +993,7 @@ def sc_status_panel(r: Run):
     """1.5.0: ticks sit in the bubble; tapping my message shows its steps."""
     a, b = r.a, r.b
     open_chat(a, b)
-    a.tap("Message"); a.sh("input text e2e_status"); time.sleep(1); a.tap("Send"); time.sleep(8)
+    a.tap("Message"); a.type_text("e2e_status"); time.sleep(1); a.tap("Send"); time.sleep(8)
     # The tick icon carries "Delivered" for screen readers (content-desc); a visible word would be text=.
     shown = [n for _, _, n in a.nodes() if re.search(r' text="(Delivered|Sent|Seen)"', n)]
     r.check("no status word under the bubble", not shown, shown[:3])
@@ -1082,6 +1083,34 @@ def _screen_on(p) -> bool:
     return "mWakefulness=Awake" in (p.sh("dumpsys power | grep -m1 mWakefulness") or "")
 
 
+def _ring_record(p: "Phone") -> str:
+    """The ring notification's entry in the notification dump ('' if none)."""
+    out = p.sh("dumpsys notification --noredact")
+    i = out.find("channel=mosh_ring")
+    return out[i:i + 3000] if i >= 0 else ""
+
+
+def sc_ring_in_use(r: Run):
+    """1.7.2: B is using another app and has NOT allowed "over other apps" (greyed out for APK installs).
+    Like WhatsApp, the ring is a call notification that stays on top with its buttons, not a takeover."""
+    a, b = r.a, r.b
+    b.sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW deny")
+    b.sh("svc power stayon true"); b.sh("input keyevent KEYCODE_WAKEUP")
+    try:
+        b.sh("am start -W -a android.settings.SETTINGS")
+        res = a.hook("ring", peer=b.peer_id)
+        r.check("ring sent", res.get("result") == "Sent", res)
+        r.check("B gets the ring as a call notification with a full-screen intent",
+                wait(lambda: "category=call" in _ring_record(b) and "fullscreenIntent=PendingIntent" in _ring_record(b), 60),
+                _ring_record(b)[:400])
+        time.sleep(12)   # an ordinary heads-up is gone by now; a call one stays
+        r.check("12 s later it is still there", "category=call" in _ring_record(b), _ring_record(b)[:200])
+        r.check("MoshGrid did not open over the other app", "Settings" in _top_activity(b), _top_activity(b))
+    finally:
+        wait(lambda: b.hook("ring_state").get("ringing") is False, 60)   # a ring ends by itself after 30 s
+        b.sh("svc power stayon false"); b.sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW default"); b.sh("input keyevent 3")
+
+
 def sc_full_screen_alerts(r: Run):
     """1.7.1: with B's screen off, a ring and an Alert take over B's screen like a call (lock screen too)."""
     a, b = r.a, r.b
@@ -1119,7 +1148,7 @@ def _chat_send(p, to, text: str):
     # Only type once the message box has focus (typing elsewhere lands in Chats search).
     if not p.tap("Message"):
         raise AssertionError(f"{p.alias}: no message box in the chat with {to.name}")
-    p.sh(f"input text {text}")
+    p.type_text(f"{text}")
     time.sleep(1)
     p.tap("Send")
     time.sleep(1)
@@ -1220,8 +1249,7 @@ def sc_qr_add_over_internet(r: Run):
     a, b = r.a, r.b
     a.hook("favorite_set", peer=b.peer_id, enabled=False)
     b.hook("favorite_set", peer=a.peer_id, enabled=False)
-    time.sleep(3)
-    r.check("not friends before the scan", not a.state_of(b).get("is_friend") and not b.state_of(a).get("is_friend"))
+    r.check("not friends before the scan", wait(lambda: not a.state_of(b).get("is_friend") and not b.state_of(a).get("is_friend"), 15))
     _internet_only(r, True)
     try:
         qr = a.hook("my_qr").get("qr", "")
@@ -1276,8 +1304,7 @@ def sc_short_invite_link(r: Run):
     r.check("A has a short invite link", link.startswith("https://moshgrid.vercel.app/add#") and len(link) <= 41, link)
     a.hook("favorite_set", peer=b.peer_id, enabled=False)
     b.hook("favorite_set", peer=a.peer_id, enabled=False)
-    time.sleep(3)
-    r.check("not friends before the invite", not a.state_of(b).get("is_friend"))
+    r.check("not friends before the invite", wait(lambda: not a.state_of(b).get("is_friend"), 15))
     b.sh(f"am start -a android.intent.action.VIEW -d '{link}' -p {PKG}")
     r.check("B is asked to add A (looked up on the relay)", wait(lambda: any(t.startswith(f"Add {a.name}") for t in b.texts()), 30, 3),
             b.texts()[:12])
@@ -1294,14 +1321,15 @@ def sc_message_long_press(r: Run):
     """1.6: long-press a message: Reply quotes it, Copy, Delete for me removes it from this phone only."""
     a, b = r.a, r.b
     open_chat(a, b)
-    a.tap("Message"); a.sh("input text e2elong"); time.sleep(1); a.tap("Send"); time.sleep(4)
+    a.tap("Message"); a.type_text("e2elong"); time.sleep(1); a.tap("Send")
+    wait(lambda: any("e2elong" in t for t in a.texts()), 15)
     r.check("long-press opens the actions", a.long_press("e2elong"))
     time.sleep(1.5)
     tx = a.texts()
     r.check("actions: Reply, Copy, Message info, Delete for me", all(x in tx for x in ("Reply", "Copy", "Message info", "Delete for me")), tx[-12:])
     a.tap("Reply"); time.sleep(1)
     r.check("reply bar quotes the message", any(t.startswith("↩ You: e2elong") for t in a.texts()))
-    a.tap("Message"); a.sh("input text e2eanswer"); time.sleep(1); a.tap("Send"); time.sleep(4)
+    a.tap("Message"); a.type_text("e2eanswer"); time.sleep(1); a.tap("Send"); time.sleep(4)
     tx = a.texts()
     # 1.7: the quote is a box (name + snippet) above the reply, not a "↩" line.
     r.check("the reply shows a quote box, not the raw line", has_text(tx, "e2eanswer") and "You" in tx
@@ -1345,12 +1373,31 @@ def sc_alert_hold_to_send(r: Run):
     r.check("B sees it end", wait(lambda: not help_seen(r, b, a), 120, 5))
 
 
+def sc_offline_light_map(r: Run):
+    """1.7.2: a saved street map also gets a light copy, so light mode draws a light map with no signal.
+    Saves a tiny synthetic box in open ocean (0.5, 0.25) from OpenFreeMap."""
+    a = r.a
+    a.hook("theme", value="light")
+    try:
+        a.hook("maps_save", south="0.4985", west="0.2485", north="0.5015", east="0.2515", name="e2e_light")
+        def mine():
+            return next((m for m in a.hook("maps_list").get("maps", []) if m.get("name") == "e2e_light"), {})
+        r.check("the map saves", wait(lambda: mine() and mine().get("percent") is None, 240), mine())
+        r.check("its light copy is saved too", wait(lambda: mine().get("light_ready") is True, 120), mine())
+        a.sh(f"am force-stop {PKG}"); a.launch(2)
+        a.hook("maps_refresh")
+        r.check("the light copy is still there after a restart", wait(lambda: mine().get("light_ready") is True, 30), mine())
+        r.check("one saved map in the list, not two", len([m for m in a.hook("maps_list").get("maps", []) if m.get("name") == "e2e_light"]) == 1)
+    finally:
+        a.hook("theme", value="dark")
+
+
 def sc_chat_formatting(r: Run):
     """1.7: *bold* and _italic_ are drawn, not shown as stars, on both phones."""
     a, b = r.a, r.b
     tok = run_token()
     open_chat(a, b)
-    a.tap("Message"); a.sh(f"input text '*e2ebold{tok}*%s_e2eit{tok}_'"); time.sleep(1); a.tap("Send"); time.sleep(4)
+    a.tap("Message"); a.type_text(f"'*e2ebold{tok}*%s_e2eit{tok}_'"); time.sleep(1); a.tap("Send"); time.sleep(4)
     a.sh("input keyevent 4")
 
     def shown():
@@ -1451,9 +1498,7 @@ def pick_on_broadcast(p: Phone, names: list[str] | None) -> int:
 
 def type_broadcast(p: Phone, text: str):
     p.tap("e.g. Leaving at 11, meet at the gate")
-    # Type only once the keyboard is up: typed earlier, the first letter is lost.
-    wait(lambda: "mInputShown=true" in p.sh("dumpsys input_method"), 5, 0.3)
-    p.sh(f"input text {text}"); time.sleep(1)
+    p.type_text(f"{text}"); time.sleep(1)
     # Back closes the keyboard while it shows; with no keyboard it would leave the Broadcast page.
     if "mInputShown=true" in p.sh("dumpsys input_method"):
         p.sh("input keyevent 4"); time.sleep(0.8)
@@ -1557,9 +1602,11 @@ def sc_invite_picture_share(r: Run):
     a = r.a
     a.launch(); a.tab("People"); time.sleep(1.5)
     a.tap("Add a friend"); time.sleep(1.5)
-    a.tap("Send invite link"); time.sleep(4)
+    a.tap("Send invite link")
+    sheet = lambda t: "Chooser" in t or "Resolver" in t or "intentresolver" in t.lower()
+    wait(lambda: sheet(a.top_activity()), 10)
     top = a.top_activity()
-    r.check("Send invite link opens the share sheet", "Chooser" in top or "Resolver" in top or "intentresolver" in top.lower(), top)
+    r.check("Send invite link opens the share sheet", sheet(top), top)
     for _ in range(3):
         a.sh("input keyevent 4"); time.sleep(0.5)
     # The share sheet's own preview differs by Android version, so read what the app hands it.
@@ -1599,7 +1646,7 @@ def sc_fallback_to_internet(r: Run):
         # The chat's history loads when it opens, so take "before" with the chat open.
         open_chat(a, b)
         before = my_ids()
-        a.tap("Message"); a.sh(f"input text {text}"); time.sleep(0.5); a.tap("Send")
+        a.tap("Message"); a.type_text(f"{text}"); time.sleep(0.5); a.tap("Send")
         sent_at = time.time()
         a.sh("input keyevent 4")
         # Race exercised only if A still had B on Bluetooth at send time; otherwise A went straight to the internet.
@@ -1651,10 +1698,12 @@ SCENARIOS = {
     "voice_over_internet": sc_voice_over_internet,
     "ring_over_internet": sc_ring_over_internet,
     "full_screen_alerts": sc_full_screen_alerts,
+    "ring_in_use": sc_ring_in_use,
     "unread_counts": sc_unread_counts,
     "site_shots": sc_site_shots,
     "find_flash": sc_find_flash,
     "chat_formatting": sc_chat_formatting,
+    "offline_light_map": sc_offline_light_map,
     "alert_hold_to_send": sc_alert_hold_to_send,
     "qr_add_over_internet": sc_qr_add_over_internet,
     "safety_and_about": sc_safety_and_about,
@@ -1762,7 +1811,8 @@ def main():
 # Changed source files -> the scenarios that exercise them (`--changed <git-ref>`). A changed file that
 # matches nothing (build files, manifest, shared mesh code) runs the QUICK tier as well, so nothing slips.
 AREAS = [
-    (("MoshRings", "Ring", "AlertScreen", "TakeOver"), ["ring_over_internet", "group_ring", "full_screen_alerts"]),
+    (("MoshRings", "Ring", "AlertScreen", "TakeOver", "MoshShell"), ["ring_over_internet", "group_ring", "full_screen_alerts",
+                                                                     "ring_in_use"]),
     (("Help", "Alert", "HelpNotifier"), ["alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
                                           "no_false_alarm_after_replay", "full_screen_alerts"]),
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
@@ -1771,6 +1821,7 @@ AREAS = [
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "status_panel", "receiver_offline"]),
     (("Group",), ["group_both_ways", "group_ring"]),
+    (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting"),
      ["location_sharing", "meeting_point_ui", "find_flash", "notification_opens_find"]),
     (("nostr/", "MessageRouter", "Relay", "Network", "SendRule"),
