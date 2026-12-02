@@ -15,7 +15,11 @@ signal instead. Friends only. Nothing measured here is stored or sent.
   the signal from behind, so it is strongest facing the friend. Each real reading is paired with the
   heading when it arrived; a bearing is given only with 2+ readings in 6 of 8 sectors and 6 dB between
   the best sector and the opposite side. Shown as a wide arrow for 30 s.
-- **Make them flash** (below).
+- **Make them flash** (below). Since 1.7.3 the page sends pink only (no picker); the wire still
+  carries and accepts all four colours, so older phones work either way.
+- **Layout** (1.7.3): arrow, the band in big words, one line under it (`CloseRangeHint`: turning
+  progress, then a problem, then a flash in progress, then the trend), and two buttons, Turn to find
+  and Flash. Turn to find hides on phones without a compass; an unsure compass is said only when tapped.
 - The compass (radar) draws friends inside GPS error on the inner ring with no direction.
 
 ## Transmit level
