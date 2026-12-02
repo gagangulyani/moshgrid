@@ -4,7 +4,6 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.offline.OfflineManager
@@ -22,6 +21,8 @@ data class SavedMap(
     val bytes: Long,
     val percent: Int?,
     val downloading: Boolean,
+    /** Its hidden light copy is saved too, so the light map draws here with no signal. */
+    val lightReady: Boolean = false,
 )
 
 /**
@@ -32,7 +33,7 @@ data class SavedMap(
  */
 object OfflineMaps {
     const val STREET_STYLE = "https://tiles.openfreemap.org/styles/dark"
-    /** Light theme, online only (saved maps use [STREET_STYLE]). */
+    /** Light theme. Saved maps get a hidden light copy (see [SavedMapPairs]). */
     const val STREET_STYLE_LIGHT = "https://tiles.openfreemap.org/styles/positron"
 
     private val _maps = MutableStateFlow<List<SavedMap>>(emptyList())
@@ -40,6 +41,9 @@ object OfflineMaps {
 
     private val regions = LinkedHashMap<Long, OfflineRegion>()
     private val info = LinkedHashMap<Long, SavedMap>()
+    /** Hidden light copies: region id to region, and to the id of the saved map it belongs to. */
+    private val lights = LinkedHashMap<Long, OfflineRegion>()
+    private val lightOf = LinkedHashMap<Long, Long>()
     private var app: Context? = null
     private val ready get() = app != null
 
@@ -63,8 +67,14 @@ object OfflineMaps {
     fun refresh(context: Context) {
         OfflineManager.getInstance(context.applicationContext).listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
             override fun onList(offlineRegions: Array<OfflineRegion>?) {
-                regions.clear(); info.clear()
-                offlineRegions.orEmpty().forEach { r -> track(r, downloading = false) }
+                regions.clear(); info.clear(); lights.clear(); lightOf.clear()
+                val all = offlineRegions.orEmpty()
+                all.forEach { r ->
+                    val of = SavedMapPairs.decode(r.metadata)?.lightOf
+                    if (of == null) track(r, downloading = false) else trackLight(r, of)
+                }
+                // A light copy whose map was deleted (e.g. the app closed mid-delete) goes too.
+                SavedMapPairs.orphans(regions.keys, lightOf).forEach { id -> lights[id]?.let { deleteRegion(it) }; lights.remove(id); lightOf.remove(id) }
                 publish()
             }
             override fun onError(error: String) { MoshMonitor.event(context, "offline_map_error") }
@@ -78,7 +88,7 @@ object OfflineMaps {
         val density = context.resources.displayMetrics.density.coerceIn(1f, 3f)
         val def = OfflineTilePyramidRegionDefinition(STREET_STYLE, bounds,
             OfflineMapMath.MIN_ZOOM.toDouble(), OfflineMapMath.MAX_ZOOM.toDouble(), density)
-        val meta = JSONObject().put("name", name.take(40)).put("at", System.currentTimeMillis()).toString().toByteArray()
+        val meta = SavedMapPairs.encode(name.take(40), System.currentTimeMillis())
         OfflineManager.getInstance(context.applicationContext).createOfflineRegion(def, meta, object : OfflineManager.CreateOfflineRegionCallback {
             override fun onCreate(offlineRegion: OfflineRegion) {
                 track(offlineRegion, downloading = true)
@@ -99,11 +109,13 @@ object OfflineMaps {
         info[id]?.let { info[id] = it.copy(downloading = true) }
         publish()
         r.setDownloadState(OfflineRegion.STATE_ACTIVE)
+        lightOf.filterValues { it == id }.keys.forEach { lights[it]?.setDownloadState(OfflineRegion.STATE_ACTIVE) }
     }
 
     fun delete(context: Context, id: Long) {
         val r = regions[id] ?: return
         r.setDownloadState(OfflineRegion.STATE_INACTIVE)
+        lightOf.filterValues { it == id }.keys.toList().forEach { lid -> lights.remove(lid)?.let { deleteRegion(it) }; lightOf.remove(lid) }
         r.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
             override fun onDelete() { regions.remove(id); info.remove(id); publish() }
             override fun onError(error: String) { MoshMonitor.event(context, "offline_map_error") }
@@ -115,7 +127,7 @@ object OfflineMaps {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             runCatching {
                 MapLibre.getInstance(context.applicationContext)
-                regions.clear(); info.clear(); publish()
+                regions.clear(); info.clear(); lights.clear(); lightOf.clear(); publish()
                 OfflineManager.getInstance(context.applicationContext).resetDatabase(object : OfflineManager.FileSourceCallback {
                     override fun onSuccess() = Unit
                     override fun onError(message: String) { MoshMonitor.event(context, "offline_map_error") }
@@ -124,12 +136,65 @@ object OfflineMaps {
         }
     }
 
+    private fun deleteRegion(r: OfflineRegion) {
+        r.setDownloadState(OfflineRegion.STATE_INACTIVE)
+        r.delete(object : OfflineRegion.OfflineRegionDeleteCallback {
+            override fun onDelete() = Unit
+            override fun onError(error: String) { app?.let { MoshMonitor.event(it, "offline_map_error") } }
+        })
+    }
+
+    /**
+     * Saves the light copy of a finished map. Started only once the dark map is complete: the tiles
+     * are already on the phone, so only the light style's own file downloads. Skipped with Internet off.
+     */
+    private fun startLight(mapId: Long) {
+        val ctx = app ?: return
+        val r = regions[mapId] ?: return
+        if (mapId in lightOf.values || !MoshRuntime.isInitialised || !MoshRuntime.prefs.internet) return
+        val d = r.definition as? OfflineTilePyramidRegionDefinition ?: return
+        val bounds = d.bounds ?: return
+        val label = SavedMapPairs.decode(r.metadata)
+        val def = OfflineTilePyramidRegionDefinition(STREET_STYLE_LIGHT, bounds, d.minZoom, d.maxZoom, d.pixelRatio)
+        lightOf[-mapId] = mapId   // placeholder so a second completion callback doesn't start another copy
+        OfflineManager.getInstance(ctx).createOfflineRegion(def,
+            SavedMapPairs.encode(label?.name.orEmpty(), label?.at ?: 0L, lightOf = mapId), object : OfflineManager.CreateOfflineRegionCallback {
+                override fun onCreate(offlineRegion: OfflineRegion) {
+                    lightOf.remove(-mapId)
+                    if (mapId !in regions) { deleteRegion(offlineRegion); return }   // the map was deleted meanwhile
+                    trackLight(offlineRegion, mapId)
+                    offlineRegion.setDownloadState(OfflineRegion.STATE_ACTIVE)
+                }
+                override fun onError(error: String) { lightOf.remove(-mapId); MoshMonitor.event(ctx, "offline_map_error") }
+            })
+    }
+
+    private fun trackLight(r: OfflineRegion, mapId: Long) {
+        lights[r.id] = r
+        lightOf[r.id] = mapId
+        val done = { s: OfflineRegionStatus ->
+            if (s.isComplete) {
+                if (s.downloadState == OfflineRegion.STATE_ACTIVE) r.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                info[mapId]?.takeIf { !it.lightReady }?.let { info[mapId] = it.copy(lightReady = true); publish() }
+            }
+        }
+        r.setObserver(object : OfflineRegion.OfflineRegionObserver {
+            override fun onStatusChanged(status: OfflineRegionStatus) = done(status)
+            override fun onError(error: OfflineRegionError) { app?.let { MoshMonitor.event(it, "offline_map_error") } }
+            override fun mapboxTileCountLimitExceeded(limit: Long) = Unit
+        })
+        r.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
+            override fun onStatus(status: OfflineRegionStatus?) { status?.let(done) }
+            override fun onError(error: String?) = Unit
+        })
+    }
+
     private fun track(r: OfflineRegion, downloading: Boolean) {
-        val meta = runCatching { JSONObject(String(r.metadata)) }.getOrNull()
+        val label = SavedMapPairs.decode(r.metadata)
         val b = r.definition.bounds ?: return
         val box = GeoBox(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast)
         regions[r.id] = r
-        info[r.id] = SavedMap(r.id, meta?.optString("name").orEmpty().ifBlank { "Saved map" }, meta?.optLong("at") ?: 0L,
+        info[r.id] = SavedMap(r.id, label?.name.orEmpty().ifBlank { "Saved map" }, label?.at ?: 0L,
             box, 0L, if (downloading) 0 else null, downloading)
         r.setObserver(object : OfflineRegion.OfflineRegionObserver {
             override fun onStatusChanged(status: OfflineRegionStatus) = update(r.id, status)
@@ -151,7 +216,9 @@ object OfflineMaps {
         }
         val downloading = !s.isComplete && s.downloadState == OfflineRegion.STATE_ACTIVE
         if (s.isComplete && s.downloadState == OfflineRegion.STATE_ACTIVE) regions[id]?.setDownloadState(OfflineRegion.STATE_INACTIVE)
-        val next = old.copy(bytes = s.completedResourceSize, percent = pct, downloading = downloading)
+        // Finished maps without a light copy (new ones, and ones saved before 1.7.2) get one.
+        if (s.isComplete) startLight(id)
+        val next = (info[id] ?: old).copy(bytes = s.completedResourceSize, percent = pct, downloading = downloading)
         // Progress arrives per tile: only publish when something the user sees changes.
         if (next.percent != old.percent || next.downloading != old.downloading || next.bytes / 500_000 != old.bytes / 500_000) {
             info[id] = next

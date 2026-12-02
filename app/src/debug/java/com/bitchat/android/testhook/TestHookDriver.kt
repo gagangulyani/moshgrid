@@ -79,6 +79,25 @@ object TestHookDriver {
                 val hit = AppStateStore.privateMessages.value.values.flatten().any { it.content.contains(contains) }
                 ok("dm_has").put("has", hit)
             }
+            // Saved street maps (debug only; E2E uses a small synthetic box in open ocean).
+            "maps_save" -> withContext(Dispatchers.Main) {
+                com.bitchat.android.mosh.OfflineMaps.ensure(context)
+                val box = com.bitchat.android.mosh.GeoBox(intent.requiredString("south").toDouble(), intent.requiredString("west").toDouble(),
+                    intent.requiredString("north").toDouble(), intent.requiredString("east").toDouble())
+                ok("maps_save").put("started", com.bitchat.android.mosh.OfflineMaps.save(context, intent.getStringExtra("name") ?: "Test map", box) { })
+            }
+            "maps_list" -> withContext(Dispatchers.Main) {
+                com.bitchat.android.mosh.OfflineMaps.ensure(context)
+                val list = org.json.JSONArray()
+                com.bitchat.android.mosh.OfflineMaps.maps.value.forEach { m ->
+                    list.put(JSONObject().put("id", m.id).put("name", m.name).put("percent", m.percent ?: JSONObject.NULL)
+                        .put("light_ready", m.lightReady))
+                }
+                ok("maps_list").put("maps", list)
+            }
+            "maps_refresh" -> withContext(Dispatchers.Main) {
+                com.bitchat.android.mosh.OfflineMaps.ensure(context); com.bitchat.android.mosh.OfflineMaps.refresh(context); ok("maps_refresh")
+            }
             "msg_recv" -> msgRecv(context, intent)
             "favorite_set" -> favoriteSet(
                 context,

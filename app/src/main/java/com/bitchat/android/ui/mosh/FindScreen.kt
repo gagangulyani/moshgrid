@@ -249,8 +249,9 @@ fun FindScreen(
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     VenueMap(venue = venue, pins = pins, markers = markers, picked = mapPick, fitRequest = fitRequest,
                         recenter = recenter, me = me, streetMap = streetMap, focusOn = focusOn, onFocused = { focusOn = null },
-                        // Light street map only when it can really load: online, and this area isn't saved (saved = dark style).
-                        lightStreetOk = internet && !savedHere && com.bitchat.android.mosh.TakeOver.isOnline(context),
+                        // Light street map only when it can really load: from a saved light copy, or online.
+                        lightStreetOk = pins.any { com.bitchat.android.mosh.SavedMapPairs.lightCovers(saved.map { m -> m.box to m.lightReady }, it.lat, it.lon) } ||
+                            (internet && !savedHere && com.bitchat.android.mosh.TakeOver.isOnline(context)),
                         onStreetMapFailed = { if (venue == null) streetFailed = true }, onLongPress = { longPress = it },
                         onMarkerTap = { mapPick = it }, onMapTap = { mapPick = null })
                     if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
