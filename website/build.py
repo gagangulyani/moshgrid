@@ -135,15 +135,18 @@ assert "{{" not in changes, re.findall(r"\{\{\w+\}\}", changes)
 # Content Security Policy per page: only that page's own inline scripts (by hash) may run, nothing
 # loads from other sites, and nothing can be framed or posted. Inline styles stay allowed.
 import base64
-def csp_for(page_html):
+# The home page may be embedded by the owner's portfolio site; every other page: nobody.
+HOME_FRAMERS = "'self' https://gagangulyani.com https://www.gagangulyani.com http://localhost:5179"
+def csp_for(page_html, framers="'none'"):
     hashes = []
     for body in re.findall(r"<script[^>]*>(.*?)</script>", page_html, re.S):
         hashes.append("'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'")
     script = " ".join(hashes) if hashes else "'none'"
     return ("default-src 'none'; script-src " + script + "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
             "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; "
-            "frame-ancestors 'none'; upgrade-insecure-requests")
-csp_headers = [{"source": src, "headers": [{"key": "Content-Security-Policy", "value": csp_for((DIST / page).read_text())}]}
+            "frame-ancestors " + framers + "; upgrade-insecure-requests")
+csp_headers = [{"source": src, "headers": [{"key": "Content-Security-Policy",
+                                            "value": csp_for((DIST / page).read_text(), HOME_FRAMERS if src == "/" else "'none'")}]}
                for src, page in (("/", "index.html"), ("/add", "add.html"), ("/s", "s.html"),
                                  ("/privacy", "privacy.html"), ("/terms", "terms.html"), ("/screens", "screens.html"),
                                  ("/changes", "changes.html"))]
