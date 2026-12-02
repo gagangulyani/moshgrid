@@ -177,6 +177,12 @@ object MoshFlash {
     /** Debug only (screenshots): show the flash page for a made-up friend without a real ask. */
     internal fun showForDemo(active: Active?) { _active.value = active }
 
+    /** Debug only (screenshots): pretend I asked [peerID] and their phone is in [state]; null clears. */
+    internal fun outgoingForDemo(peerID: String, state: OutState?) {
+        _outgoing.value = if (state == null) _outgoing.value - peerID
+            else _outgoing.value + (peerID to Outgoing("demo", FindFlash.PINK, System.currentTimeMillis(), state))
+    }
+
     /** Erase everything (and tests): no asks, no flash, nothing remembered. */
     @Synchronized fun wipe() { seen.clear(); _outgoing.value = emptyMap(); _active.value = null; book.end() }
 

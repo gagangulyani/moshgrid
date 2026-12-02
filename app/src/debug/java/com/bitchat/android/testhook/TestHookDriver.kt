@@ -348,17 +348,39 @@ object TestHookDriver {
                 val peer = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
                 if (peer == null) err("close_demo", "no demo friend $name") else {
                     val seconds = intent.getStringExtra("seconds")?.toIntOrNull() ?: 90
+                    // Signal ramps from [from] to [to] dBm (defaults: Close to Next to you).
+                    val from = intent.getStringExtra("from")?.toIntOrNull() ?: -72
+                    val to = intent.getStringExtra("to")?.toIntOrNull() ?: -58
                     val unwatch = com.bitchat.android.mosh.CloseRangeSignal.watch(peer)
                     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
                         val steps = seconds * 5
                         for (i in 0 until steps) {
-                            val rssi = -72 + (14 * i / steps.coerceAtLeast(1))
+                            val rssi = from + ((to - from) * i / steps.coerceAtLeast(1))
                             com.bitchat.android.mosh.CloseRangeSignal.onScan(peer, rssi, null, android.os.SystemClock.elapsedRealtime())
                             kotlinx.coroutines.delay(200)
                         }
                         unwatch()
                     }
                     ok("close_demo").put("peer", peer)
+                }
+            }
+            // Screenshots of the signal-driven Finding page: a direction (an emulator can't turn) and their light's state.
+            "close_dir_demo" -> {
+                val name = intent.getStringExtra("name") ?: "Priya"
+                val peer = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
+                if (peer == null) err("close_dir_demo", "no demo friend $name") else {
+                    com.bitchat.android.mosh.CloseRangeSignal.directionForDemo(peer, intent.getStringExtra("deg")?.toDoubleOrNull() ?: 325.0,
+                        android.os.SystemClock.elapsedRealtime())
+                    ok("close_dir_demo")
+                }
+            }
+            "light_demo" -> {
+                val name = intent.getStringExtra("name") ?: "Priya"
+                val peer = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
+                if (peer == null) err("light_demo", "no demo friend $name") else {
+                    val st = intent.getStringExtra("state")?.let { v -> com.bitchat.android.mosh.MoshFlash.OutState.entries.firstOrNull { it.name == v } }
+                    com.bitchat.android.mosh.MoshFlash.outgoingForDemo(peer, st)
+                    ok("light_demo")
                 }
             }
             "flash_demo" -> {

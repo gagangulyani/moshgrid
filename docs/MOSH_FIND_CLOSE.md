@@ -3,24 +3,35 @@
 Inside GPS error (about 20 m) Find stops pretending to know a direction and guides by Bluetooth
 signal instead. Friends only. Nothing measured here is stored or sent.
 
-## What the seeker sees
+## What the seeker sees (since 1.7.3)
 
-- **Signal band**, never metres: "Next to you", "Close", "Nearby", "Weak signal", "No signal". From the
-  friend's Bluetooth adverts: median of the last 5 readings, then a moving average, with 3 dB
-  hysteresis so the words don't flicker. Bodies cost 5–20 dB and phones differ by ±10 dB, so bands are
-  coarse on purpose. Edges: −62, −74, −86 dBm at the reference transmit level (to be tuned).
-- **Getting warmer / colder**: the smoothed signal now against 3 s earlier, ±3 dB. Hidden while the
-  phone turns faster than 30°/s (the body shadow changes, not the distance).
-- **Turn to find**: phone at the chest, turn slowly all the way round (up to 20 s). The body blocks
-  the signal from behind, so it is strongest facing the friend. Each real reading is paired with the
-  heading when it arrived; a bearing is given only with 2+ readings in 6 of 8 sectors and 6 dB between
-  the best sector and the opposite side. Shown as a wide arrow for 30 s.
-- **Make them flash** (below). Since 1.7.3 the page sends pink only (no picker); the wire still
-  carries and accepts all four colours, so older phones work either way.
-- **Layout** (1.7.3): arrow, the band in big words, one line under it (`CloseRangeHint`: turning
-  progress, then a problem, then a flash in progress, then the trend), and two buttons, Turn to find
-  and Flash. Turn to find hides on phones without a compass; an unsure compass is said only when tapped.
-- The compass (radar) draws friends inside GPS error on the inner ring with no direction.
+Research and the reasons: `docs/research/2026-12-01-close-range-finding.md`,
+`docs/research/2026-12-02-close-range-ui-and-papers.md` (local only). Bluetooth-only finders
+(Google Find Hub, Samsung, Tile, AirPods) all show a shape that fills with signal, coarse words, no
+metres and no arrow; MoshGrid follows that, plus a compass-based direction when one is clear.
+
+- **Signal band**, never metres: "Next to you", "Close", "Nearby", "Weak signal", "No signal". Median
+  of the readings from the last 2.5 s (by time: in a crowd readings fall to about 1 a second), then a
+  moving average, 3 dB hysteresis. Edges −62, −74, −86 dBm at the reference transmit level (to be tuned).
+- **The signal circle** (`SignalFill`): a circle in the friend's colour fills as the signal gets
+  stronger, in steps that match the words (weak up to 25%, Nearby to 50%, Close to 80%), moving only
+  inside its step. No signal yet: an empty dashed circle that pulses.
+- **Next to you**: the whole page turns the friend's colour; the dot beats twice every 1.4 s and sends
+  out one soft ring.
+- **Getting warmer / colder**: only on a change of 5 dB or more that holds for the last two readings,
+  with at least 5 readings in the 3 s window (RSSI noise is 6–10 dB).
+- **Direction** (`DirectionTracker`): no separate mode. While the page is open each reading is paired
+  with the compass heading when it arrived (last 20 s; no headings while the compass is unsure). Once a
+  slow turn has covered 6 of 8 directions and the best beats the opposite side by 8 dB, a wide wedge
+  (±45°) shows on the circle and on the Find compass, kept 30 s or until the band changes. Said as
+  "probably". Evidence is weak (SpinLoc), hence the wedge and the thresholds.
+- **One line** under the word (`CloseRangeHint`): a problem, then the friend's light, then Next to
+  you, then no signal yet, then the direction, then the trend, then "Turn slowly to find the
+  direction" (once), else "Walk around. The circle fills as you get closer."
+- **Vibration** while the page is open: a tick every 1.5 s Nearby, 0.8 s Close, two every 1.4 s Next
+  to you; none for weak or no signal or while their light is on; follows the phone's touch-vibration setting.
+- **Light up their phone** (below): the one button; pink only; the wire still carries all four colours.
+- The Find compass (radar) draws friends inside GPS error inside the inner ring, with the wedge when known.
 
 ## Transmit level
 
@@ -30,7 +41,7 @@ the trend restarts when it changes. Older phones send no level; their raw readin
 
 ## Power
 
-While the close-range panel (or a flash) is on screen the phone scans continuously and advertises at
+While the close-range panel (or a lit-up screen) is on screen the phone scans continuously and advertises at
 full rate (performance profile). Foreground only, ignored on critical battery, held 15 s after
 leaving so flicking in and out doesn't restart scanning (Android allows 5 scan starts per 30 s).
 Scan starts are at least 6.5 s apart.
@@ -51,8 +62,8 @@ bytes decode to nothing. 0x4C–0x50 are reserved for Help-nearby. Older apps dr
 
 - An ask older than 2 minutes (or more than 1 minute in the future) does nothing; a repeated ask, or
   one whose stop arrived first, does nothing.
-- The friend's phone asks first: "Jo is looking for you nearby". Tapping it (or "Flash my screen")
-  flashes; "Not now" tells Jo.
+- The friend's phone asks first: "Jo is looking for you nearby". Tapping it (or "Light up my screen")
+  lights it up; "Not now" tells Jo.
 - The flash: full screen in the colour, 1 flash per second (photosensitivity limit is 3), steady with
   "remove animations" on; torch with it while the app is on screen; full brightness; Stop ends it.
 - It ends when either side stops, when the seeker leaves close range, or after 10 minutes.

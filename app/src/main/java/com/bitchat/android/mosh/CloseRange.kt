@@ -181,6 +181,9 @@ class DirectionTracker {
 
     fun headingCount(): Int = headings.size
 
+    /** Debug only (screenshots; an emulator can't turn): as if a turn found [deg] at [atMs]. */
+    internal fun foundForDemo(deg: Double, atMs: Long) { found = Found(deg, atMs, null) }
+
     /** The direction, or null; [band] is the signal now (a different band than when found means they moved). */
     fun direction(nowMs: Long, band: SignalBand): Double? {
         val f = found ?: return null
@@ -249,6 +252,9 @@ object CloseRangeSignal {
         val band = w.trend.band(nowMs)
         return CloseRangeReading(band, w.trend.trend(nowMs), w.trend.smoothed(nowMs), w.direction.direction(nowMs, band))
     }
+
+    /** Debug only (screenshots): a direction for [peerID] as if a turn had found it. */
+    @Synchronized internal fun directionForDemo(peerID: String, deg: Double, atMs: Long) { watched[peerID]?.direction?.foundForDemo(deg, atMs) }
 
     /** The phone's compass heading, from whichever Find view is on screen; only while the compass is sure. */
     @Synchronized fun onHeading(atMs: Long, deg: Double) = watched.values.forEach { it.direction.onHeading(atMs, deg) }
