@@ -72,6 +72,13 @@ object TestHookDriver {
             "broadcast_msg" -> broadcastMsg(context, intent.requiredString("content"), intent.getStringExtra("channel"))
             "dm_send" -> dmSend(context, intent.requiredString("peer"), intent.requiredString("content"), intent.getStringExtra("msg_id"))
             "dm_recv" -> dmRecv(context, intent)
+            // Instant: is a message containing [contains] already in this phone's chats? (E2E polls this
+            // instead of opening the chat screen every few seconds.)
+            "dm_has" -> {
+                val contains = intent.requiredString("contains")
+                val hit = AppStateStore.privateMessages.value.values.flatten().any { it.content.contains(contains) }
+                ok("dm_has").put("has", hit)
+            }
             "msg_recv" -> msgRecv(context, intent)
             "favorite_set" -> favoriteSet(
                 context,

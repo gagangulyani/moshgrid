@@ -560,10 +560,12 @@ def sc_messages_both_ways(r: Run):
         ok = any(text in t for t in p.texts())
         p.sh("input keyevent 4")
         return ok
+    def arrived(p: Phone, text: str) -> bool:   # a signal from the app, not a screen read
+        return p.hook("dm_has", contains=text).get("has") is True
     send(a, b, "e2e_from_a")
-    r.check("B receives A's message", wait(lambda: has(b, a, "e2e_from_a"), 120, 10))
+    r.check("B receives A's message", wait(lambda: arrived(b, "e2e_from_a"), 120) and has(b, a, "e2e_from_a"))
     send(b, a, "e2e_from_b")
-    r.check("A receives B's reply", wait(lambda: has(a, b, "e2e_from_b"), 120, 10))
+    r.check("A receives B's reply", wait(lambda: arrived(a, "e2e_from_b"), 120) and has(a, b, "e2e_from_b"))
     b.sh("input keyevent 3")
     time.sleep(2)
     pid = b.sh(f"pidof {PKG}").strip()
