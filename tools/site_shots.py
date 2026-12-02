@@ -35,11 +35,29 @@ def capture(p: Phone, name: str, theme: str, tmp: Path):
 
 
 def fresh(p: Phone, tab: str):
-    """A fresh app start on one tab: nothing left open from the last shot."""
-    p.sh(f"am force-stop {PKG}")
-    p.launch(5)
-    p.tap(tab)
-    time.sleep(2)
+    """A fresh app start on one tab: nothing left open from the last shot. Checks it got there."""
+    for _ in range(3):
+        p.sh(f"am force-stop {PKG}")
+        p.sh(f"am start -W -n {PKG}/com.bitchat.android.MainActivity")
+        for _ in range(10):
+            if tab in p.texts():
+                break
+            time.sleep(1)
+        if p.tap(tab):
+            time.sleep(2)
+            return
+    raise RuntimeError(f"couldn't open the {tab} tab: {p.texts()[:20]}")
+
+
+def expect(p: Phone, text: str, retry=None):
+    """Stop rather than capture the wrong screen."""
+    for i in range(6):
+        if any(text in t for t in p.texts()):
+            return
+        if i == 2 and retry:
+            retry()
+        time.sleep(1.5)
+    raise RuntimeError(f"expected '{text}' on screen: {p.texts()[:25]}")
 
 
 def tap_row_button(p: Phone, row: str, button: str):
@@ -56,35 +74,50 @@ def prepare(a: Phone, b: Phone):
                     "--serial-a", a.serial, "--serial-b", b.serial, "--out", tempfile.mkdtemp(), "none"], check=True)
 
 
+def befriend(a: Phone, b: Phone):
+    """Ana and Ben friends both ways; restarts the emulators' Bluetooth when the link is stuck."""
+    for attempt in range(4):
+        a.hook("handshake", peer=b.peer_id); b.hook("handshake", peer=a.peer_id); time.sleep(8)
+        fa = a.hook("mosh_befriend", peer=b.peer_id, name=b.name, exchange_key="true").get("is_friend")
+        fb = b.hook("mosh_befriend", peer=a.peer_id, name=a.name, exchange_key="true").get("is_friend")
+        if fa and fb:
+            return
+        if attempt == 1:
+            for p in (a, b): p.sh("svc bluetooth disable")
+            time.sleep(4)
+            for p in (a, b): p.sh("svc bluetooth enable")
+            time.sleep(20)
+    raise RuntimeError("Ana and Ben couldn't become friends (Bluetooth link)")
+
+
 def seed(a: Phone, b: Phone):
     for p in (a, b):
         subprocess.run(["adb", "-s", p.serial, "emu", "geo", "fix", LON, LAT], check=False)
     a.hook("mosh_demo", lat=LAT, lon=LON, meeting="Big tree by the bar")
     # The demo hook reloads the saved friend list: make sure Ben (the real second phone) is still a friend.
-    a.hook("mosh_befriend", peer=b.peer_id, name=b.name, exchange_key="true")
-    b.hook("mosh_befriend", peer=a.peer_id, name=a.name, exchange_key="true")
+    befriend(a, b)
     a.hook("mosh_group")
     b.hook("mosh_send", peer=a.peer_id, kind="location", token="site", lat="0.50003", lon="0.25002")
     # A asks where to meet; Ben replies quoting it.
     fresh(a, "Chats"); open_chat(a, b)
-    a.tap("Message"); a.sh("input text '*Meet%sat%sthe%sbig%stree*%sby%sthe%sbar'"); a.tap("Send"); time.sleep(6)
+    a.tap("Message"); a.sh("input text 'Meet%sat%sthe%sbig%stree,%sby%sthe%sbar'"); a.tap("Send"); time.sleep(6)
     fresh(b, "Chats"); open_chat(b, a); time.sleep(3)
     if b.long_press("Meet at the big tree", contains=True) and b.tap("Reply"):
         b.tap("Message"); b.sh("input text 'On%smy%sway%snow'"); b.tap("Send"); time.sleep(6)
 
 
-def compass(a, b): fresh(a, "Find"); a.tap("Compass")
-def find_list(a, b): fresh(a, "Find"); a.tap("List")
-def chats(a, b): fresh(a, "Chats")
-def friends(a, b): fresh(a, "People")
-def hold(a, b): fresh(a, "Find"); a.tap("Alert"); time.sleep(1)
-def add_code(a, b): fresh(a, "People"); a.tap("Add a friend"); time.sleep(2)
-def chat_reply(a, b): fresh(a, "Chats"); a.tap("Ben"); time.sleep(3)
+def compass(a, b): fresh(a, "Find"); a.tap("Compass"); expect(a, "Phone facing")
+def find_list(a, b): fresh(a, "Find"); a.tap("List"); expect(a, "Meeting point")
+def chats(a, b): fresh(a, "Chats"); expect(a, "Search chats")
+def friends(a, b): fresh(a, "People"); expect(a, "Your crew")
+def hold(a, b): fresh(a, "Find"); a.tap("Alert"); expect(a, "Alert your friends", lambda: a.tap("Alert"))
+def add_code(a, b): fresh(a, "People"); a.tap("Add a friend"); expect(a, "Not together yet")
+def chat_reply(a, b): fresh(a, "Chats"); a.tap("Ben"); expect(a, "On my way now")
 def close_range(a, b):
-    fresh(a, "Find"); a.tap("List"); tap_row_button(a, "Priya", "Find")
-    a.hook("close_demo", name="Priya", seconds="40"); time.sleep(8)   # after the app start, which would stop it
+    fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); tap_row_button(a, "Priya", "Find")
+    a.hook("close_demo", name="Priya", seconds="40"); expect(a, "Turn to find"); time.sleep(3)
 def flash(a, b):
-    fresh(a, "Chats"); a.hook("flash_demo", name="Ben"); time.sleep(2)
+    fresh(a, "Chats"); a.hook("flash_demo", name="Ben"); expect(a, "Hold it up high")
 
 
 SHOTS = {
@@ -105,33 +138,53 @@ def record(p: Phone, name: str, theme: str, act, seconds: int, tmp: Path):
     subprocess.run(["adb", "-s", p.serial, "pull", mp4, str(local)], check=True, capture_output=True)
     suffix = "" if theme == "dark" else ".light"
     out = OUT / f"{name}{suffix}.webp"
+    # This ffmpeg has no animated-WebP encoder: frames out with ffmpeg, then img2webp (libwebp) packs them.
+    frames = tmp / f"{name}.{theme}.frames"
+    frames.mkdir(exist_ok=True)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(local), "-vf",
                     "fps=10,scale=540:1130:force_original_aspect_ratio=increase,crop=540:1130:0:0",
-                    "-loop", "0", "-quality", "70", "-compression_level", "6", str(out)], check=True)
+                    str(frames / "f%03d.png")], check=True)
+    pngs = sorted(str(f) for f in frames.glob("f*.png"))
+    if not pngs:   # a screen that never changed records as one frame
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(local), "-frames:v", "1", "-vf",
+                        "scale=540:1130:force_original_aspect_ratio=increase,crop=540:1130:0:0", str(frames / "f001.png")], check=True)
+        pngs = [str(frames / "f001.png")]
+    subprocess.run(["img2webp", "-loop", "0", "-lossy", "-q", "70", "-m", "6", "-d", "100", *pngs, "-o", str(out)],
+                   check=True, capture_output=True)
     still = OUT / f"{name}_still{suffix}.webp"
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-sseof", "-0.6", "-i", str(local), "-frames:v", "1", "-vf",
-                    "scale=540:1130:force_original_aspect_ratio=increase,crop=540:1130:0:0", "-quality", "82", str(still)], check=True)
+    # The still (reduced motion) is the clip's first frame: the screen before anything happens.
+    subprocess.run(["magick", pngs[0], "-quality", "82", "-define", "webp:method=6", str(still)], check=True)
     print("  recorded", out.relative_to(ROOT), "and", still.name, flush=True)
 
 
 def clips(a: Phone, b: Phone, tmp: Path, theme: str):
-    """The home page's four moving phones."""
-    def hold():
-        a.sh("input swipe 540 1100 540 1100 3600"); time.sleep(1)
-    fresh(a, "Find"); a.tap("Alert"); time.sleep(1)
-    record(a, "help_hold", theme, hold, 6, tmp)
-    a.tap("I'm OK now, cancel")
-    fresh(a, "Find"); a.tap("Compass")
-    record(a, "compass", theme, lambda: time.sleep(4), 5, tmp)
-    fresh(a, "Chats"); a.tap("Camp crew"); time.sleep(2)
-    def group():
-        a.tap("Message"); a.sh("input text 'On%smy%sway,%s2%smin'"); a.tap("Send"); time.sleep(5)
-    record(a, "group", theme, group, 7, tmp)
+    """The home page's four moving phones (animations on for these; the test setup turns them off)."""
+    anim = ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+    for k in anim:
+        a.sh(f"settings put global {k} 1")
+    try:
+        hold(a, b)
+        btn = next(bd for t, bd, _ in a.nodes() if t == "Hold")
+        x, y = (btn[0] + btn[2]) // 2, (btn[1] + btn[3]) // 2
+        record(a, "help_hold", theme, lambda: (a.sh(f"input swipe {x} {y} {x} {y} 3600"), time.sleep(1)), 6, tmp)
+        a.tap("I'm OK now, cancel")
+        compass(a, b)
+        record(a, "compass", theme, lambda: time.sleep(4), 5, tmp)
+        fresh(a, "Chats"); a.tap("Camp crew"); expect(a, "Battery low")
+        def group():
+            a.tap("Message"); a.sh("input text 'On%smy%sway,%s2%smin'"); a.sh("input keyevent 4"); time.sleep(1)
+            a.tap("Send"); time.sleep(5)   # keyboard hidden first, so Send is on screen
+        record(a, "group", theme, group, 8, tmp)
+    finally:
+        for k in anim:
+            a.sh(f"settings put global {k} 0")
 
 
 def run(a: Phone, b: Phone, only=None):
     """Seed demo data and capture every shot in both themes (devices already prepared, relay running)."""
-    seed(a, b)
+    import os
+    if not os.environ.get("SITE_SHOTS_NOSEED"):
+        seed(a, b)
     with tempfile.TemporaryDirectory() as t:
         for theme in ("dark", "light"):
             print("theme", theme, flush=True)
@@ -151,7 +204,8 @@ def run(a: Phone, b: Phone, only=None):
             a.hook("mosh_demo", lat=LAT, lon=LON, help="true", meeting="Big tree by the bar")
             for theme in ("dark", "light"):
                 a.hook("theme", value=theme); time.sleep(2)
-                fresh(a, "Find"); a.tap("List"); tap_row_button(a, "Priya", "Find")
+                fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); tap_row_button(a, "Priya", "Find")
+                expect(a, "asked for help")
                 record(a, "help_alert", theme, lambda: time.sleep(4), 5, Path(t))
     a.hook("theme", value="dark")
 

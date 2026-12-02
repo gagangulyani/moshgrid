@@ -1179,7 +1179,8 @@ def sc_site_shots(r: Run):
     """Website screenshots in dark and light (tools/site_shots.py); not part of `all`."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import site_shots
-    site_shots.run(r.a, r.b)
+    only = [x for x in os.environ.get("SITE_SHOTS_ONLY", "").split(",") if x] or None
+    site_shots.run(r.a, r.b, only)
     r.check("site screenshots written", True)
 
 

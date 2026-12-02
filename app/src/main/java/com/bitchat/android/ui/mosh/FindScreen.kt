@@ -1165,7 +1165,8 @@ private fun FindingView(
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onMessage != null) {
-                    PillButton(if (stale) "Ask $name for an update" else "Message", MaterialTheme.colorScheme.surface,
+                    // "Ask for an update" fits half the width ("Ask <name> for an update" didn't).
+                    PillButton(if (stale) "Ask for an update" else "Message", MaterialTheme.colorScheme.surface,
                         MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onMessage)
                 }
                 if (onShowOnMap != null) {

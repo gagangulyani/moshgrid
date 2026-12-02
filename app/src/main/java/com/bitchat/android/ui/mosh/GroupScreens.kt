@@ -448,7 +448,8 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
             .combinedClickable(onClickLabel = if (onTap != null) "Who has it" else null, onLongClickLabel = "Message actions",
                 onClick = { onTap?.invoke() }, onLongClick = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong() })
             .padding(horizontal = 14.dp, vertical = 8.dp)) {
-            if (from != null) Text(from.first, color = from.second, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            // Avatar colours are bright (made for dark mode): on a light bubble, darken the name so it reads.
+            if (from != null) Text(from.first, color = readableOn(bg, from.second), fontSize = 13.sp, fontWeight = FontWeight.Bold)
             if (quote != null) {
                 androidx.compose.runtime.CompositionLocalProvider(com.bitchat.android.ui.LocalJumpTo provides onJump) {
                     com.bitchat.android.ui.QuoteBox(quote, if (quote.name == "You") cs.primary else cs.secondary,

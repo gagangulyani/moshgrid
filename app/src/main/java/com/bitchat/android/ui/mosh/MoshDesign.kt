@@ -186,3 +186,7 @@ fun MoshBottomNav(items: List<MoshNavItem>, selected: Int, onSelect: (Int) -> Un
 fun amberText(): androidx.compose.ui.graphics.Color =
     if (androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() > 0.5f)
         androidx.compose.ui.graphics.Color(0xFF8A5A00) else MoshColors.Amber
+
+/** A bright identity colour made readable on [background]: on a light surface it is darkened. */
+fun readableOn(background: androidx.compose.ui.graphics.Color, color: androidx.compose.ui.graphics.Color): androidx.compose.ui.graphics.Color =
+    if (background.luminance() > 0.5f) androidx.compose.ui.graphics.lerp(color, androidx.compose.ui.graphics.Color.Black, 0.5f) else color

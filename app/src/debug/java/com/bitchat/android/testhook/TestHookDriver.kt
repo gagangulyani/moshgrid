@@ -652,11 +652,15 @@ object TestHookDriver {
         // name, metres north, metres east, minutes since the position, they scanned us back
         listOf(Triple("Priya", 60.0 to 25.0, 1 to true), Triple("Jo", -110.0 to 70.0, 3 to true),
             Triple("Sam", 420.0 to -380.0, 14 to true), Triple("Kai", 0.0 to 0.0, 0 to false)).forEach { (name, off, meta) ->
-            val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
-            FavoritesPersistenceService.shared.updateFavoriteStatus(key, name, true)
-            FavoritesPersistenceService.shared.updatePeerFavoritedUs(key, meta.second)
-            identity.setVerifiedFingerprint(identity.generateFingerprint(key), true)
-            val peer = com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(key) ?: return@forEach
+            // Run again (e.g. to add an Alert): reuse the demo friend of that name, don't make a second one.
+            val existing = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
+            val peer = existing ?: run {
+                val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                FavoritesPersistenceService.shared.updateFavoriteStatus(key, name, true)
+                FavoritesPersistenceService.shared.updatePeerFavoritedUs(key, meta.second)
+                identity.setVerifiedFingerprint(identity.generateFingerprint(key), true)
+                com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(key)
+            } ?: return@forEach
             if (meta.second) {
                 val dLat = off.first / 111_320.0
                 val dLon = off.second / (111_320.0 * Math.cos(Math.toRadians(lat)))
