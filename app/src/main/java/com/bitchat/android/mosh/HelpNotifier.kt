@@ -110,7 +110,15 @@ object HelpNotifier {
 
     private fun showOk(context: Context, fromPeerID: String) {
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
-        val n = NotificationCompat.Builder(context, ensureChannel(context))
+        // Its own quiet channel: a calm "is OK" is not an alarm (and shouldn't look like one in settings).
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm != null && nm.getNotificationChannel(OK_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(NotificationChannel(OK_CHANNEL_ID, "Friends who are OK again", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "A friend cancelled their alert"
+                setSound(null, null)
+            })
+        }
+        val n = NotificationCompat.Builder(context, OK_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$name is OK now")
             .setContentText("They cancelled their alert.")
@@ -179,5 +187,6 @@ object HelpNotifier {
 
     const val RE_RING_EVERY_MS = 110_000L
     const val INSISTENT_MS = 60_000L
+    const val OK_CHANNEL_ID = "mosh_help_ok"
     const val RE_RING_FOR_MS = 10 * 60_000L
 }

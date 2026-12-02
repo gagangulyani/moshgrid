@@ -124,7 +124,8 @@ class Phone:
         return self.sh("dumpsys activity activities | grep -m1 topResumedActivity").strip()
 
     def help_notification(self) -> bool:
-        return "channel=mosh_help" in self.sh("dumpsys notification --noredact")
+        """A friend's alert is showing (the alarm channels; not the quiet "is OK now" one)."""
+        return re.search(r"channel=mosh_help(?:_dnd)?(?![_a-z])", self.sh("dumpsys notification --noredact")) is not None
 
     def crashes(self) -> int:
         return run_adb(self.serial, ["logcat", "-b", "crash", "-d"]).count("FATAL EXCEPTION")
@@ -882,6 +883,14 @@ def sc_clean_stop_no_report(r: Run):
     p.launch(6)
 
 
+def confirm_bluetooth_add_back(r: Run, p: Phone):
+    """1.7: a Bluetooth "added you" carries no proof they saw my code, so Add back asks first."""
+    time.sleep(1)
+    tx = p.texts()
+    r.check("Add back asks first (Bluetooth request)", any("Only if you just showed" in t for t in tx), tx[:12])
+    p.tap("Add back", last=True)
+
+
 def sc_added_in_person(r: Run):
     """Someone who scanned my code and added me shows as a request with their name; Add back makes them a friend."""
     p = r.b
@@ -898,6 +907,7 @@ def sc_added_in_person(r: Run):
     tx = p.texts()
     r.check("request says they scanned my code", any("Scanned your code" in t for t in tx), tx[:16])
     r.check("Add back is offered", p.tap("Add back"))
+    confirm_bluetooth_add_back(r, p)
     time.sleep(2)
     tx = p.texts()
     r.check("request is gone after Add back", not any("Scanned your code" in t for t in tx), tx[:16])
@@ -919,6 +929,7 @@ def sc_added_back_before_name(r: Run):
     r.check("Friends opens from the banner", p.tap("View"))
     time.sleep(2)
     r.check("Add back is offered", p.tap("Add back"))
+    confirm_bluetooth_add_back(r, p)
     time.sleep(2)
     p.sh("input keyevent 4")
     time.sleep(1)
