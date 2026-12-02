@@ -83,6 +83,16 @@ object TestHookDriver {
             "mosh_befriend" -> moshBefriend(context, intent.requiredString("peer"), intent.getStringExtra("name") ?: "Test friend", intent.getBooleanExtra("exchange_key", false) || intent.getStringExtra("exchange_key") == "true")
             "mosh_send" -> moshSend(context, intent.requiredString("peer"), intent.requiredString("kind"), intent.getStringExtra("token") ?: "t")
             "mosh_state" -> moshState(context, intent.requiredString("peer"))
+            // Website screenshots in both themes (debug only).
+            "theme" -> {
+                val pref = when (intent.getStringExtra("value")) {
+                    "light" -> com.bitchat.android.ui.theme.ThemePreference.Light
+                    "system" -> com.bitchat.android.ui.theme.ThemePreference.System
+                    else -> com.bitchat.android.ui.theme.ThemePreference.Dark
+                }
+                com.bitchat.android.ui.theme.ThemePreferenceManager.set(context, pref)
+                ok("theme").put("value", pref.name)
+            }
             "mosh_demo" -> moshDemo(context, intent.getStringExtra("lat")?.toDoubleOrNull() ?: 28.4689, intent.getStringExtra("lon")?.toDoubleOrNull() ?: 77.0664, intent.getStringExtra("help") == "true", intent.getStringExtra("meeting"))
             "mosh_help" -> moshHelp(context, intent.requiredString("action"))
             // Debug only: move my synthetic position (metres north/east of the public venue point) for screen recordings.

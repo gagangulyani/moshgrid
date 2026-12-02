@@ -1158,7 +1158,11 @@ def sc_unread_counts(r: Run):
             # A read them: B's last message shows Seen (green double tick).
             def seen_on_b():
                 open_chat(b, a)
-                ok = any(t == "Seen" for t in b.texts())
+                texts = b.texts()
+                if f"Remove {a.name}" in texts:   # landed on their profile, not the chat
+                    b.tap("Message"); time.sleep(2); texts = b.texts()
+                    b.sh("input keyevent 4")
+                ok = any(t == "Seen" for t in texts)
                 b.sh("input keyevent 4")
                 return ok
             r.check(f"{label}: B sees Seen", wait(seen_on_b, 90, 10))
