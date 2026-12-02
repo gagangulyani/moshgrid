@@ -1062,6 +1062,47 @@ def sc_ring_over_internet(r: Run):
         _internet_only(r, False)
 
 
+def _top_activity(p) -> str:
+    out = p.sh("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'")
+    return out or ""
+
+
+def _screen_on(p) -> bool:
+    return "mWakefulness=Awake" in (p.sh("dumpsys power | grep -m1 mWakefulness") or "")
+
+
+def sc_full_screen_alerts(r: Run):
+    """1.7.1: with B's screen off, a ring and an Alert take over B's screen like a call (lock screen too)."""
+    a, b = r.a, r.b
+    _internet_only(r, True)
+    b.sh("locksettings set-disabled false")   # the test image has no lock screen: use the swipe one
+    try:
+        b.sh("input keyevent 223"); time.sleep(2)   # screen off (locks)
+        res = a.hook("ring", peer=b.peer_id)
+        r.check("ring sent", res.get("result") == "Sent", res)
+        r.check("B's screen turns on with the ring screen",
+                wait(lambda: "AlertScreenActivity" in _top_activity(b) and _screen_on(b), 90, 3), _top_activity(b))
+        r.check("it says who is ringing", wait(lambda: any("is ringing you" in t for t in b.texts()), 15, 2), b.texts())
+        r.check("I'm OK answers from the lock screen", b.tap("I'm OK"))
+        r.check("A sees I'm OK", wait(lambda: a.hook("ring_state", peer=b.peer_id).get("answered") == 1, 90, 3),
+                a.hook("ring_state", peer=b.peer_id))
+        r.check("the ring screen closes", wait(lambda: "AlertScreenActivity" not in _top_activity(b), 15, 2))
+
+        b.sh("input keyevent 223"); time.sleep(2)
+        a.hook("mosh_send", peer=b.peer_id, kind="help", token="fs1")
+        r.check("B's screen turns on with the Alert screen",
+                wait(lambda: "AlertScreenActivity" in _top_activity(b) and _screen_on(b), 90, 3), _top_activity(b))
+        t = b.texts()
+        r.check("it says who needs help", any("needs help" in x for x in t), t)
+        r.check("locked: no note shown", not any("test fs1" in x for x in t), t)
+        a.hook("mosh_send", peer=b.peer_id, kind="help_cancel", token="fs1")
+        r.check("the Alert screen closes when they cancel", wait(lambda: "AlertScreenActivity" not in _top_activity(b), 90, 3),
+                _top_activity(b))
+    finally:
+        b.sh("input keyevent 224"); b.sh("wm dismiss-keyguard"); b.sh("locksettings set-disabled true")
+        _internet_only(r, False)
+
+
 def sc_find_flash(r: Run):
     """1.7: close-range Find. A asks B to flash; B is asked; B says yes; A sees it flashing; B stops; A sees it stopped."""
     a, b = r.a, r.b
@@ -1515,6 +1556,7 @@ SCENARIOS = {
     "photo_over_internet": sc_photo_over_internet,
     "voice_over_internet": sc_voice_over_internet,
     "ring_over_internet": sc_ring_over_internet,
+    "full_screen_alerts": sc_full_screen_alerts,
     "find_flash": sc_find_flash,
     "chat_formatting": sc_chat_formatting,
     "alert_hold_to_send": sc_alert_hold_to_send,
@@ -1619,7 +1661,7 @@ def main():
 QUICK = [
     "alert_hold_to_send", "internet_only", "messages_both_ways", "qr_add_over_internet", "invite_link",
     "group_both_ways", "location_sharing", "no_signal_queues", "photo_over_internet", "ring_over_internet",
-    "find_flash", "chat_formatting", "message_long_press",
+    "find_flash", "chat_formatting", "message_long_press", "full_screen_alerts",
 ]
 
 

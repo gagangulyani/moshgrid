@@ -169,23 +169,43 @@ object MoshRings {
         }
     }
 
-    /** One notification for everyone ringing me. A new ring restarts the 30 s; a silenced friend rings quietly. */
-    private fun show(context: Context, ring: Boolean) {
-        if (ringers.isEmpty()) return
+    /** Who is ringing me now: title, line and names; null when nobody is. */
+    data class Incoming(val title: String, val line: String, val names: List<String>, val groupName: String?)
+
+    @Synchronized fun incoming(): Incoming? {
+        if (ringers.isEmpty()) return null
         val names = ringers.keys.map { MoshRuntime.friends.displayName(it) ?: MoshGroups.memberByPeer(it)?.name ?: "A friend" }
         val title = when (names.size) { 1 -> "${names[0]} is ringing you"; 2 -> "${names[0]} and ${names[1]} are ringing you"; else -> "${names[0]} and ${names.size - 1} others are ringing you" }
-        val first = ringers.keys.first()
         val newest = ringers.values.maxBy { it.atMs }
         // A group ring says which group and why ("Camp crew: Meet up now") and opens the group.
         val groupName = newest.groupId.takeIf { it.isNotEmpty() }?.let { id -> MoshGroups.store.groups.value.firstOrNull { it.id == id }?.roster?.name }
         val line = if (groupName != null) "$groupName: " + (RingBook.reasonText(newest.reason) ?: "pick up") else "Tap to open the chat."
-        val now = System.currentTimeMillis()
-        val channel = ensureChannel(context)
+        return Incoming(title, line, names, groupName)
+    }
+
+    /** When the current ring stops sounding (the notification times out then); null when nobody rings. */
+    @Synchronized fun ringEndsAt(): Long? =
+        if (ringers.isEmpty()) null else RingBook.ringUntil(ringers.values.map { it.atMs }, System.currentTimeMillis())
+
+    /** Opens the chat (or group) of whoever is ringing, and counts as picking up. */
+    @Synchronized fun openIntent(context: Context): Intent? {
+        if (ringers.isEmpty()) return null
+        val newest = ringers.values.maxBy { it.atMs }
         val target = Intent(context, MainActivity::class.java).putExtra(EXTRA_RING_ANSWER, true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        if (groupName != null) target.putExtra(GroupNotifier.EXTRA_OPEN_GROUP, newest.groupId)
+        if (newest.groupId.isNotEmpty()) target.putExtra(GroupNotifier.EXTRA_OPEN_GROUP, newest.groupId)
         else target.putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_OPEN_PRIVATE_CHAT, true)
-            .putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_PEER_ID, first)
+            .putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_PEER_ID, ringers.keys.first())
+        return target
+    }
+
+    /** One notification for everyone ringing me. A new ring restarts the 30 s; a silenced friend rings quietly. */
+    private fun show(context: Context, ring: Boolean) {
+        val inc = incoming() ?: return
+        val title = inc.title; val line = inc.line; val names = inc.names
+        val now = System.currentTimeMillis()
+        val channel = ensureChannel(context)
+        val target = openIntent(context) ?: return
         val open = PendingIntent.getActivity(context, NOTIFICATION_ID, target,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         fun action(reply: Int, label: String) = NotificationCompat.Action(0, label, PendingIntent.getBroadcast(context, reply,
@@ -205,10 +225,13 @@ object MoshRings {
             .addAction(action(Ring.REPLY_ON_MY_WAY, "On my way"))
             .addAction(action(REPLY_SILENCE, if (names.size == 1) "Silence ${names[0]} 1 h" else "Silence 1 h"))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            // Rings out loud: takes over the screen like a call (lock screen too); quiet rings stay a notification.
+            .apply { if (ring) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_RING, null, NOTIFICATION_ID), true) }
             .build()
         // Keeps sounding (up to the timeout) instead of one beep: the point is that they hear it.
         if (ring) n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
-        try { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) } catch (_: SecurityException) { MoshMonitor.event(context, "ring_notify_blocked") }
+        try { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) } catch (_: SecurityException) { MoshMonitor.event(context, "ring_notify_blocked"); return }
+        if (ring) TakeOver.maybeOpen(context, TakeOver.KIND_RING, null)
     }
 
     /** Same alarm channel shape as Help ([HelpNotifier.ensureChannel]), its own channel and name. */

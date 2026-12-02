@@ -160,6 +160,8 @@ object HelpNotifier {
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
                     .build()
             )
+            // A new Alert takes over the screen like a call (lock screen too); later updates stay a notification.
+            .apply { if (insistent) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_HELP, fromPeerID, notificationId(fromPeerID)), true) }
             .build()
         if (insistent) n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
         val nm = NotificationManagerCompat.from(context)
@@ -172,7 +174,9 @@ object HelpNotifier {
             nm.notify(notificationId(fromPeerID), n)
         } catch (_: SecurityException) {
             MoshMonitor.event(context, "help_notify_blocked")
+            return
         }
+        if (insistent) TakeOver.maybeOpen(context, TakeOver.KIND_HELP, fromPeerID)
     }
 
     /** Remove Help notifications for these friends (panic wipe, removed friend). */

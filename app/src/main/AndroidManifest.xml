@@ -25,6 +25,10 @@
     
     <!-- Notification permissions -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A friend's ring or Alert takes over the screen like a call (lock screen too). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Optional, user-granted: open that screen while another app is in use. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- MoshGrid: lets the user allow Help alarms through Do Not Disturb. -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
@@ -166,6 +170,17 @@
         <!-- My socials code on its own; may show over the lock screen (code only). -->
         <activity
             android:name=".ui.mosh.ShareCodeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.BitchatAndroid" />
+
+        <!-- A friend's ring or Alert, full screen like a call; over the lock screen it shows who only. -->
+        <activity
+            android:name=".ui.mosh.AlertScreenActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
