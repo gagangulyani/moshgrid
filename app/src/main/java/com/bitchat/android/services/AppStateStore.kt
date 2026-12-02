@@ -334,9 +334,10 @@ object AppStateStore {
         val isRead = forceRead ||
             msg.sender == "system" ||
             msg.sender == _nickname.value ||
+            // MoshGrid 1.7.1: the open chat counts as read only while the app is on screen.
             _selectedPrivateChatPeer.value
                 ?.let(ContactDirectory::canonicalConversationId)
-                ?.equals(conversationID, ignoreCase = true) == true
+                ?.let { com.bitchat.android.mosh.ChatFocus.isViewing(it.lowercase(), conversationID.lowercase()) } == true
         if (isRead) {
             _readPrivateMessageIDs.value = _readPrivateMessageIDs.value + msg.id
         } else {
@@ -377,9 +378,10 @@ object AppStateStore {
         val isRead = forceRead ||
             msg.sender == "system" ||
             msg.sender == _nickname.value ||
+            // MoshGrid 1.7.1: the open chat counts as read only while the app is on screen.
             _selectedPrivateChatPeer.value
                 ?.let(ContactDirectory::canonicalConversationId)
-                ?.equals(conversationID, ignoreCase = true) == true
+                ?.let { com.bitchat.android.mosh.ChatFocus.isViewing(it.lowercase(), conversationID.lowercase()) } == true
         val aliases = privateConversationAliases(peerID, conversationID)
         val displayName = ContactDirectory.resolve(conversationID).displayName
             ?: (existingMessages + msg)

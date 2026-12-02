@@ -285,7 +285,8 @@ class MeshDelegateHandler(
                     }
                 // MoshGrid 1.7.1: Bluetooth when connected, else the internet (was Bluetooth only).
                 val viaMesh = meshPeerID != null && mesh.getPeerInfo(meshPeerID)?.isConnected == true && mesh.hasEstablishedSession(meshPeerID)
-                com.bitchat.android.mosh.ReadReceipts.send(mesh, message.id, if (viaMesh) meshPeerID!! else senderConversationID)
+                com.bitchat.android.mosh.ReadReceipts.send(mesh, message.id, meshPeerID?.takeIf { viaMesh }, senderConversationID,
+                    state.getNicknameValue().ifBlank { "unknown" })
             } catch (_: Exception) { }
 
             // Ensure unread badge is cleared for this peer immediately.

@@ -506,7 +506,8 @@ class PrivateChatManager(
             if (isFromTarget && !hasReadReceiptBeenSent(msg.id)) {
                 try {
                     // MoshGrid 1.7.1: Bluetooth when connected, else the internet (was Bluetooth only).
-                    if (com.bitchat.android.mosh.ReadReceipts.send(meshService, msg.id, meshPeerID?.takeIf { hasMesh } ?: senderPeerID ?: canonicalConversationID)) {
+                    if (com.bitchat.android.mosh.ReadReceipts.send(meshService, msg.id, meshPeerID?.takeIf { hasMesh },
+                            senderPeerID ?: canonicalConversationID, state.getNicknameValue() ?: "unknown")) {
                         sentCount += 1
                     }
                 } catch (e: Exception) {

@@ -249,7 +249,17 @@ private fun SentBroadcast(text: String, meta: String) {
         Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).background(broadcastWash())
             .border(1.dp, broadcastEdge(), RoundedCornerShape(18.dp)).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(text, fontSize = 16.sp, lineHeight = 21.sp)
+            // Same drawing as chat bubbles: bullets, bold, links you can tap.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val cs = MaterialTheme.colorScheme
+            val palette = com.bitchat.android.ui.theme.LocalBitchatPalette.current
+            val body = androidx.compose.runtime.remember(text, cs.onSurface, cs.secondary) {
+                com.bitchat.android.ui.formatPlainBody(text, palette, cs.onSurface, cs.secondary)
+            }
+            com.bitchat.android.core.ui.component.text.AnnotatedClickableText(
+                text = body, annotationTags = listOf("url_click"),
+                onAnnotationClick = { _, url -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }; true },
+                style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, lineHeight = 21.sp, color = cs.onSurface))
             Text(meta, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.End))
         }
     }

@@ -457,7 +457,7 @@ class NotificationManager(
             val latestNotif = notifications.last()
             val count = notifications.size
             val line = if (count == 1) {
-                "${latestNotif.senderNickname}: ${latestNotif.messageContent}"
+                "${latestNotif.senderNickname}: ${com.bitchat.android.mosh.MessageMarkup.preview(latestNotif.messageContent)}"
             } else {
                 "${latestNotif.senderNickname}: $count messages"
             }

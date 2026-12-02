@@ -1,5 +1,8 @@
 package com.bitchat.android.ui.media
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.combinedClickable
 import com.bitchat.android.ui.theme.BitchatFontFamily
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -20,12 +23,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VoiceNotePlayer(
     path: String,
     modifier: Modifier = Modifier,
     progressOverride: Float? = null,
-    progressColor: Color? = null
+    progressColor: Color? = null,
+    /** Long-press anywhere on the player (button, waveform) opens the message's actions. */
+    onLongPress: (() -> Unit)? = null,
 ) {
     var isPlaying by remember { mutableStateOf(false) }
     var isPrepared by remember { mutableStateOf(false) }
@@ -93,10 +99,20 @@ fun VoiceNotePlayer(
     ) {
         // Disable play/pause while showing send progress override (optional UX choice)
         val controlsEnabled = isPrepared && !isError && progressOverride == null
-        FilledTonalIconButton(onClick = { if (controlsEnabled) isPlaying = !isPlaying }, enabled = controlsEnabled, modifier = Modifier.size(28.dp)) {
+        // A tonal round button that also takes long-press (IconButton would swallow it).
+        androidx.compose.foundation.layout.Box(
+            Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (controlsEnabled) 1f else 0.38f))
+                .combinedClickable(enabled = controlsEnabled || onLongPress != null, role = androidx.compose.ui.semantics.Role.Button,
+                    onLongClick = onLongPress, onLongClickLabel = if (onLongPress != null) "Message actions" else null,
+                    onClick = { if (controlsEnabled) isPlaying = !isPlaying }),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (isPlaying) "Pause" else "Play"
+                contentDescription = if (isPlaying) "Pause" else "Play",
+                tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = if (controlsEnabled) 1f else 0.38f),
+                modifier = Modifier.size(20.dp),
             )
         }
         val progressBarColor = progressColor ?: MaterialTheme.colorScheme.primary
@@ -108,7 +124,8 @@ fun VoiceNotePlayer(
             path = path,
             sendProgress = progressOverride,
             playbackProgress = if (progressOverride == null) progress else null,
-            onSeek = seekTo
+            onSeek = seekTo,
+            onLongPress = onLongPress,
         )
         val durText = if (durationMs > 0) String.format("%02d:%02d", (durationMs / 1000) / 60, (durationMs / 1000) % 60) else "--:--"
         Text(text = durText, fontFamily = BitchatFontFamily, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)

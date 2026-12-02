@@ -1155,6 +1155,13 @@ def sc_unread_counts(r: Run):
                     [t for t in a.texts()][:30])
             open_chat(a, b); time.sleep(2); a.sh("input keyevent 4"); time.sleep(2)
             r.check(f"{label}: opening the chat clears it", _unread_badge(a, b.name) is None)
+            # A read them: B's last message shows Seen (green double tick).
+            def seen_on_b():
+                open_chat(b, a)
+                ok = any(t == "Seen" for t in b.texts())
+                b.sh("input keyevent 4")
+                return ok
+            r.check(f"{label}: B sees Seen", wait(seen_on_b, 90, 10))
             # While A sits on Chats (app open), a new message counts too.
             _chat_send(b, a, f"u3{int(internet)}")
             r.check(f"{label}: a message while on Chats shows 1 unread", wait(lambda: _unread_badge(a, b.name) == "1", 90, 5),

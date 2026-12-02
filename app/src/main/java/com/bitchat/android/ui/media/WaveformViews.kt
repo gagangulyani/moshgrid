@@ -56,7 +56,9 @@ fun WaveformPreview(
     baseColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
     playedColor: Color = MaterialTheme.colorScheme.primary,
     onLoaded: ((FloatArray) -> Unit)? = null,
-    onSeek: ((Float) -> Unit)? = null
+    onSeek: ((Float) -> Unit)? = null,
+    /** Long-press on the waveform opens the message's actions (it would otherwise eat the press). */
+    onLongPress: (() -> Unit)? = null,
 ) {
     val cached = remember(path) { VoiceWaveformCache.get(path) }
     val stateSamples = remember { mutableStateListOf<Float>() }
@@ -84,7 +86,8 @@ fun WaveformPreview(
             sendProgress != null -> Color(0xFF1E88E5) // blue while sending
             else -> playedColor
         },
-        onSeek = onSeek
+        onSeek = onSeek,
+        onLongPress = onLongPress,
     )
 }
 
@@ -95,11 +98,12 @@ private fun WaveformCanvas(
     fillProgress: Float,
     baseColor: Color,
     fillColor: Color,
-    onSeek: ((Float) -> Unit)? = null
+    onSeek: ((Float) -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val seekModifier = if (onSeek != null) {
-        modifier.pointerInput(onSeek) {
-            detectTapGestures { offset ->
+        modifier.pointerInput(onSeek, onLongPress) {
+            detectTapGestures(onLongPress = onLongPress?.let { cb -> { cb() } }) { offset ->
                 // Calculate the seek position as a fraction (0.0 to 1.0)
                 val position = offset.x / size.width.toFloat()
                 val clampedPosition = position.coerceIn(0f, 1f)
