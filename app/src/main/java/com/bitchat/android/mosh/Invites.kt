@@ -144,11 +144,13 @@ class InviteBook(
         if (p.kind != FriendInvite.REQUEST || p.nostrPubHex != senderNostrHex) return false
         if (!p.token.contentEquals(t.first) || t.second * 1000 < clock()) return false
         if (p.noiseKeyHex == myNoiseKeyHex || isFriend(p.noiseKeyHex)) return false
+        val old = _requests.value.firstOrNull { it.noiseKeyHex == p.noiseKeyHex }
         val others = _requests.value.filterNot { it.noiseKeyHex == p.noiseKeyHex }
         if (others.size >= MAX_REQUESTS) return false
-        val isNew = others.size == _requests.value.size
         set(others + InviteRequest(p.noiseKeyHex, p.nostrPubHex, p.name.trim(), clock(), p.token))
-        return isNew
+        // New, or it replaces their unnamed "added you" from Bluetooth (which lands first when they're nearby):
+        // announce it. A repeat of the same link request stays quiet.
+        return old == null || old.inPerson
     }
 
     /**

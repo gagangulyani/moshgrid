@@ -65,6 +65,17 @@ class InviteTest {
     private fun request(t: ByteArray, noise: String = priya, nostr: String = priyaNostr) =
         FriendInvite(FriendInvite.REQUEST, t, noise, nostr, "Priya", now)
 
+    @Test fun link_request_after_their_bluetooth_add_is_announced_with_their_name() {
+        // Nearby, their "I added you" over Bluetooth lands before the link request over the internet. The request
+        // still has to be announced (by name), not taken as a repeat of the unnamed Bluetooth one.
+        val b = book()
+        val (t, _) = b.currentToken()
+        assertTrue(b.onFavoritedNearby(priya, priyaNostr, me) { false })
+        assertTrue(b.onRequest(priyaNostr, request(t), me) { false })
+        assertEquals("Priya", b.requests.value.single().name)
+        assertFalse(b.onRequest(priyaNostr, request(t), me) { false })                   // its repeats stay quiet
+    }
+
     @Test fun request_needs_my_current_token_and_its_signer() {
         val b = book()
         val (t, _) = b.currentToken()
