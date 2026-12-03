@@ -269,6 +269,13 @@ data class SignalSample(val atMs: Long, val rssi: Int)
 object CloseRangeSignal {
     /** Readings are corrected to this transmit level (Android's medium level is about −7 dBm). */
     const val REFERENCE_TX_DBM = -7
+    /**
+     * Assumed transmit level of a connection, to put link readings on the advert scale. Android links usually
+     * send near 0 dBm; to be checked against field traces that hold both (raw and link_raw at the same step).
+     */
+    const val LINK_TX_DBM = 0
+    /** Link readings this recent take over from adverts. */
+    const val LINK_FRESH_MS = 2_000L
 
     private class Watched(var holders: Int) {
         var trend = SignalTrend()
@@ -278,6 +285,10 @@ object CloseRangeSignal {
         var turnAtWalked = 0.0
         var txDbm: Int? = null
         var lastRaw: Int? = null
+        var lastLinkRaw: Int? = null
+        /** Readings come from the link's own signal, not adverts. */
+        var viaLink = false
+        var linkAtMs = Long.MIN_VALUE / 2
         val arrivals = ArrayDeque<Long>()
     }
 
@@ -304,12 +315,50 @@ object CloseRangeSignal {
     /** From the Bluetooth scanner. [txDbm] is the advertised transmit level, null from older phones. */
     @Synchronized fun onScan(peerID: String, rssi: Int, txDbm: Int?, atMs: Long) {
         val w = watched[peerID] ?: return
+        tap?.invoke(peerID, "advert", rssi, txDbm, atMs)
+        w.lastRaw = rssi
+        // While the link's own signal is being read (several a second), adverts are a different measure
+        // (their power mode, other channels): recorded for the field trace only, not mixed in.
+        if (atMs - w.linkAtMs <= LINK_FRESH_MS) return
         val tx = txDbm?.takeIf { it in -40..20 }
         // Their transmit level follows their power mode; a change is not them moving, so start the trend afresh.
-        if (tx != w.txDbm) { if (w.txDbm != null || w.trend.smoothed(atMs) != null) { w.trend = SignalTrend(); w.direction = DirectionTracker(); w.walk = WalkTracker(path) }; w.txDbm = tx }
-        w.lastRaw = rssi
-        w.arrivals.addLast(atMs); while (atMs - w.arrivals.first() > 10_000) w.arrivals.removeFirst()
+        if (w.viaLink || tx != w.txDbm) {
+            if (w.viaLink || w.txDbm != null || w.trend.smoothed(atMs) != null) restart(w)
+            w.txDbm = tx; w.viaLink = false
+        }
         val corrected = if (tx != null) rssi - tx + REFERENCE_TX_DBM else rssi
+        add(w, corrected, atMs)
+    }
+
+    /**
+     * The signal of my Bluetooth link to [peerID], read from the connection (1.7.5): several readings a second
+     * whatever their phone's advertising does. Corrected as if their link transmits at [LINK_TX_DBM].
+     */
+    @Synchronized fun onLinkRssi(peerID: String, rssi: Int, atMs: Long) {
+        val w = watched[peerID] ?: return
+        tap?.invoke(peerID, "link", rssi, null, atMs)
+        if (!w.viaLink) { if (w.trend.smoothed(atMs) != null) restart(w); w.viaLink = true }
+        w.linkAtMs = atMs
+        w.lastLinkRaw = rssi
+        add(w, rssi - LINK_TX_DBM + REFERENCE_TX_DBM, atMs)
+    }
+
+    private var readings = 0L
+
+    /** Debug only (field tests): every reading of a watched peer as it arrives (peer, link or advert, rssi, tx, ms). */
+    @Volatile internal var tap: ((String, String, Int, Int?, Long) -> Unit)? = null
+
+    /** Debug only (field tests): readings used so far, to tick as they arrive. */
+    @Synchronized internal fun readingCount(): Long = readings
+
+    /** Peers with an open Find view, for the link reader. */
+    @Synchronized fun watchedPeers(): Set<String> = watched.keys.toSet()
+
+    private fun restart(w: Watched) { w.trend = SignalTrend(); w.direction = DirectionTracker(); w.walk = WalkTracker(path) }
+
+    private fun add(w: Watched, corrected: Int, atMs: Long) {
+        readings++
+        w.arrivals.addLast(atMs); while (atMs - w.arrivals.first() > 10_000) w.arrivals.removeFirst()
         if (corrected !in SignalTrend.MIN_RSSI..SignalTrend.MAX_RSSI) return
         w.trend.add(corrected, atMs)
         // While walking, distance changes would look like body shadow to the turn estimator: feed it only standing.
@@ -329,7 +378,7 @@ object CloseRangeSignal {
 
     /** Debug only (field tests): raw and corrected signal, reading rate and the direction estimator's state. */
     @Synchronized internal fun trace(nowMs: Long): Map<String, Map<String, Any?>> = watched.mapValues { (_, w) ->
-        mapOf("raw" to w.lastRaw, "tx" to w.txDbm, "per_s" to w.arrivals.count { nowMs - it <= 10_000 } / 10.0,
+        mapOf("raw" to w.lastRaw, "tx" to w.txDbm, "link_raw" to w.lastLinkRaw, "src" to if (w.viaLink) "link" else "advert", "per_s" to w.arrivals.count { nowMs - it <= 10_000 } / 10.0,
             "smoothed" to w.trend.smoothed(nowMs), "band" to w.trend.band(nowMs).name,
             // Never the path itself (movement data): only whether I'm walking, metres rounded, and if there's an answer.
             "walking" to walking.walking(nowMs), "walked_m" to Math.round(path.travelled()), "walk_answer" to w.walk.hasAnswer(nowMs)) +
@@ -368,7 +417,7 @@ object CloseRangeSignal {
     const val TURN_STALE_M = 2.0
 
 
-    @Synchronized fun resetForTesting() { watched.clear(); path = WalkPath(); walking = WalkDetector() }
+    @Synchronized fun resetForTesting() { watched.clear(); tap = null; path = WalkPath(); walking = WalkDetector() }
 }
 
 /**

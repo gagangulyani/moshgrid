@@ -32,6 +32,8 @@ class BluetoothGattClientManager(
     
     companion object {
         private const val TAG = "BluetoothGattClientManager"
+        /** Close-range Find: how often to read a watched friend's link signal (4 a second). */
+        private const val LINK_RSSI_INTERVAL_MS = 250L
         // Self-healing scan recovery tuning
         private const val SCAN_RETRY_BASE_MS = 3_000L          // base backoff for transient scan failures
         private const val SCAN_MAX_RETRY_DELAY_MS = 30_000L    // cap on backoff delay
@@ -94,6 +96,7 @@ class BluetoothGattClientManager(
     private var scanRetryCount = 0
     private var scanWatchdogJob: Job? = null
     private var scanDutyCycleJob: Job? = null
+    private var linkRssiJob: Job? = null
     
     // State management
     private var isActive = false
@@ -131,6 +134,7 @@ class BluetoothGattClientManager(
         connectionScope.launch {
             applyPowerProfile(powerManager.profile.value)
         }
+        startLinkRssiReader()
         
         return true
     }
@@ -140,6 +144,8 @@ class BluetoothGattClientManager(
      */
     fun stop() {
         scanningDesired = false
+        linkRssiJob?.cancel()
+        linkRssiJob = null
         scanDutyCycleJob?.cancel()
         scanDutyCycleJob = null
         stopScanWatchdog()
@@ -506,6 +512,13 @@ class BluetoothGattClientManager(
                 }
             }
             
+            override fun onReadRemoteRssi(gatt: BluetoothGatt, rssi: Int, status: Int) {
+                if (status != BluetoothGatt.GATT_SUCCESS) return
+                val address = gatt.device.address
+                val id = connectionTracker.getDeviceConnection(address)?.peerID ?: connectionTracker.addressPeerMap[address] ?: return
+                com.bitchat.android.mosh.CloseRangeSignal.onLinkRssi(id, rssi, android.os.SystemClock.elapsedRealtime())
+            }
+
             override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
                 val deviceAddress = gatt.device.address
 
@@ -610,6 +623,28 @@ class BluetoothGattClientManager(
         }
     }
     
+    /**
+     * Close-range Find (1.7.5): while a Find view is open on a friend I hold a client link to, read the link's
+     * signal several times a second ([CloseRangeSignal.onLinkRssi]); adverts alone came about once every 6 s in the
+     * field. Only my client links can be read; nothing runs while no Find view is open.
+     */
+    private fun startLinkRssiReader() {
+        linkRssiJob?.cancel()
+        linkRssiJob = connectionScope.launch {
+            while (isActive) {
+                val peers = com.bitchat.android.mosh.CloseRangeSignal.watchedPeers()
+                if (peers.isEmpty()) { delay(1_000); continue }
+                connectionTracker.getConnectedDevices().forEach { (address, dc) ->
+                    val id = dc.peerID ?: connectionTracker.addressPeerMap[address]
+                    if (dc.isClient && id != null && id in peers) {
+                        try { dc.gatt?.readRemoteRssi() } catch (_: SecurityException) { }
+                    }
+                }
+                delay(LINK_RSSI_INTERVAL_MS)
+            }
+        }
+    }
+
     /**
      * Restart scanning for power mode changes
      */

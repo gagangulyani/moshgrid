@@ -43,6 +43,37 @@ class CloseRangeSignalTest {
         assertNull(CloseRangeSignal.reading(priya, 2_000))
     }
 
+    // 1.7.5 field test: adverts arrived once every 6 s, far too few. Over a link, the connection's own signal can
+    // be read several times a second.
+    @Test fun `link readings count, several a second`() {
+        CloseRangeSignal.watch(priya)
+        var at = 0L
+        repeat(20) { CloseRangeSignal.onLinkRssi(priya, -50, at); at += 250 }
+        val trace = CloseRangeSignal.trace(at)[priya]!!
+        assertEquals("link", trace["src"])
+        assertEquals(SignalBand.VERY_CLOSE, CloseRangeSignal.reading(priya, at)!!.band)
+    }
+
+    @Test fun `while the link is read, adverts don't mix in`() {
+        CloseRangeSignal.watch(priya)
+        var at = 0L
+        repeat(10) { CloseRangeSignal.onLinkRssi(priya, -50, at); at += 250 }
+        // A far weaker advert in between: a different measure (power mode, channel), not them moving away.
+        CloseRangeSignal.onScan(priya, -95, -15, at)
+        assertEquals(SignalBand.VERY_CLOSE, CloseRangeSignal.reading(priya, at)!!.band)
+        assertEquals(-95, CloseRangeSignal.trace(at)[priya]!!["raw"])   // still recorded for calibration
+    }
+
+    @Test fun `adverts take over again once the link goes quiet`() {
+        CloseRangeSignal.watch(priya)
+        var at = 0L
+        repeat(10) { CloseRangeSignal.onLinkRssi(priya, -50, at); at += 250 }
+        at += CloseRangeSignal.LINK_FRESH_MS + 1
+        repeat(10) { CloseRangeSignal.onScan(priya, -95, -7, at); at += 200 }
+        assertEquals("advert", CloseRangeSignal.trace(at)[priya]!!["src"])
+        assertEquals(SignalBand.WEAK, CloseRangeSignal.reading(priya, at - 200)!!.band)
+    }
+
     @Test fun `a louder transmit level is not mistaken for getting closer`() {
         CloseRangeSignal.watch(priya)
         // Friend's phone at -15 dBm TX (power saver), then switches to +1 dBm (performance): +16 dB raw, same place.
@@ -137,5 +168,16 @@ class CloseRangeSignalTest {
         org.junit.Assert.assertTrue(CloseRangeSignal.pathForTesting().second > 0.5)
         stop()
         org.junit.Assert.assertEquals(0.0 to 0.0, CloseRangeSignal.pathForTesting())
+    }
+
+    // Field tests record every reading as it arrives, not one summary a second, so walks can be replayed offline.
+    @Test fun `every reading of a watched peer reaches the field tap`() {
+        val got = mutableListOf<String>()
+        CloseRangeSignal.tap = { peer, src, rssi, tx, at -> got += "$peer $src $rssi $tx $at" }
+        CloseRangeSignal.watch(priya)
+        CloseRangeSignal.onScan(priya, -70, -7, 100)
+        CloseRangeSignal.onLinkRssi(priya, -60, 200)
+        CloseRangeSignal.onScan("ffff", -70, -7, 300)   // not watched: nothing
+        assertEquals(listOf("$priya advert -70 -7 100", "$priya link -60 null 200"), got)
     }
 }
