@@ -36,7 +36,7 @@
     <ul>
       <li>No accounts. No ads. No analytics or tracking. We never sell or share data for marketing.</li>
       <li>Your messages, photos, voice notes, location and friends are encrypted so only the friends they are for can open them. We can't read them.</li>
-      <li>Crash and problem reports are on by default and turn off with one switch. They never contain your location, messages, name or friends.</li>
+      <li>Crash reports and “Help improve MoshGrid” are off until you say yes, during setup or in You. Neither ever contains your location, messages, name or friends.</li>
       <li>Erase everything on this phone, in You, deletes everything MoshGrid keeps on your phone.</li>
     </ul>
   </section>
@@ -63,9 +63,12 @@
   <p>MoshGrid uses your phone’s location to show you on the map and compass and to share it with your friends if you choose (You, then Location). It goes only to your friends, encrypted. It is never sent to us, and never in a report. If you hold Alert, your location and the note you write go to all your friends.</p>
 
   <h3>Crash, failure and problem reports</h3>
-  <p>When something crashes or quietly fails (a button that does nothing, a map that won’t load), MoshGrid can send a report to our own error server (errors.gagangulyani.com). This is on by default; the switch is shown during setup, nothing is sent before setup ends, and you can turn it off any time in You, then Crash reports. A report contains: what failed (an event name and, for errors, where in the code it happened, without the error text), your phone maker and model, Android version, MoshGrid version, which app permissions are allowed, and counts of recent app events. It never contains your location, messages, name, friends, photos, a phone identifier, your timezone or your language. At most about ten failure reports an hour leave a phone.</p>
+  <p>When something crashes or quietly fails (a button that does nothing, a map that won’t load), MoshGrid can send a report to our own error server (errors.gagangulyani.com). From version 1.7.5 this is off until you turn it on, during setup or in You, then Help improve MoshGrid (phones set up earlier keep the choice made then); nothing is sent before setup ends, and you can turn it off any time. A report contains: what failed (an event name and, for errors, where in the code it happened, without the error text), your phone maker and model, Android version, MoshGrid version, which app permissions are allowed, and counts of recent app events. It never contains your location, messages, name, friends, photos, a phone identifier, your timezone or your language. At most about ten failure reports an hour leave a phone.</p>
   <p>“Report a problem” in You sends the note you write and the same counts, once, when you tap Send, even if crash reports are off. Only write what you are happy for us to read.</p>
   <p>Our error server sees the IP address a report comes from, as any website does, and keeps it with the report with the last part removed (for example 203.0.113.0). The report itself contains no IP address. Reports are kept for 30 days, then deleted.</p>
+
+  <h3>Help improve MoshGrid (from version 1.7.5)</h3>
+  <p>Off until you say yes, during setup or in You, then Help improve MoshGrid. With it on, your phone keeps a short line about each Find search, worked out on the phone in coarse steps: found or not, how long it took (for example 1–3 minutes), how close the Bluetooth signal got (for example “close”), how old your friend’s location was, whether you asked them to light up and what they answered, and the MoshGrid version. It never keeps your location or where you walked, names, friends, messages, photos, your phone number or the time of day. You can read every line in the app. For now these lines stay on your phone and nothing is sent; we keep the newest 50. If we later add sending them to us, to learn whether Find works in real crowds, this page and the app will say so first, and you can still say no. Turning it off deletes what was kept.</p>
 
   <h3>Updates</h3>
   <p>Every few hours MoshGrid asks this website whether a new version exists, and downloads it if so. This website is hosted by Vercel, whose servers see your IP address and keep short-lived request logs. The copy of MoshGrid from Google Play doesn’t do this; Google Play updates it instead.</p>
@@ -93,7 +96,7 @@
   </ul>
 
   <h2>Your choices and rights</h2>
-  <p>You control what leaves your phone with the switches in You: Location, Network (Bluetooth and Internet) and Crash reports. Erase everything on this phone, at the bottom of You, deletes all MoshGrid data on it, including reports not yet sent. Uninstalling does the same.</p>
+  <p>You control what leaves your phone with the switches in You: Location, Network (Bluetooth and Internet), and Help improve MoshGrid (Find results and crash reports). Erase everything on this phone, at the bottom of You, deletes all MoshGrid data on it, including reports not yet sent. Uninstalling does the same.</p>
   <p>We hold no account or profile for you, so in most cases there is nothing on our side to look up or delete. If you want to ask about, correct or delete anything we may hold (such as a problem report you sent), or to raise a complaint, write to <a href="{{CONTACT_HREF}}">{{CONTACT}}</a>. We will reply within 30 days. In India you can also take a complaint to the Data Protection Board of India.</p>
 
   <h2>Children</h2>
