@@ -24,7 +24,7 @@ object CloseRangeHint {
         band == SignalBand.NONE -> Hint("Looking for $name's Bluetooth… walk around.")
         pointing -> Hint("$name is probably this way")
         trend != null -> Hint(trend)
-        askTurn -> Hint("Turn slowly to find the direction")
+        askTurn -> Hint("Walk a few steps or turn slowly to find the direction")
         else -> Hint("Walk around. The circle fills as you get closer.")
     }
 }

@@ -24,7 +24,7 @@ class CloseRangeHintTest {
     }
 
     @Test fun `asks once to turn for a direction`() {
-        assertEquals("Turn slowly to find the direction", hint(askTurn = true).text)
+        assertEquals("Walk a few steps or turn slowly to find the direction", hint(askTurn = true).text)
     }
 
     @Test fun `a direction is called probable and beats the trend`() {

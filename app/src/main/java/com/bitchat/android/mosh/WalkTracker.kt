@@ -89,8 +89,12 @@ class WalkTracker(private val path: WalkPath) {
     fun onSample(s: SignalSample) {
         val h = path.heading() ?: return
         val (x, y) = path.position()
-        points.addLast(Triple(s.atMs, path.travelled(), WalkPoint(x, y, h, s.rssi)))
-        while (points.isNotEmpty() && s.atMs - points.first().first > WINDOW_MS) points.removeFirst()
+        val walked = path.travelled()
+        points.addLast(Triple(s.atMs, walked, WalkPoint(x, y, h, s.rssi)))
+        // Forget by distance walked, not just time: standing still after a walk keeps the walk that found them.
+        // The time cap still drops it if they may have moved off since.
+        while (points.isNotEmpty() && (s.atMs - points.first().first > MAX_AGE_MS || walked - points.first().second > KEEP_PATH_M))
+            points.removeFirst()
     }
 
     /** What [estimate] needs, copied (take it under the caller's lock, compute outside it). */
@@ -114,6 +118,9 @@ class WalkTracker(private val path: WalkPath) {
     /** The direction to where the latest estimate puts them, from where I am now; null without a recent answer. */
     fun direction(nowMs: Long): Double? {
         val f = found?.takeIf { nowMs - it.first <= FRESH_MS }?.second ?: return null
+        // Their signal has gone quiet: don't point anywhere (the page says it's looking for them).
+        val last = points.lastOrNull()?.first ?: return null
+        if (nowMs - last > SIGNAL_GONE_MS) return null
         val (x, y) = path.position()
         if (kotlin.math.hypot(f.x - x, f.y - y) < WalkBearing.NEAR_M) return f.deg
         return WalkBearing.bearingDeg(x, y, f.x, f.y)
@@ -131,9 +138,13 @@ class WalkTracker(private val path: WalkPath) {
         }
 
     companion object {
-        const val WINDOW_MS = 30_000L
+        /** Readings older than this go whatever: a friend may have walked off since. */
+        const val MAX_AGE_MS = 60_000L
+        /** Readings from further back along my path than this go: the last stretch of walking is what counts. */
+        const val KEEP_PATH_M = 40.0
         const val EVERY_MS = 1_000L
         const val FRESH_MS = 3_000L
         const val POOL_M = 1.0
+        const val SIGNAL_GONE_MS = 5_000L
     }
 }

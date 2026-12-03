@@ -117,4 +117,39 @@ class WalkTrackerTest {
         val d = t.direction(now)
         assertNotNull(d); assertTrue("got $d want $truth", gap(d!!, truth) <= 30)
     }
+
+    // Emulator test 2026-12-03: the wedge stayed while the page said it was still looking for their Bluetooth.
+    @Test fun `no fresh reading, no walk direction`() {
+        val path = WalkPath(); val t = WalkTracker(path)
+        val fx = 4.0; val fy = 14.0
+        var now = 0L
+        fun leg(h: Double, seconds: Int) = repeat(seconds * 4) {
+            now += 250; path.onHeading(now, h, walking = true)
+            val (x, y) = path.position()
+            val b = (Math.toDegrees(atan2(fx - x, fy - y)) + 360) % 360
+            t.onSample(SignalSample(now, (-62 - 25 * log10(hypot(fx - x, fy - y).coerceAtLeast(0.5)) + 8 * cos(Math.toRadians(b - h))).toInt()))
+        }
+        leg(0.0, 8); leg(90.0, 8); leg(200.0, 7)
+        t.estimate(now)
+        assertNotNull(t.direction(now))
+        t.estimate(now + 6_000)   // still answers from the stored readings, but none arrived for 6 s
+        assertNull(t.direction(now + 6_000))
+    }
+
+    // Emulator test 2026-12-03: after walking, standing still with their signal coming lost the direction after
+    // ~10 s, because readings aged out by time while I hadn't moved.
+    @Test fun `standing after the walk keeps the direction while their signal keeps coming`() {
+        val path = WalkPath(); val t = WalkTracker(path)
+        val fx = 4.0; val fy = 14.0
+        var now = 0L
+        fun step(h: Double, walking: Boolean) {
+            now += 250; path.onHeading(now, h, walking)
+            val (x, y) = path.position()
+            val b = (Math.toDegrees(atan2(fx - x, fy - y)) + 360) % 360
+            t.onSample(SignalSample(now, (-62 - 25 * log10(hypot(fx - x, fy - y).coerceAtLeast(0.5)) + 8 * cos(Math.toRadians(b - h))).toInt()))
+        }
+        repeat(32) { step(0.0, true) }; repeat(32) { step(90.0, true) }; repeat(28) { step(200.0, true) }
+        repeat(80) { step(200.0, false); if (it % 4 == 0) t.estimate(now) }   // stand 20 s
+        assertNotNull(t.direction(now))
+    }
 }
