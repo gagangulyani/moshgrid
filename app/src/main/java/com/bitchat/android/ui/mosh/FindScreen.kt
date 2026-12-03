@@ -1099,8 +1099,19 @@ private fun FindingView(
     }
     val closeRange = peerID != null && closeMode.update(close, stale || target == null || me == null,
         signal?.band ?: com.bitchat.android.mosh.SignalBand.NONE, android.os.SystemClock.elapsedRealtime(), flashOn)
+    // "Help improve MoshGrid" (1.7.5): how this search went, in buckets, kept only after a yes.
+    val search = remember(peerID) {
+        com.bitchat.android.mosh.FindResults.Session(System.currentTimeMillis(), target?.let { System.currentTimeMillis() - it.takenAtMs })
+    }
+    var found by remember(peerID) { mutableStateOf(false) }
+    signal?.band?.let { search.onBand(it) }
+    if (peerID != null) search.onLight(flashOut[peerID]?.state)
     // Leaving this page (found them, or gave up) stops a flash I asked for; switching views inside it doesn't.
-    if (peerID != null) DisposableEffect(peerID) { onDispose { com.bitchat.android.mosh.MoshFlash.stopAsking(peerID) } }
+    if (peerID != null) DisposableEffect(peerID) { onDispose {
+        com.bitchat.android.mosh.MoshFlash.stopAsking(peerID)
+        com.bitchat.android.mosh.MoshImprove.record(com.bitchat.android.mosh.MoshRuntime.prefs,
+            search.finish(found, System.currentTimeMillis(), com.bitchat.android.BuildConfig.VERSION_NAME))
+    } }
     // Buzz once when they come within 20 m, then switch off.
     LaunchedEffect(buzz, close) {
         if (buzz && close && !stale) { vibrate(context); buzz = false }
@@ -1119,7 +1130,7 @@ private fun FindingView(
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
         when {
-            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = onBack, modifier = Modifier.weight(1f))
+            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() }, modifier = Modifier.weight(1f))
             !locationOn -> CentreCard("Your location is off",
                 "Turn it on so MoshGrid can point you to ${if (place) "the meeting point" else name}.",
                 "Turn on location", turnOnLocation, Modifier.weight(1f))

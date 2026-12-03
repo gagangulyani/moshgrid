@@ -14,10 +14,23 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean(KEY_INTERNET, true)
         set(v) = prefs.edit().putBoolean(KEY_INTERNET, v).apply()
 
-    /** Crash reports: on by default, shown as a switch during setup and in You. */
+    /**
+     * Crash reports: an explicit yes since 1.7.5 (off until chosen in setup or in You). Installs that finished
+     * setup before keep the choice they saved then.
+     */
     var monitoringOptIn: Boolean
-        get() = prefs.getBoolean(KEY_MONITORING, true)
+        get() = prefs.getBoolean(KEY_MONITORING, false)
         set(v) = prefs.edit().putBoolean(KEY_MONITORING, v).apply()
+
+    /** "Help improve MoshGrid" (1.7.5): keep how searches went (in buckets) to improve Find. Off until a yes. */
+    var improveOptIn: Boolean
+        get() = prefs.getBoolean("improve_opt_in", false)
+        set(v) = prefs.edit().putBoolean("improve_opt_in", v).apply()
+
+    /** The stored Find results ([FindResults.Result.line]), oldest first. */
+    var findResultLines: List<String>
+        get() = prefs.getString("find_results", null)?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+        set(v) = prefs.edit().putString("find_results", v.joinToString("\n")).apply()
 
     var shareLocation: Boolean
         get() = prefs.getBoolean(KEY_SHARE_LOCATION, true)
@@ -74,5 +87,5 @@ class MoshPrefs(private val prefs: SharedPreferences) {
 }
 
 fun nostrAllowed(p: MoshPrefs): Boolean = p.internet
-/** Crash reports go out only after setup (where the switch is shown), with Internet on and the switch on. */
+/** Crash reports go out only after setup (where the choice is asked), with Internet on and a yes. */
 fun sentryAllowed(p: MoshPrefs): Boolean = p.internet && p.monitoringOptIn && p.onboardingDone
