@@ -98,6 +98,14 @@ data class FindFlash(val flashId: String, val kind: Int, val color: Int, val atM
     }
 }
 
+/**
+ * A search (1.7.5): opening Find on a friend asks them to stay put ([START]); they answer [ACCEPTED] or
+ * [NOT_NOW]; it ends with [FOUND] or [STOP]. While accepted, their phone sends its location every few seconds.
+ */
+data class FindSession(val sessionId: String, val kind: Int, val atMs: Long) : MoshPayload {
+    companion object { const val START = 0; const val ACCEPTED = 1; const val NOT_NOW = 2; const val FOUND = 3; const val STOP = 4 }
+}
+
 class ProfilePhoto(val updatedAtMs: Long, val jpeg: ByteArray) : MoshPayload {
     override fun equals(other: Any?) = other is ProfilePhoto && other.updatedAtMs == updatedAtMs && other.jpeg.contentEquals(jpeg)
     override fun hashCode() = 31 * updatedAtMs.hashCode() + jpeg.contentHashCode()
@@ -211,6 +219,10 @@ object MoshCodec {
                 out.str(p.flashId); out.writeByte(p.kind); out.writeInt(p.color); out.writeLong(p.atMs)
                 NoisePayloadType.FIND_FLASH
             }
+            is FindSession -> {
+                out.str(p.sessionId); out.writeByte(p.kind); out.writeLong(p.atMs)
+                NoisePayloadType.FIND_SESSION
+            }
         }
         out.flush()
         return NoisePayload(type, bytes.toByteArray())
@@ -252,6 +264,7 @@ object MoshCodec {
                 NoisePayloadType.RING -> Ring(input.str(), input.readUnsignedByte(), input.readUnsignedByte(),
                     input.readUnsignedByte(), input.str(), input.readLong())
                 NoisePayloadType.FIND_FLASH -> FindFlash(input.str(), input.readUnsignedByte(), input.readInt(), input.readLong())
+                NoisePayloadType.FIND_SESSION -> FindSession(input.str(), input.readUnsignedByte(), input.readLong())
                 NoisePayloadType.PROFILE_PHOTO -> {
                     val at = input.readLong(); val len = input.readUnsignedShort()
                     if (len > MAX_PHOTO_BYTES) null else { val b = ByteArray(len); input.readFully(b); ProfilePhoto(at, b) }
@@ -268,7 +281,7 @@ object MoshCodec {
         type == NoisePayloadType.MEETING_POINT || type == NoisePayloadType.HELP || type == NoisePayloadType.HELP_CANCEL ||
         type == NoisePayloadType.PROFILE_PHOTO || type == NoisePayloadType.FRIEND_INVITE || isGroupType(type) ||
         type == NoisePayloadType.MEDIA_CHUNK || type == NoisePayloadType.RING || type == NoisePayloadType.ANNOUNCE ||
-        type == NoisePayloadType.FIND_FLASH
+        type == NoisePayloadType.FIND_FLASH || type == NoisePayloadType.FIND_SESSION
 
     fun isGroupType(type: NoisePayloadType): Boolean = type == NoisePayloadType.GROUP_ROSTER ||
         type == NoisePayloadType.GROUP_MESSAGE || type == NoisePayloadType.GROUP_RECEIPT
@@ -303,6 +316,7 @@ object MoshCodec {
             (p.groupId.isEmpty() || validId(p.groupId)) && p.atMs > 0
         is FindFlash -> validId(p.flashId) && p.kind in FindFlash.ASK..FindFlash.NOT_NOW && p.atMs > 0 &&
             (p.color in FindFlash.PALETTE || (p.color == 0 && (p.kind == FindFlash.STOP || p.kind == FindFlash.NOT_NOW)))
+        is FindSession -> validId(p.sessionId) && p.kind in FindSession.START..FindSession.STOP && p.atMs > 0
         // A JPEG starts FF D8 FF. Whether it really decodes to a small square is checked before it is kept.
         is ProfilePhoto -> p.updatedAtMs > 0 && p.jpeg.size <= MAX_PHOTO_BYTES && (p.jpeg.isEmpty() ||
             (p.jpeg.size >= 3 && p.jpeg[0] == 0xFF.toByte() && p.jpeg[1] == 0xD8.toByte() && p.jpeg[2] == 0xFF.toByte()))

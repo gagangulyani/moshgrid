@@ -101,6 +101,27 @@ Sent like Ring: Bluetooth and the internet (the receiver drops the duplicate by 
 Golden vector: `FindFlashTest.golden vector`. Fail closed: unknown kind, other colours or trailing
 bytes decode to nothing. 0x4C–0x50 are reserved for Help-nearby. Older apps drop 0x51.
 
+## Wire: `FIND_SESSION` (0x52), friends only (since 1.7.5)
+
+```
+FIND_SESSION = u8 version(1) | str sessionId | u8 kind | u64 atMs
+kind: 0 start (seeker to friend: "I'm coming to find you, stay put"), 1 accepted, 2 not now, 3 found, 4 stop
+```
+
+Sent like Ring (Bluetooth and the internet; duplicates dropped by sessionId + kind). Golden vector:
+`FindSessionTest.golden vector`. Fail closed: unknown kind, empty id, zero time or trailing bytes decode to
+nothing; from anyone but a mutual friend it is dropped. Older apps drop 0x52 and the seeker sees the
+usual Find.
+
+- Opening the Finding page on a friend sends start (once per search). Leaving it sends stop, or found
+  after "Found <name>".
+- The friend gets a notification "<name> is coming to find you" with Stay here / Not now (asks older than
+  2 minutes do nothing). Stay here: an ongoing "Staying put for <name>" notification with Stop; their
+  phone asks Android for a fix every 4 s (`LocationCadence.SEARCH_MS`) and sends each one to that seeker
+  straight away, until found, stop, or 15 minutes (`FindSessionBook.MAX_MS`).
+- The seeker's own fixes also come every 4 s while the Finding page is open (at most 15 minutes).
+- Rules: `FindSessionBook` (`FindSessionBookTest`); runtime: `MoshFindSession`.
+
 ## Rules
 
 - An ask older than 2 minutes (or more than 1 minute in the future) does nothing; a repeated ask, or

@@ -1295,6 +1295,35 @@ def sc_find_found(r: Run):
         _internet_only(r, False)
 
 
+def open_find_on(a: Phone, b: Phone) -> bool:
+    """A: Find, List, then the Find button on B's row (the Finding page for B)."""
+    a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List"); time.sleep(1.5)
+    nodes = a.nodes()
+    y = next(((bx[1] + bx[3]) // 2 for t, bx, _ in nodes if t == b.name or t.startswith(b.name + " ")), None)
+    finds = [bx for t, bx, _ in nodes if t == "Find"]
+    if y is None or not finds:
+        return False
+    hit = min(finds, key=lambda bx: abs((bx[1] + bx[3]) // 2 - y))
+    a.sh(f"input tap {(hit[0] + hit[2]) // 2} {(hit[1] + hit[3]) // 2}"); time.sleep(3)
+    return True
+
+
+def sc_find_stay_put(r: Run):
+    """1.7.5: opening Find on B asks B to stay put; B says yes; A sees it; B's phone sends fast until A leaves Find."""
+    a, b = r.a, r.b
+    _internet_only(r, True)
+    try:
+        r.check("A opens Find on B", open_find_on(a, b))
+        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
+        b.hook("session_answer", peer=a.peer_id, stay="true")
+        r.check("B is staying put", b.hook("session_state").get("being_found") is True, b.hook("session_state"))
+        r.check("A sees B staying put", wait(lambda: any("is staying put" in t for t in a.texts()), 90, 3), a.texts()[:20])
+        a.sh("input keyevent 4"); time.sleep(2)
+        r.check("A leaving Find frees B", wait(lambda: b.hook("session_state").get("being_found") is False, 90, 3), b.hook("session_state"))
+    finally:
+        _internet_only(r, False)
+
+
 def sc_find_walk_direction(r: Run):
     """1.7.4: direction from walking. A's Find compass is open; a stand-in compass and walk (debug hook, synthetic
     friend 4 m E, 14 m N of the start) feed B's signal; A finds a direction after the walk and drops it once B's signal stops."""
@@ -1788,6 +1817,7 @@ SCENARIOS = {
     "site_shots": sc_site_shots,
     "find_flash": sc_find_flash,
     "find_found": sc_find_found,
+    "find_stay_put": sc_find_stay_put,
     "find_walk_direction": sc_find_walk_direction,
     "chat_formatting": sc_chat_formatting,
     "offline_light_map": sc_offline_light_map,
@@ -1909,8 +1939,8 @@ AREAS = [
       "NotificationManager"), ["messages_both_ways", "unread_counts", "status_panel", "receiver_offline"]),
     (("Group",), ["group_both_ways", "group_ring"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
-    (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting"),
-     ["location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_walk_direction", "notification_opens_find"]),
+    (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
+     ["location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_walk_direction", "notification_opens_find"]),
     (("nostr/", "MessageRouter", "Relay", "Network", "SendRule"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch"]),

@@ -119,6 +119,8 @@ class LocationSharer(private val context: Context) : LocationListener {
             if (update.accuracyM > cur.accuracyM && update.takenAtMs - cur.takenAtMs < 30_000L) return
         }
         MoshRuntime.updateMyLocation(update)
+        // A friend finding me, and I said I'd stay put (1.7.5): every fix goes to them straight away.
+        if (MoshRuntime.isInitialised) runCatching { MoshFindSession.seekers().forEach { MoshRuntime.sender.send(update, it) } }
         if (!MoshRuntime.isInitialised || !MoshRuntime.prefs.shareLocation) return
         if (shouldSend(lastSent, update, now)) {
             lastSent = update

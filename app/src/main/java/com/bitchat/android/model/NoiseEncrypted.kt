@@ -45,7 +45,9 @@ enum class NoisePayloadType(val value: UByte) {
     ANNOUNCE(0x4Bu),
     // 0x4C-0x50 are reserved for Help-nearby.
     /** Close-range Find: ask a friend's phone to flash, its answer, or stop (docs/MOSH_FIND_CLOSE.md). */
-    FIND_FLASH(0x51u);
+    FIND_FLASH(0x51u),
+    /** Find: "I'm coming to find you, stay put", the answer, found, or stop (docs/MOSH_FIND_CLOSE.md). */
+    FIND_SESSION(0x52u);
 
 
     companion object {

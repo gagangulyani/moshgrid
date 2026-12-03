@@ -257,6 +257,7 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 com.bitchat.android.model.NoisePayloadType.GROUP_RECEIPT,
                 com.bitchat.android.model.NoisePayloadType.RING,
                 com.bitchat.android.model.NoisePayloadType.FIND_FLASH,
+                com.bitchat.android.model.NoisePayloadType.FIND_SESSION,
                 com.bitchat.android.model.NoisePayloadType.PROFILE_PHOTO -> {
                     // MoshGrid: friend-gated inside MoshInbox (group payloads: group-member gated); others are dropped silently.
                     // Bluetooth / Wi-Fi Aware: the sender's key is this Noise session's, so it is proven.

@@ -40,7 +40,7 @@ class MoshSender(
         if (meshOnly) return if (sendMesh(encoded, toPeerID)) MoshRoute.MESH else MoshRoute.NONE
         // Rings too: Bluetooth gives no delivery proof, and a ring that waits is useless.
         val critical = payload is HelpAlert || payload is HelpCancel || payload is MeetingPoint || payload is Ring ||
-            payload is FindFlash
+            payload is FindFlash || payload is FindSession
         if (sendMesh(encoded, toPeerID)) {
             com.bitchat.android.mosh.monitor.Counters.shared.inc("packet_sent_mesh")
             if (!critical || !internetAllowed()) return MoshRoute.MESH
@@ -89,6 +89,7 @@ class MoshSender(
         is MeetingPoint -> "m" + payload.pointId + payload.setAtMs
         is Ring -> "r" + payload.ringId + payload.kind
         is FindFlash -> "f" + payload.flashId + payload.kind
+        is FindSession -> "s" + payload.sessionId + payload.kind
         else -> return null
     }
 

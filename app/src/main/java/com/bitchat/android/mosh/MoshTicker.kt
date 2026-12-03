@@ -36,6 +36,7 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
                 runCatching { MoshGroups.tick() }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { ProfilePhotos.tick() }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshInvites.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
+                runCatching { MoshFindSession.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshAnnouncements.start(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshUpdater.maybeCheck(context) }.onFailure { MoshMonitor.event(context, "update_check_failed", e = it) }
                 val btOn = bluetoothOn()

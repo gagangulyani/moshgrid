@@ -1107,6 +1107,17 @@ private fun FindingView(
     signal?.band?.let { search.onBand(it) }
     if (peerID != null) search.onLight(flashOut[peerID]?.state)
     // Leaving this page (found them, or gave up) stops a flash I asked for; switching views inside it doesn't.
+    // 1.7.5: opening Find on a friend asks them to stay put; leaving tells them they can move (Found or Stop).
+    if (peerID != null && !place) DisposableEffect(peerID) {
+        com.bitchat.android.mosh.MoshFindSession.startSeeking(peerID)
+        onDispose { com.bitchat.android.mosh.MoshFindSession.endSeeking(peerID, found) }
+    }
+    val sessions by com.bitchat.android.mosh.MoshFindSession.mine.collectAsState()
+    val stayLine = peerID?.let { sessions[it] }?.let { m -> when (m.state) {
+        com.bitchat.android.mosh.FindSessionBook.Mine.STAYING -> "$name is staying put. Their location updates every few seconds."
+        com.bitchat.android.mosh.FindSessionBook.Mine.NOT_NOW -> "$name can't stay put right now. Their location still updates as they move."
+        else -> "Asked $name to stay where they are."
+    } }
     if (peerID != null) DisposableEffect(peerID) { onDispose {
         com.bitchat.android.mosh.MoshFlash.stopAsking(peerID)
         com.bitchat.android.mosh.MoshImprove.record(com.bitchat.android.mosh.MoshRuntime.prefs,
@@ -1176,6 +1187,8 @@ private fun FindingView(
                         },
                         fontSize = 15.sp, color = if (stale) amberText() else soft, textAlign = TextAlign.Center,
                     )
+                    stayLine?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 6.dp)) }
                     if (heading == null && !close) {
                         Text(if (compass.available) "Hold your phone flat to point the arrow the way you face."
                             else "No compass on this phone: the arrow points as if up is north.",

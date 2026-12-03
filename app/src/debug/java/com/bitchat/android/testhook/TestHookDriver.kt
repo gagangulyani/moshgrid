@@ -534,6 +534,17 @@ object TestHookDriver {
             }
             "flash_accept" -> ok("flash_accept").put("accepted", com.bitchat.android.mosh.MoshFlash.accept(context, intent.requiredString("peer"), null))
             "flash_stop" -> { com.bitchat.android.mosh.MoshFlash.endMine(); ok("flash_stop") }
+            // 1.7.5 search session: answer a friend's "stay put" ask, and what each side sees.
+            "session_answer" -> {
+                com.bitchat.android.mosh.MoshFindSession.answerForTest(context, intent.requiredString("peer"), intent.getStringExtra("stay") != "false")
+                ok("session_answer")
+            }
+            "session_state" -> {
+                val peer = intent.getStringExtra("peer")
+                ok("session_state").put("being_found", com.bitchat.android.mosh.MoshFindSession.beingFoundUntilForTest() > System.currentTimeMillis())
+                    .put("seekers", com.bitchat.android.mosh.MoshFindSession.seekers().size)
+                    .put("mine", peer?.let { com.bitchat.android.mosh.MoshFindSession.mine.value[it]?.state } ?: -1)
+            }
             "ring_answer" -> {
                 com.bitchat.android.mosh.MoshRings.answer(context, intent.getStringExtra("reply")?.toIntOrNull() ?: com.bitchat.android.mosh.Ring.REPLY_ON_MY_WAY)
                 ok("ring_answer")
