@@ -466,12 +466,14 @@ private fun CompassView(
     val compass = rememberHeading()
     val heading = compass.headingDeg
     val located = mates.mapNotNull { f -> locations[f.peerID]?.let { f to it } }
-    // Inside GPS error a direction would be a guess (the problem with very close friends): no direction for them.
-    // Bluetooth next to me counts as close too, whatever GPS says.
-    val closeIds = located.filter { (f, l) -> f.peerID in nextToYou ||
+    // Bluetooth plus the compass can say which way a friend probably is (same estimate as the Finding page), for
+    // anyone Bluetooth hears, whatever the band: a direction is worth showing whenever there is one.
+    val closeDirections = rememberCloseDirections(mates.map { it.peerID }, compass)
+    // Inside GPS error GPS can't give a direction (the problem with very close friends). Close by Bluetooth, or with
+    // a Bluetooth direction, counts as close too, whatever GPS says: they sit on their wedge, not at a stale GPS dot.
+    val btClose = rememberNextToYou(mates.map { it.peerID }, com.bitchat.android.mosh.CloseByBluetooth::from)
+    val closeIds = located.filter { (f, l) -> f.peerID in nextToYou || f.peerID in btClose || f.peerID in closeDirections ||
         (now - l.takenAtMs <= 600_000 && guidance(my, l) == Guidance.CloseLookAround) }.map { it.first.peerID }
-    // Bluetooth plus the compass can say which way a close friend probably is (same estimate as the Finding page).
-    val closeDirections = rememberCloseDirections(closeIds, compass)
     val blips = located.map { (f, l) ->
         Blip(f.peerID, f.displayName, avatarColor(f.peerID), distanceM(my.lat, my.lon, l.lat, l.lon),
             com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, l.lat, l.lon), stale = now - l.takenAtMs > 600_000, place = false,
@@ -1303,7 +1305,9 @@ internal fun rememberHeading(): Compass {
         if (rotation == null && accel != null) sm?.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
         onDispose { sm?.unregisterListener(listener) }
     }
-    return compass
+    // Debug only (emulator tests): an emulator's compass can't be turned, so a test hook may sweep the heading.
+    val demo by com.bitchat.android.mosh.CompassDemo.heading.collectAsState()
+    return demo?.let { Compass(it, available = true, needsCalibration = false) } ?: compass
 }
 
 /** The id of the dot nearest to a tap at ([x], [y]) (dp), if one is within [maxDp]. */

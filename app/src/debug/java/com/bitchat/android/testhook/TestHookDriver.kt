@@ -374,6 +374,48 @@ object TestHookDriver {
                     ok("close_dir_demo")
                 }
             }
+            // Emulator test of direction: made-up readings for the demo friend [name] standing at compass bearing
+            // [peak], as a body would shadow them: [base] dBm ± 10 with the phone's real heading (turn the emulator's
+            // compass to sweep). Advertised at -7 dBm. Nothing is sent anywhere.
+            "close_turn_demo" -> {
+                val name = intent.getStringExtra("name") ?: "Priya"
+                val peer = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
+                if (peer == null) err("close_turn_demo", "no demo friend $name") else {
+                    val peak = intent.getStringExtra("peak")?.toDoubleOrNull() ?: 150.0
+                    val base = intent.getStringExtra("base")?.toDoubleOrNull() ?: -74.0
+                    val seconds = intent.getStringExtra("seconds")?.toIntOrNull() ?: 60
+                    val everyMs = intent.getStringExtra("every_ms")?.toLongOrNull() ?: 250L
+                    val unwatch = com.bitchat.android.mosh.CloseRangeSignal.watch(peer)
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                        val end = android.os.SystemClock.elapsedRealtime() + seconds * 1000L
+                        while (android.os.SystemClock.elapsedRealtime() < end) {
+                            val h = com.bitchat.android.mosh.CloseRangeSignal.lastHeadingForDemo()
+                            val rssi = base + (if (h == null) 0.0 else 10 * Math.cos(Math.toRadians(h - peak)))
+                            com.bitchat.android.mosh.CloseRangeSignal.onScan(peer, rssi.toInt(), -7, android.os.SystemClock.elapsedRealtime())
+                            kotlinx.coroutines.delay(everyMs)
+                        }
+                        unwatch()
+                    }
+                    ok("close_turn_demo").put("peer", peer)
+                }
+            }
+            // Emulator test of direction: turn the (stand-in) compass a full circle over [seconds], [turns] times, then stop.
+            "compass_turn" -> {
+                val seconds = intent.getStringExtra("seconds")?.toDoubleOrNull() ?: 30.0
+                val turns = intent.getStringExtra("turns")?.toIntOrNull() ?: 1
+                val endAt = intent.getStringExtra("end")?.toDoubleOrNull() ?: 0.0
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                    val steps = (seconds * 20).toInt()
+                    repeat(turns) { repeat(steps) { i -> com.bitchat.android.mosh.CompassDemo.heading.value = 360.0 * i / steps; kotlinx.coroutines.delay(50) } }
+                    com.bitchat.android.mosh.CompassDemo.heading.value = endAt
+                }
+                ok("compass_turn")
+            }
+            "compass_set" -> {
+                com.bitchat.android.mosh.CompassDemo.heading.value = intent.getStringExtra("deg")?.toDoubleOrNull()
+                ok("compass_set")
+            }
+            "close_heading" -> ok("close_heading").put("heading", com.bitchat.android.mosh.CloseRangeSignal.lastHeadingForDemo() ?: JSONObject.NULL)
             // Field test (two real phones): what close-range Find sees for each watched friend. Stays on the phone.
             "close_trace" -> {
                 val out = ok("close_trace")

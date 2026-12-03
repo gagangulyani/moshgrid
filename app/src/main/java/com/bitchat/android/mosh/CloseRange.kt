@@ -19,6 +19,11 @@ object NextToYou {
     fun from(band: SignalBand): Boolean = band == SignalBand.VERY_CLOSE
 }
 
+/** Close by Bluetooth (within ~6 m, inside GPS error): GPS can't place them, Bluetooth and the compass can. */
+object CloseByBluetooth {
+    fun from(band: SignalBand): Boolean = band == SignalBand.CLOSE || band == SignalBand.VERY_CLOSE
+}
+
 enum class Trend(val words: String?) { WARMER("Getting warmer"), COLDER("Getting colder"), STEADY(null) }
 
 /**
@@ -138,6 +143,11 @@ object SweepBearing {
             if (kotlin.math.abs(h.first - s.atMs) > PAIR_WITHIN_MS) null else h.second to s.rssi
         }
     const val MIN_SAMPLES_PER_SECTOR = 2
+
+    /** Mean signal per sector, over sectors with enough readings. */
+    fun sectorMeans(samples: List<Pair<Double, Int>>): Map<Int, Double> =
+        samples.groupBy { sectorOf(it.first) }.filterValues { it.size >= MIN_SAMPLES_PER_SECTOR }
+            .mapValues { (_, s) -> s.map { it.second }.average() }
     /** Research 2026-12-02 (SpinLoc): plain-RSSI spins are unreliable, so only a clear difference counts. */
     const val MIN_CONTRAST_DB = 8.0
 
@@ -177,19 +187,40 @@ data class CloseRangeReading(val band: SignalBand, val trend: Trend, val smoothe
 class DirectionTracker {
     private val headings = ArrayDeque<Pair<Long, Double>>()
     private val samples = ArrayDeque<SignalSample>()
-    private data class Found(val deg: Double, val atMs: Long, var band: SignalBand?)
+    /** [means]: mean signal per sector during the turn that found it (what each heading should read if nobody moved). */
+    private data class Found(val deg: Double, val atMs: Long, val means: Map<Int, Double>)
     private var found: Found? = null
 
     fun onHeading(atMs: Long, deg: Double) { headings.addLast(atMs to deg); trim(headings, atMs) { it.first } }
 
-    /** Each new reading re-checks the last [WINDOW_MS]; a clear answer replaces the old one. */
+    /**
+     * Each new reading re-checks the last [WINDOW_MS]; a clear answer replaces the old one. If the recent readings no
+     * longer match what the turn measured at the headings they came from, someone moved: the turn no longer holds.
+     */
     fun onSample(s: SignalSample) {
         samples.addLast(s); trim(samples, s.atMs) { it.atMs }
-        val r = SweepBearing.estimate(SweepBearing.pair(samples.toList(), headings.toList()))
-        if (r is SweepBearing.Result.Bearing) found = Found(r.deg, s.atMs, null)
+        if (moved(s.atMs)) { found = null; samples.retainAll { s.atMs - it.atMs <= MOVED_WINDOW_MS } }
+        val pairs = SweepBearing.pair(samples.toList(), headings.toList())
+        val r = SweepBearing.estimate(pairs)
+        if (r is SweepBearing.Result.Bearing) found = Found(r.deg, s.atMs, SweepBearing.sectorMeans(pairs))
+    }
+
+    /**
+     * Body shadow changes the signal with the way you face (about ±10 dB), so compare like with like: the median
+     * difference between recent readings and the turn's mean for the same heading. Noise is 6-10 dB a reading.
+     */
+    private fun moved(nowMs: Long): Boolean {
+        val f = found ?: return false
+        val recent = SweepBearing.pair(samples.filter { nowMs - it.atMs <= MOVED_WINDOW_MS }, headings.toList())
+        val diffs = recent.mapNotNull { (h, rssi) -> f.means[SweepBearing.sectorOf(h)]?.let { rssi - it } }.sorted()
+        if (diffs.size < MOVED_MIN_READINGS) return false
+        return kotlin.math.abs(diffs[diffs.size / 2]) > MOVED_DB
     }
 
     fun headingCount(): Int = headings.size
+
+    /** Debug only (emulator tests): the latest compass heading the page sent. */
+    internal fun lastHeading(): Double? = headings.lastOrNull()?.second
 
     /** Debug only (field tests): what the estimator sees right now. */
     internal fun trace(): Map<String, Any?> {
@@ -204,13 +235,12 @@ class DirectionTracker {
     }
 
     /** Debug only (screenshots; an emulator can't turn): as if a turn found [deg] at [atMs]. */
-    internal fun foundForDemo(deg: Double, atMs: Long) { found = Found(deg, atMs, null) }
+    internal fun foundForDemo(deg: Double, atMs: Long) { found = Found(deg, atMs, emptyMap()) }
 
-    /** The direction, or null; [band] is the signal now (a different band than when found means they moved). */
-    fun direction(nowMs: Long, band: SignalBand): Double? {
+    /** The direction, or null (none found, or the last clear answer is older than [KEEP_MS]). */
+    fun direction(nowMs: Long): Double? {
         val f = found ?: return null
-        if (f.band == null) f.band = band
-        if (nowMs - f.atMs > KEEP_MS || f.band != band) { found = null; return null }
+        if (nowMs - f.atMs > KEEP_MS) { found = null; return null }
         return f.deg
     }
 
@@ -222,6 +252,10 @@ class DirectionTracker {
         // A slow full turn takes 30-40 s; the window must hold most of it (plan revision 4).
         const val WINDOW_MS = 30_000L
         const val KEEP_MS = 30_000L
+        /** Readings in the last 5 s, at least 3, differing by more than 12 dB from the turn: they moved. */
+        const val MOVED_WINDOW_MS = 5_000L
+        const val MOVED_MIN_READINGS = 3
+        const val MOVED_DB = 12.0
     }
 }
 
@@ -277,7 +311,7 @@ object CloseRangeSignal {
     @Synchronized fun reading(peerID: String, nowMs: Long): CloseRangeReading? {
         val w = watched[peerID] ?: return null
         val band = w.trend.band(nowMs)
-        return CloseRangeReading(band, w.trend.trend(nowMs), w.trend.smoothed(nowMs), w.direction.direction(nowMs, band))
+        return CloseRangeReading(band, w.trend.trend(nowMs), w.trend.smoothed(nowMs), w.direction.direction(nowMs))
     }
 
     /** Debug only (field tests): raw and corrected signal, reading rate and the direction estimator's state. */
@@ -285,6 +319,9 @@ object CloseRangeSignal {
         mapOf("raw" to w.lastRaw, "tx" to w.txDbm, "per_s" to w.arrivals.count { nowMs - it <= 10_000 } / 10.0,
             "smoothed" to w.trend.smoothed(nowMs), "band" to w.trend.band(nowMs).name) + w.direction.trace()
     }
+
+    /** Debug only (emulator tests): the latest compass heading any open Find view sent. */
+    @Synchronized internal fun lastHeadingForDemo(): Double? = watched.values.firstNotNullOfOrNull { it.direction.lastHeading() }
 
     /** Debug only (screenshots): a direction for [peerID] as if a turn had found it. */
     @Synchronized internal fun directionForDemo(peerID: String, deg: Double, atMs: Long) { watched[peerID]?.direction?.foundForDemo(deg, atMs) }
@@ -306,7 +343,7 @@ class CloseMode {
 
     /** [flashOn]: a flash I asked for is on its way or on; the friend is being looked for right now. */
     fun update(gpsClose: Boolean, gpsStale: Boolean, band: SignalBand, nowMs: Long, flashOn: Boolean = false): Boolean {
-        if ((gpsClose && !gpsStale) || band == SignalBand.CLOSE || band == SignalBand.VERY_CLOSE || flashOn) lastReasonMs = nowMs
+        if ((gpsClose && !gpsStale) || CloseByBluetooth.from(band) || flashOn) lastReasonMs = nowMs
         val last = lastReasonMs ?: return false
         return nowMs - last <= HOLD_MS
     }
@@ -331,4 +368,9 @@ object HeadingAccuracy {
 
     /** Low or worse: worth asking for a figure of 8. */
     fun needsCalibration(accuracy: Int): Boolean = accuracy <= android.hardware.SensorManager.SENSOR_STATUS_ACCURACY_LOW
+}
+
+/** Debug only (emulator tests): a heading set by the test hook stands in for the compass. Always null in use. */
+object CompassDemo {
+    internal val heading = kotlinx.coroutines.flow.MutableStateFlow<Double?>(null)
 }

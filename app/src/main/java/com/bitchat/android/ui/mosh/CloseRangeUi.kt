@@ -233,7 +233,7 @@ private fun SignalCircle(band: SignalBand, fill: Double, relDeg: Double?, color:
  * in memory only while watched (as on the Finding page) and are never stored or sent.
  */
 @Composable
-internal fun rememberNextToYou(peerIDs: List<String>): Set<String> {
+internal fun rememberNextToYou(peerIDs: List<String>, rule: (SignalBand) -> Boolean = com.bitchat.android.mosh.NextToYou::from): Set<String> {
     var near by remember { mutableStateOf(emptySet<String>()) }
     val key = peerIDs.sorted().joinToString(",")
     DisposableEffect(key) {
@@ -243,7 +243,7 @@ internal fun rememberNextToYou(peerIDs: List<String>): Set<String> {
     LaunchedEffect(key) {
         while (true) {
             val now = SystemClock.elapsedRealtime()
-            near = peerIDs.filter { p -> CloseRangeSignal.reading(p, now)?.band?.let { com.bitchat.android.mosh.NextToYou.from(it) } == true }.toSet()
+            near = peerIDs.filter { p -> CloseRangeSignal.reading(p, now)?.band?.let(rule) == true }.toSet()
             delay(1_000)
         }
     }

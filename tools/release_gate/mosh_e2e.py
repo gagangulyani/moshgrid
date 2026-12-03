@@ -275,6 +275,14 @@ def prepare(r: Run):
         p.launch(6)
         relays = [x.get("url") for x in p.hook("net").get("relays", [])]
         if relays != [r.relay_url]:
+            # Right after `pm clear` the first broadcast can time out while the app cold-starts; with it running,
+            # set the test relay once more (network is still off, so nothing has gone online yet).
+            p.hook("test_relay", url=r.relay_url)
+            p.stop()
+            time.sleep(1)
+            p.launch(6)
+            relays = [x.get("url") for x in p.hook("net").get("relays", [])]
+        if relays != [r.relay_url]:
             raise SystemExit(f"[{p.alias}] refusing to go online: relays are {relays}, not the local test relay")
     for p in (r.a, r.b):
         p.network(True)

@@ -23,35 +23,29 @@ class DirectionTrackerTest {
     @Test fun `a turn on the spot gives a direction`() {
         val d = DirectionTracker()
         val end = turn(d, 90.0)
-        val deg = d.direction(end, SignalBand.CLOSE)
+        val deg = d.direction(end)
         assertTrue("got $deg", deg != null && gap(deg, 90.0) <= 20)
     }
 
     @Test fun `standing still gives none`() {
         val d = DirectionTracker()
         (0L..16_000L step 100).forEach { d.onHeading(it, 30.0); d.onSample(SignalSample(it + 20, -65)) }
-        assertNull(d.direction(16_000, SignalBand.CLOSE))
+        assertNull(d.direction(16_000))
     }
 
     @Test fun `the direction fades after 30 s`() {
         val d = DirectionTracker()
         val end = turn(d, 200.0)
-        assertTrue(d.direction(end + 29_000, SignalBand.CLOSE) != null)
-        assertNull(d.direction(end + 31_000, SignalBand.CLOSE))
+        assertTrue(d.direction(end + 29_000) != null)
+        assertNull(d.direction(end + 31_000))
     }
 
-    @Test fun `a new band clears it, because they moved`() {
-        val d = DirectionTracker()
-        val end = turn(d, 200.0)
-        assertTrue(d.direction(end, SignalBand.CLOSE) != null)
-        assertNull(d.direction(end + 1_000, SignalBand.NEARBY))
-    }
 
     @Test fun `an unsure compass stops new headings, so no direction`() {
         val d = DirectionTracker()
         var t = 0L
         while (t <= 16_000) { d.onSample(SignalSample(t, -60)); t += 100 }
-        assertNull(d.direction(t, SignalBand.CLOSE))
+        assertNull(d.direction(t))
         assertEquals(0, d.headingCount())
     }
 
@@ -72,13 +66,13 @@ class DirectionTrackerTest {
     @Test fun `a very slow turn still finds them`() {
         val d = DirectionTracker()
         val end = sparseTurn(d, 150.0, 360.0, 40_000)
-        val deg = d.direction(end, SignalBand.CLOSE)
+        val deg = d.direction(end)
         assertTrue("got $deg", deg != null && gap(deg, 150.0) <= 30)
     }
 
     @Test fun `half a turn is not enough`() {
         val d = DirectionTracker()
         val end = sparseTurn(d, 90.0, 180.0, 15_000)
-        assertNull(d.direction(end, SignalBand.CLOSE))
+        assertNull(d.direction(end))
     }
 }

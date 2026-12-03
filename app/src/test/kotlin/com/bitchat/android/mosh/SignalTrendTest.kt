@@ -108,4 +108,14 @@ class SignalTrendTest {
         end = feed(t, List(2) { -60 }, startMs = end + 1_000, stepMs = 1_000)
         org.junit.Assert.assertTrue("smoothed ${t.smoothed(end)}", t.smoothed(end)!! > -78.0)
     }
+
+    // Emulator test 2026-12-03: a friend Close by Bluetooth (within ~6 m, inside GPS error) with an old GPS fix got
+    // no direction wedge on the Find compass, which only counted Next to you. Same rule as the Finding page now.
+    @Test fun `close by bluetooth means close or next to you`() {
+        org.junit.Assert.assertTrue(CloseByBluetooth.from(SignalBand.VERY_CLOSE))
+        org.junit.Assert.assertTrue(CloseByBluetooth.from(SignalBand.CLOSE))
+        listOf(SignalBand.NEARBY, SignalBand.WEAK, SignalBand.NONE).forEach {
+            org.junit.Assert.assertFalse(it.name, CloseByBluetooth.from(it))
+        }
+    }
 }

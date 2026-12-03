@@ -28,7 +28,9 @@ metres and no arrow; MoshGrid follows that, plus a compass-based direction when 
   with the compass heading when it arrived (last 30 s, so a slow full turn fits; no headings only while the compass is unreliable: a
   low-accuracy compass, 10–30° off, still fits inside the ±45° wedge, and the page still asks for a figure of 8). Once a
   slow turn has covered 6 of 8 directions and the best beats the opposite side by 8 dB, a wide wedge
-  (±45°) shows on the circle and on the Find compass, kept 30 s or until the band changes. Said as
+  (±45°) shows on the circle and on the Find compass (for any friend Bluetooth hears, whatever the band), kept 30 s
+  after the last clear answer, or until the recent readings no longer match what the turn measured at the same
+  heading by more than 12 dB (they moved). Band changes alone don't clear it: turning your body moves the signal ±10 dB. Said as
   "probably". Evidence is weak (SpinLoc), hence the wedge and the thresholds.
 - **One line** under the word (`CloseRangeHint`): a problem, then the friend's light, then Next to
   you, then no signal yet, then the direction, then the trend, then "Turn slowly to find the

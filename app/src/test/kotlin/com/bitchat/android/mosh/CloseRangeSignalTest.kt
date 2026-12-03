@@ -59,4 +59,53 @@ class CloseRangeSignalTest {
         assertEquals(SignalBand.NONE, CloseRangeSignal.reading(priya, end + 6_001)!!.band)
     }
 
+
+    // Body shadow swings the signal about ±10 dB as you turn (facing them vs back to them), more than one band is
+    // wide. Turning must not wipe the direction it is finding.
+    @Test fun `a slow turn near a band edge keeps the direction it finds`() {
+        CloseRangeSignal.watch(priya)
+        var t = 0L
+        var lastSeen: Double? = null
+        val turnMs = 30_000L
+        while (t <= turnMs + 10_000) {
+            val h = 360.0 * (t % turnMs) / turnMs
+            CloseRangeSignal.onHeading(t, h)
+            if (t % 250 == 0L) CloseRangeSignal.onScan(priya, (-74 + 10 * Math.cos(Math.toRadians(h - 150.0))).toInt(), -7, t + 20)
+            if (t % 500 == 0L) CloseRangeSignal.reading(priya, t)?.directionDeg?.let { lastSeen = it }
+            t += 50
+        }
+        val r = CloseRangeSignal.reading(priya, t)!!
+        org.junit.Assert.assertNotNull("seen during the turn: $lastSeen, band ${r.band}", r.directionDeg)
+    }
+
+    /** One slow 40 s turn with Priya at 150°, a reading every [everyMs] at [base] ± 10 dB (body shadow); then stand
+     *  facing [faceDeg] for [afterMs], with the signal shifted by [shiftDb]. Returns how often the page saw a direction
+     *  while standing (reading() polled every 500 ms, like the page). */
+    private fun turnThenStand(everyMs: Long, base: Double, faceDeg: Double, afterMs: Long, shiftDb: Double = 0.0): Pair<Int, Int> {
+        CloseRangeSignal.watch(priya)
+        val turnMs = 40_000L
+        var t = 0L; var seen = 0; var asked = 0
+        while (t <= turnMs + afterMs) {
+            val standing = t > turnMs
+            val h = if (standing) faceDeg else 360.0 * t / turnMs
+            CloseRangeSignal.onHeading(t, h)
+            val level = base + (if (standing) shiftDb else 0.0) + 10 * Math.cos(Math.toRadians(h - 150.0))
+            if (t % everyMs == 0L) CloseRangeSignal.onScan(priya, level.toInt(), -7, t + 20)
+            if (standing && t % 500 == 0L) { asked++; if (CloseRangeSignal.reading(priya, t)?.directionDeg != null) seen++ }
+            t += 50
+        }
+        return seen to asked
+    }
+
+    // Emulator test 2026-12-03: with sparse readings (friend in power saver) the body shadow moved the band as you
+    // turned, and a band change wiped the direction, so the page never showed it.
+    @Test fun `body shadow moving the band does not wipe the direction`() {
+        val (seen, asked) = turnThenStand(everyMs = 1_400, base = -80.0, faceDeg = 330.0, afterMs = 20_000)
+        org.junit.Assert.assertTrue("direction on $seen of $asked polls", seen >= asked * 9 / 10)
+    }
+
+    @Test fun `a big change at the same heading means they moved, so the direction goes`() {
+        val (seen, asked) = turnThenStand(everyMs = 1_400, base = -80.0, faceDeg = 150.0, afterMs = 20_000, shiftDb = -20.0)
+        org.junit.Assert.assertTrue("direction on $seen of $asked polls", seen <= asked / 4)
+    }
 }
