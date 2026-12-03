@@ -273,12 +273,18 @@ object CloseRangeSignal {
     private class Watched(var holders: Int) {
         var trend = SignalTrend()
         var direction = DirectionTracker()
+        var walk = WalkTracker(path)
+        /** Metres I had walked when the turn answer was last confirmed; walking 2 m on makes it stale. */
+        var turnAtWalked = 0.0
         var txDbm: Int? = null
         var lastRaw: Int? = null
         val arrivals = ArrayDeque<Long>()
     }
 
     private val watched = HashMap<String, Watched>()
+    /** My walk since a Find view opened (plan revision 6 A); shared by every watched friend, cleared when none is. */
+    private var path = WalkPath()
+    private var walking = WalkDetector()
 
     /** Start keeping readings for [peerID]; call the result to stop. Calling it twice is harmless. */
     @Synchronized fun watch(peerID: String): () -> Unit {
@@ -290,6 +296,7 @@ object CloseRangeSignal {
     @Synchronized private fun unwatch(peerID: String) {
         val w = watched[peerID] ?: return
         if (--w.holders <= 0) watched.remove(peerID)
+        if (watched.isEmpty()) { path = WalkPath(); walking = WalkDetector() }
     }
 
     @Synchronized fun isWatched(peerID: String): Boolean = peerID in watched
@@ -299,25 +306,34 @@ object CloseRangeSignal {
         val w = watched[peerID] ?: return
         val tx = txDbm?.takeIf { it in -40..20 }
         // Their transmit level follows their power mode; a change is not them moving, so start the trend afresh.
-        if (tx != w.txDbm) { if (w.txDbm != null || w.trend.smoothed(atMs) != null) { w.trend = SignalTrend(); w.direction = DirectionTracker() }; w.txDbm = tx }
+        if (tx != w.txDbm) { if (w.txDbm != null || w.trend.smoothed(atMs) != null) { w.trend = SignalTrend(); w.direction = DirectionTracker(); w.walk = WalkTracker(path) }; w.txDbm = tx }
         w.lastRaw = rssi
         w.arrivals.addLast(atMs); while (atMs - w.arrivals.first() > 10_000) w.arrivals.removeFirst()
         val corrected = if (tx != null) rssi - tx + REFERENCE_TX_DBM else rssi
         if (corrected !in SignalTrend.MIN_RSSI..SignalTrend.MAX_RSSI) return
         w.trend.add(corrected, atMs)
-        w.direction.onSample(SignalSample(atMs, corrected))
+        // While walking, distance changes would look like body shadow to the turn estimator: feed it only standing.
+        if (!walking.walking(atMs)) {
+            w.direction.onSample(SignalSample(atMs, corrected))
+            if (w.direction.direction(atMs) != null) w.turnAtWalked = path.travelled()
+        }
+        w.walk.onSample(SignalSample(atMs, corrected))
     }
 
     @Synchronized fun reading(peerID: String, nowMs: Long): CloseRangeReading? {
         val w = watched[peerID] ?: return null
         val band = w.trend.band(nowMs)
-        return CloseRangeReading(band, w.trend.trend(nowMs), w.trend.smoothed(nowMs), w.direction.direction(nowMs))
+        return CloseRangeReading(band, w.trend.trend(nowMs), w.trend.smoothed(nowMs),
+            w.walk.direction(nowMs) ?: w.direction.direction(nowMs)?.takeIf { path.travelled() - w.turnAtWalked <= TURN_STALE_M })
     }
 
     /** Debug only (field tests): raw and corrected signal, reading rate and the direction estimator's state. */
     @Synchronized internal fun trace(nowMs: Long): Map<String, Map<String, Any?>> = watched.mapValues { (_, w) ->
         mapOf("raw" to w.lastRaw, "tx" to w.txDbm, "per_s" to w.arrivals.count { nowMs - it <= 10_000 } / 10.0,
-            "smoothed" to w.trend.smoothed(nowMs), "band" to w.trend.band(nowMs).name) + w.direction.trace()
+            "smoothed" to w.trend.smoothed(nowMs), "band" to w.trend.band(nowMs).name,
+            // Never the path itself (movement data): only whether I'm walking, metres rounded, and if there's an answer.
+            "walking" to walking.walking(nowMs), "walked_m" to Math.round(path.travelled()), "walk_answer" to w.walk.hasAnswer(nowMs)) +
+            w.direction.trace()
     }
 
     /** Debug only (emulator tests): the latest compass heading any open Find view sent. */
@@ -327,10 +343,32 @@ object CloseRangeSignal {
     @Synchronized internal fun directionForDemo(peerID: String, deg: Double, atMs: Long) { watched[peerID]?.direction?.foundForDemo(deg, atMs) }
 
     /** The phone's compass heading, from whichever Find view is on screen; only while the compass is sure. */
-    @Synchronized fun onHeading(atMs: Long, deg: Double) = watched.values.forEach { it.direction.onHeading(atMs, deg) }
+    @Synchronized fun onHeading(atMs: Long, deg: Double) {
+        if (watched.isEmpty()) return
+        path.onHeading(atMs, deg, walking.walking(atMs))
+        watched.values.forEach { it.direction.onHeading(atMs, deg) }
+    }
+
+    /** Accelerometer magnitude (m/s²) from whichever Find view is on screen: tells walking from standing. */
+    @Synchronized fun onAccel(atMs: Long, magnitude: Double) { if (watched.isNotEmpty()) walking.onAccel(atMs, magnitude) }
+
+    @Synchronized internal fun pathForTesting(): Pair<Double, Double> = path.position()
+
+    /**
+     * Works out every watched friend's walk direction. Heavy (tens of ms): call it off the main thread, about once a
+     * second while a Find view is open. Copies under the lock, computes outside it.
+     */
+    fun estimateWalks(nowMs: Long) {
+        val jobs = synchronized(this) { watched.values.mapNotNull { w -> w.walk.snapshot(nowMs)?.let { w.walk to it } } }
+        val results = jobs.map { (t, snap) -> Triple(t, snap.atMs, snap.compute()) }
+        synchronized(this) { results.forEach { (t, at, r) -> t.publish(at, r) } }
+    }
+
+    /** Walking more than this since the turn answer: it was measured from somewhere else. */
+    const val TURN_STALE_M = 2.0
 
 
-    @Synchronized fun resetForTesting() = watched.clear()
+    @Synchronized fun resetForTesting() { watched.clear(); path = WalkPath(); walking = WalkDetector() }
 }
 
 /**

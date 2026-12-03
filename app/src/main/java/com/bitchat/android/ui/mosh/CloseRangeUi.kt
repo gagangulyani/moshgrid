@@ -121,6 +121,7 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
             delay(50)
         }
     }
+    WalkEstimates()
     val band = reading?.band ?: SignalBand.NONE
     val direction = reading?.directionDeg?.takeIf { compassSure && heading != null }
     val outgoing by MoshFlash.outgoing.collectAsState()
@@ -254,6 +255,16 @@ internal fun rememberNextToYou(peerIDs: List<String>, rule: (SignalBand) -> Bool
  * Probable directions (compass bearings) of close friends, for the Find compass: the same estimate
  * as the Finding page. Feeds the compass heading while it is sure; readings stay in memory only.
  */
+/** Walk directions take tens of ms to work out: once a second, off the main thread, while this view is shown. */
+@Composable
+private fun WalkEstimates() {
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            while (true) { CloseRangeSignal.estimateWalks(SystemClock.elapsedRealtime()); delay(1_000) }
+        }
+    }
+}
+
 @Composable
 internal fun rememberCloseDirections(peerIDs: List<String>, compass: Compass): Map<String, Double> {
     var dirs by remember { mutableStateOf(emptyMap<String, Double>()) }
@@ -276,5 +287,6 @@ internal fun rememberCloseDirections(peerIDs: List<String>, compass: Compass): M
             delay(50)
         }
     }
+    WalkEstimates()
     return dirs
 }

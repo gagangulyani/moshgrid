@@ -1285,7 +1285,12 @@ internal fun rememberHeading(): Compass {
                     Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
                         SensorManager.getRotationMatrixFromVector(r, e.values); update()
                     }
-                    Sensor.TYPE_ACCELEROMETER -> { e.values.copyInto(gravity, 0, 0, 3); haveGravity = true }
+                    Sensor.TYPE_ACCELEROMETER -> {
+                        e.values.copyInto(gravity, 0, 0, 3); haveGravity = true
+                        // Walking or standing, for the walk direction (plan revision 6 A). Only friends being found use it.
+                        com.bitchat.android.mosh.CloseRangeSignal.onAccel(android.os.SystemClock.elapsedRealtime(),
+                            Math.sqrt((e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]).toDouble()))
+                    }
                     Sensor.TYPE_MAGNETIC_FIELD -> {
                         e.values.copyInto(field, 0, 0, 3)
                         if (rotation == null && haveGravity && SensorManager.getRotationMatrix(r, null, gravity, field)) update()
@@ -1302,7 +1307,8 @@ internal fun rememberHeading(): Compass {
         if (rotation != null) sm?.registerListener(listener, rotation, SensorManager.SENSOR_DELAY_UI)
         // The magnetometer's accuracy tells us when the compass needs calibrating, whichever source is used.
         if (magnet != null) sm?.registerListener(listener, magnet, SensorManager.SENSOR_DELAY_UI)
-        if (rotation == null && accel != null) sm?.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+        // Also with a rotation vector: the accelerometer tells walking from standing.
+        if (accel != null) sm?.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
         onDispose { sm?.unregisterListener(listener) }
     }
     // Debug only (emulator tests): an emulator's compass can't be turned, so a test hook may sweep the heading.

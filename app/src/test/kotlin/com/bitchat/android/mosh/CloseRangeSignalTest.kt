@@ -108,4 +108,34 @@ class CloseRangeSignalTest {
         val (seen, asked) = turnThenStand(everyMs = 1_400, base = -80.0, faceDeg = 150.0, afterMs = 20_000, shiftDb = -20.0)
         org.junit.Assert.assertTrue("direction on $seen of $asked polls", seen <= asked / 4)
     }
+
+    // Plan revision 6, part A: walking (no deliberate turn) gives a direction through the same reading the page uses.
+    @Test fun `walking with the page open gives a direction without turning on the spot`() {
+        CloseRangeSignal.watch(priya)
+        val fx = 4.0; val fy = 14.0
+        var x = 0.0; var y = 0.0; var now = 0L
+        fun leg(h: Double, seconds: Int) = repeat(seconds * 4) {
+            repeat(10) { k -> CloseRangeSignal.onAccel(now + k * 25, 9.81 + 2.5 * kotlin.math.sin(2 * Math.PI * 2.0 * (now + k * 25) / 1000.0)) }
+            now += 250
+            CloseRangeSignal.onHeading(now, h)
+            x += WalkPath.SPEED_MPS * 0.25 * kotlin.math.sin(Math.toRadians(h)); y += WalkPath.SPEED_MPS * 0.25 * kotlin.math.cos(Math.toRadians(h))
+            val b = (Math.toDegrees(kotlin.math.atan2(fx - x, fy - y)) + 360) % 360
+            val r = -62 - 25 * kotlin.math.log10(kotlin.math.hypot(fx - x, fy - y).coerceAtLeast(0.5)) + 8 * kotlin.math.cos(Math.toRadians(b - h))
+            CloseRangeSignal.onScan(priya, r.toInt(), null, now)
+        }
+        leg(0.0, 8); leg(90.0, 8); leg(200.0, 7)
+        CloseRangeSignal.estimateWalks(now)
+        val truth = (Math.toDegrees(kotlin.math.atan2(fx - x, fy - y)) + 360) % 360
+        val d = CloseRangeSignal.reading(priya, now)!!.directionDeg
+        org.junit.Assert.assertTrue("got $d want $truth", d != null && kotlin.math.abs(((d - truth + 540) % 360) - 180) <= 30)
+    }
+
+    @Test fun `closing every Find view forgets my path`() {
+        val stop = CloseRangeSignal.watch(priya)
+        repeat(40) { CloseRangeSignal.onAccel(it * 25L, 9.81 + 2.5 * kotlin.math.sin(it * 0.3)) }
+        CloseRangeSignal.onHeading(0, 0.0); CloseRangeSignal.onHeading(1000, 0.0)
+        org.junit.Assert.assertTrue(CloseRangeSignal.pathForTesting().second > 0.5)
+        stop()
+        org.junit.Assert.assertEquals(0.0 to 0.0, CloseRangeSignal.pathForTesting())
+    }
 }
