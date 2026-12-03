@@ -97,7 +97,7 @@ internal fun onFriendColour(c: Color): Color = if (c.luminance() > 0.4f) Color(0
  */
 @Composable
 internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass: Compass, reading: CloseRangeReading?,
-                             flood: Boolean, modifier: Modifier = Modifier) {
+                             flood: Boolean, onFound: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val view = LocalView.current
     // Scan and advertise at full speed while this is on screen (held 15 s after, see PowerManager).
@@ -194,6 +194,12 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
             if (lightOn) MaterialTheme.colorScheme.surface else primaryBg,
             if (lightOn) MaterialTheme.colorScheme.onSurface else primaryFg, Modifier.fillMaxWidth().padding(top = 12.dp)) {
             if (lightOn) MoshFlash.stopAsking(peerID) else failed = !MoshFlash.ask(context, peerID, LIGHT_COLOUR)
+        }
+        // Found them: ends the search; leaving the page sends the stop that turns their light off.
+        PillButton("Found $name", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
+            Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            MoshFlash.stopAsking(peerID)
+            onFound()
         }
     }
 }

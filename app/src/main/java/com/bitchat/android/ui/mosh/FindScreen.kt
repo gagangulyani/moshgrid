@@ -1119,7 +1119,7 @@ private fun FindingView(
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
         when {
-            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, Modifier.weight(1f))
+            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = onBack, modifier = Modifier.weight(1f))
             !locationOn -> CentreCard("Your location is off",
                 "Turn it on so MoshGrid can point you to ${if (place) "the meeting point" else name}.",
                 "Turn on location", turnOnLocation, Modifier.weight(1f))

@@ -1260,6 +1260,37 @@ def sc_find_flash(r: Run):
         _internet_only(r, False)
 
 
+def sc_find_found(r: Run):
+    """1.7.5: Found them. A's Finding page for B is close (stand-in readings); A lights up B's phone; B accepts;
+    A taps "Found B": the page closes and B's light goes off."""
+    a, b = r.a, r.b
+    _internet_only(r, True)
+    try:
+        a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List"); time.sleep(1.5)
+        nodes = a.nodes()
+        y = next(((bx[1] + bx[3]) // 2 for t, bx, _ in nodes if t == b.name or t.startswith(b.name + " ")), None)
+        finds = [bx for t, bx, _ in nodes if t == "Find"]
+        r.check("B's row has a Find button", y is not None and bool(finds), [t for t, _, _ in nodes][:30])
+        if y is None or not finds:
+            return
+        hit = min(finds, key=lambda bx: abs((bx[1] + bx[3]) // 2 - y))
+        a.sh(f"input tap {(hit[0] + hit[2]) // 2} {(hit[1] + hit[3]) // 2}"); time.sleep(3)
+        a.hook("close_demo", name=b.name, seconds="60")
+        r.check("A's Finding page is close range", wait(lambda: f"Light up {b.name}'s phone" in a.texts(), 20, 1), a.texts()[:20])
+        r.check("A sees Found B", f"Found {b.name}" in a.texts(), a.texts()[:20])
+        a.tap(f"Light up {b.name}'s phone")
+        r.check("B is asked to flash", wait(lambda: b.hook("flash_state").get("asked") is True, 90, 3))
+        acc = b.hook("flash_accept", peer=a.peer_id)
+        r.check("B flashes", acc.get("accepted") is True and b.hook("flash_state").get("flashing_here") is True, acc)
+        r.check("A taps Found B", a.tap(f"Found {b.name}"))
+        r.check("A's Finding page closes", wait(lambda: f"Found {b.name}" not in a.texts(), 10, 1))
+        r.check("B's light goes off", wait(lambda: b.hook("flash_state").get("flashing_here") is False, 90, 3),
+                b.hook("flash_state"))
+    finally:
+        b.hook("flash_stop")
+        _internet_only(r, False)
+
+
 def sc_find_walk_direction(r: Run):
     """1.7.4: direction from walking. A's Find compass is open; a stand-in compass and walk (debug hook, synthetic
     friend 4 m E, 14 m N of the start) feed B's signal; A finds a direction after the walk and drops it once B's signal stops."""
@@ -1745,6 +1776,7 @@ SCENARIOS = {
     "unread_counts": sc_unread_counts,
     "site_shots": sc_site_shots,
     "find_flash": sc_find_flash,
+    "find_found": sc_find_found,
     "find_walk_direction": sc_find_walk_direction,
     "chat_formatting": sc_chat_formatting,
     "offline_light_map": sc_offline_light_map,
@@ -1867,7 +1899,7 @@ AREAS = [
     (("Group",), ["group_both_ways", "group_ring"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting"),
-     ["location_sharing", "meeting_point_ui", "find_flash", "find_walk_direction", "notification_opens_find"]),
+     ["location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_walk_direction", "notification_opens_find"]),
     (("nostr/", "MessageRouter", "Relay", "Network", "SendRule"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch"]),
