@@ -31,10 +31,34 @@ metres and no arrow; MoshGrid follows that, plus a compass-based direction when 
   (±45°) shows on the circle and on the Find compass (for any friend Bluetooth hears, whatever the band), kept 30 s
   after the last clear answer, or until the recent readings no longer match what the turn measured at the same
   heading by more than 12 dB (they moved). Band changes alone don't clear it: turning your body moves the signal ±10 dB. Said as
-  "probably". Evidence is weak (SpinLoc), hence the wedge and the thresholds.
+  "probably". Evidence is weak (SpinLoc), hence the wedge and the thresholds. Turn readings are only taken while
+  standing (walking changes distance, which a turn would mistake for body shadow), and a turn answer goes stale after
+  2 m of walking.
+- **Direction from walking** (since 1.7.4, `WalkDetector`, `WalkPath`, `WalkTracker`, `WalkBearing`): no turn needed.
+  Walking is told from standing by the accelerometer (spread of its magnitude ≥ 0.8 m/s² over 1.5 s; no permission);
+  while walking, my path advances at 1.2 m/s along the compass heading, but not while turning faster than 60°/s (dancing,
+  turning on the spot). Each reading is placed on the path; readings are pooled per metre walked (median). A fit over a
+  1 m grid within 30 m (distance loss n 2.5 with the phone's strength free, plus body shadow 0–15 dB) gives how likely
+  each spot is. The wedge shows only when 90% of that probability lies within ±45° of one bearing, the noise is never
+  taken below 9 dB, and it is widened by (1+r)/(1−r) when neighbouring readings miss the fit together (fades last
+  metres). Needs at least 10 m of walking with a turn; a straight walk past them gives no answer (left/right mirror).
+  Worked out once a second off the main thread; the wedge re-aims from where I am now. Stress tests on unseen seeds
+  (correlated fades, multipath bursts, uneven pace, phone 30° off the walking line, compass drift 1°/s, friend walking,
+  friend 30–60 m away, shadow only from behind, dancing in place): no shown answer more than 90° off, at most 10% more
+  than 60° off; it answers on about a quarter to a half of such walks. The walk answer wins over a turn answer.
+  The path is relative (metres from where the page opened, never a map position), kept in memory only, and cleared when
+  no Find view is open; field traces report only walking yes/no, metres walked (rounded) and whether there is an answer.
+- **Precise distance (test)** (since 1.7.4, Settings, off by default, only on phones with Wi-Fi Aware and Wi-Fi RTT):
+  while a Finding page is open, Wi-Fi Aware RTT measures the distance to the friend if their phone also has it on, shown
+  as a band ("within 2 m", "about 2 to 5 m", "about 5 to 10 m", "about 10 to 20 m", "more than 20 m") from the median
+  of the last 5 readings, hidden when older than 3 s or when the radio's own spread is over 3 m. With the switch off
+  nothing changes: no ranging, no responder, and the `rtt` capability is not advertised. Publishing asks for ranging
+  only with the switch on, a Finding page open and the RTT hardware; a refused publish is retried without it. A friend
+  who fails 8 times in a row is not tried again until Find closes. Distances stay in memory. Off by default until
+  checked on physical phones (Mesh Lab): research `docs/research/2026-12-03-wifi-aware-rtt.md` (local only).
 - **One line** under the word (`CloseRangeHint`): a problem, then the friend's light, then Next to
-  you, then no signal yet, then the direction, then the trend, then "Turn slowly to find the
-  direction" (for as long as there's a Nearby-or-better signal, a working compass and no direction yet), else "Walk around. The circle fills as you get closer."
+  you, then no signal yet, then the direction, then the trend, then "Walk a few steps or turn slowly to
+  find the direction" (for as long as there's a Nearby-or-better signal, a working compass and no direction yet), else "Walk around. The circle fills as you get closer."
 - **Vibration** while the page is open: a tick every 1.5 s Nearby, 0.8 s Close, two every 1.4 s Next
   to you; none for weak or no signal or while their light is on; follows the phone's touch-vibration setting.
 - **Light up their phone** (below): the one button; pink only; the wire still carries all four colours.
@@ -74,4 +98,6 @@ bytes decode to nothing. 0x4C–0x50 are reserved for Help-nearby. Older apps dr
 - The flash: full screen in the colour, 1 flash per second (photosensitivity limit is 3), steady with
   "remove animations" on; torch with it while the app is on screen; full brightness; Stop ends it.
 - It ends when either side stops, when the seeker leaves close range, or after 10 minutes.
-- Not in this version: Wi-Fi Aware distance (RTT), UWB / Channel Sounding (Android 16 RangingManager).
+- Not in this version: UWB / Channel Sounding (Android 16 RangingManager). UWB needs a new encrypted payload, a
+  runtime permission and either Google Play services (breaks the no-Google reproducible build) or Android 16 only,
+  with no evidence of Pixel–Galaxy ranging in both roles: `docs/research/2026-12-03-uwb-ranging.md` (local only).

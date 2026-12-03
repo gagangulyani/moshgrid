@@ -1,6 +1,23 @@
 {
  "versions": [
   {
+   "version": "1.7.4",
+   "date": "2026-12-03",
+   "highlights": [
+    "Walk a few steps with Find open and a wedge shows which way your friend probably is, no turning needed",
+    "\"Next to you\" now means next to you: signal words set from real radio physics",
+    "The direction stays put while you turn, and shows on the Find compass at any signal strength",
+    "Precise distance (test): on phones that support it, a setting shows about how far a friend is"
+   ],
+   "details": [
+    "Direction from walking: with the Finding page open, MoshGrid follows your steps and the compass and works out where your friend's signal gets stronger. It only shows a wedge when it is sure, so on many walks it will say nothing rather than guess. Your path stays on your phone and is forgotten when you close Find.",
+    "The signal words now follow the physics of two phones' radios: Next to you is about a metre or two, Close about 6 m, Nearby about 10 to 13 m. Before, many phone pairs never reached Next to you even side by side.",
+    "Turning to find the direction is more forgiving: a slow turn works, a phone in power saver works, and your body blocking the signal no longer wipes the answer. A compass that is only a little unsure still counts.",
+    "The Find compass shows the wedge for anyone Bluetooth hears, not only friends who are next to you.",
+    "Precise distance (test) in Settings, off unless you turn it on, on phones with Wi-Fi Aware and Wi-Fi distance measuring: while you're finding a friend whose phone has it on too, the page shows about how far they are, in steps (within 2 m, 2 to 5 m...). It is new and not yet checked on many phones."
+   ]
+  },
+  {
    "version": "1.7.3",
    "date": "2026-12-03",
    "highlights": [
