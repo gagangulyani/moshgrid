@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mesh_lab import Device  # noqa: E402
 
 PKG = "com.moshgrid.android.fieldtest"
-FIELDS = ["raw", "tx", "per_s", "smoothed", "band", "headings", "paired", "sectors_ok", "sector_means", "result", "found"]
+FIELDS = ["raw", "tx", "per_s", "smoothed", "band", "headings", "paired", "sectors_ok", "sector_means", "result", "found", "walking", "walked_m", "walk_answer"]
 
 
 def main() -> None:
@@ -49,7 +49,8 @@ def main() -> None:
             sm = m.get("smoothed")
             print(f"{t:4d}s  raw {m.get('raw')} tx {m.get('tx')} -> {sm and round(sm, 1)} {m.get('band'):<10} "
                   f"{m.get('per_s')}/s  headings {m.get('headings')} paired {m.get('paired')} "
-                  f"dirs {m.get('sectors_ok')}/8 {m.get('sector_means')}  {m.get('result')}", flush=True)
+                  f"dirs {m.get('sectors_ok')}/8 {m.get('sector_means')}  {m.get('result')}  "
+                  f"walk {m.get('walking')} {m.get('walked_m')}m ans {m.get('walk_answer')}", flush=True)
         time.sleep(1)
 
 

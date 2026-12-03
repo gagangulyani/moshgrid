@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Field tests only: Android's footstep sensor, recorded next to our own walk detector. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+
     <application android:networkSecurityConfig="@xml/network_security_config_debug">
         <!-- Debug-only: points Nostr at a local test relay when one was set (see TestRelayProvider). -->
         <provider

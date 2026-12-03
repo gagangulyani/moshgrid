@@ -46,6 +46,7 @@ import java.security.MessageDigest
  * observes state via [AppStateStore] flows (never touches the single-slot mesh delegate).
  */
 object TestHookDriver {
+    private val fieldWatches = HashMap<String, () -> Unit>()
 
     private const val TAG = TestHookReceiver.TAG
 
@@ -476,6 +477,22 @@ object TestHookDriver {
                     .put("sdk", android.os.Build.VERSION.SDK_INT)
             }
             "close_heading" -> ok("close_heading").put("heading", com.bitchat.android.mosh.CloseRangeSignal.lastHeadingForDemo() ?: JSONObject.NULL)
+            // Field test: watch any nearby MoshGrid phone (say the tester's other phone on the real app, not a friend
+            // here) so close_trace reports its signal. Held until close_unwatch_all.
+            "close_watch" -> {
+                val peer = intent.getStringExtra("peer")
+                if (peer.isNullOrBlank()) err("close_watch", "peer missing") else {
+                    synchronized(fieldWatches) { if (peer !in fieldWatches) fieldWatches[peer] = com.bitchat.android.mosh.CloseRangeSignal.watch(peer) }
+                    ok("close_watch").put("watching", fieldWatches.size)
+                }
+            }
+            // Field test away from the computer: a spoken walk recorded on the phone (FieldRecorder).
+            "field_record_start" -> ok("field_record_start").put("session", FieldRecorder.start(context))
+            "field_record_stop" -> { FieldRecorder.stop(); ok("field_record_stop") }
+            "field_record_status" -> ok("field_record_status").put("running", FieldRecorder.isRunning())
+                .put("step", FieldRecorder.currentStep ?: JSONObject.NULL)
+                .put("sessions", org.json.JSONArray(FieldRecorder.dir(context).list()?.sorted() ?: emptyList<String>()))
+            "close_unwatch_all" -> { synchronized(fieldWatches) { fieldWatches.values.forEach { it() }; fieldWatches.clear() }; ok("close_unwatch_all") }
             // Field test (two real phones): what close-range Find sees for each watched friend. Stays on the phone.
             "close_trace" -> {
                 val out = ok("close_trace")
