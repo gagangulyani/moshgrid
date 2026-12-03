@@ -1140,6 +1140,9 @@ private fun FindingView(
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
+        // Stay put (1.7.5): shown on every view, close up and before their first location too.
+        stayLine?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) }
         when {
             closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() }, modifier = Modifier.weight(1f))
             !locationOn -> CentreCard("Your location is off",
@@ -1187,8 +1190,6 @@ private fun FindingView(
                         },
                         fontSize = 15.sp, color = if (stale) amberText() else soft, textAlign = TextAlign.Center,
                     )
-                    stayLine?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 6.dp)) }
                     if (heading == null && !close) {
                         Text(if (compass.available) "Hold your phone flat to point the arrow the way you face."
                             else "No compass on this phone: the arrow points as if up is north.",

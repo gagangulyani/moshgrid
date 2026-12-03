@@ -527,7 +527,7 @@ object TestHookDriver {
             "flash_state" -> {
                 val peer = intent.getStringExtra("peer") ?: ""
                 val nm = context.getSystemService(android.app.NotificationManager::class.java)
-                val asked = nm?.activeNotifications?.any { it.notification.channelId == com.bitchat.android.mosh.MoshFlash.CHANNEL_ID } == true
+                val asked = nm?.activeNotifications?.any { it.notification.channelId in setOf(com.bitchat.android.mosh.MoshFlash.CHANNEL_ID, com.bitchat.android.mosh.MoshFlash.CALL_CHANNEL_ID) } == true
                 val active = com.bitchat.android.mosh.MoshFlash.active.value
                 ok("flash_state").put("asked", asked).put("flashing_here", active != null)
                     .put("out", com.bitchat.android.mosh.MoshFlash.outgoing.value[peer]?.state?.name ?: "")
