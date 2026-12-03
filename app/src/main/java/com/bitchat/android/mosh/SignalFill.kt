@@ -7,10 +7,12 @@ package com.bitchat.android.mosh
 object SignalFill {
     private data class Step(val from: Double, val to: Double, val lowDbm: Double, val highDbm: Double)
 
+    // The same edges as the words (SignalTrend), so circle and word never disagree.
+    private fun edge(b: SignalBand) = SignalTrend.edge(b)!!
     private val steps = mapOf(
-        SignalBand.WEAK to Step(0.08, 0.25, -100.0, -86.0),
-        SignalBand.NEARBY to Step(0.25, 0.5, -86.0, -74.0),
-        SignalBand.CLOSE to Step(0.5, 0.8, -74.0, -62.0),
+        SignalBand.WEAK to Step(0.08, 0.25, SignalTrend.FLOOR_DBM, edge(SignalBand.NEARBY)),
+        SignalBand.NEARBY to Step(0.25, 0.5, edge(SignalBand.NEARBY), edge(SignalBand.CLOSE)),
+        SignalBand.CLOSE to Step(0.5, 0.8, edge(SignalBand.CLOSE), edge(SignalBand.VERY_CLOSE)),
     )
 
     fun of(band: SignalBand, smoothedDbm: Double?): Double = when (band) {

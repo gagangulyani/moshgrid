@@ -19,16 +19,30 @@ class SignalTrendTest {
 
     @Test fun `one spike does not change the band`() {
         val t = SignalTrend()
-        val end = feed(t, List(10) { -80 } + listOf(-45) + List(2) { -80 })
+        val end = feed(t, List(10) { -85 } + listOf(-45) + List(2) { -85 })
         assertEquals(SignalBand.NEARBY, t.band(end))
     }
 
     @Test fun `band does not flicker at the edge`() {
         val t = SignalTrend()
-        var end = feed(t, List(15) { -60 })
+        var end = feed(t, List(15) { -66 })
         assertEquals(SignalBand.VERY_CLOSE, t.band(end))
-        end = feed(t, List(30) { i -> if (i % 2 == 0) -63 else -64 }, startMs = end + 200)
+        end = feed(t, List(30) { i -> if (i % 2 == 0) -69 else -70 }, startMs = end + 200)
         assertEquals(SignalBand.VERY_CLOSE, t.band(end))
+    }
+
+    // Physics (plan revision 4): -7 dBm transmitter, ~40 dB free-space loss at 1 m, 5-10 dB antenna/hand loss each
+    // end: about -57 to -67 dBm at 1 m. A phone pair at the weak end, 30-50 cm apart, reads about -64 to -66.
+    @Test fun `right next to a weak phone pair is next to you`() {
+        val t = SignalTrend()
+        assertEquals(SignalBand.VERY_CLOSE, t.band(feed(t, List(15) { -66 })))
+    }
+
+    @Test fun `bands follow distance`() {
+        mapOf(-75 to SignalBand.CLOSE, -85 to SignalBand.NEARBY, -95 to SignalBand.WEAK).forEach { (dbm, band) ->
+            val t = SignalTrend()
+            assertEquals("$dbm", band, t.band(feed(t, List(15) { dbm })))
+        }
     }
 
     @Test fun `walking towards is warmer`() {

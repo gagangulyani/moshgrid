@@ -49,4 +49,19 @@ class CloseRangeHintTest {
         assertTrue(h.warn)
         assertFalse(hint().warn)
     }
+
+    // Revision 4: the turn hint stayed 12 s and then vanished, leaving only "Close" with no way to get a direction.
+    @Test fun `asks to turn for as long as a direction would help`() {
+        listOf(SignalBand.NEARBY, SignalBand.CLOSE).forEach {
+            assertTrue(it.name, CloseRangeHint.askTurn(compassUsable = true, hasDirection = false, band = it))
+        }
+    }
+
+    @Test fun `does not ask to turn without a compass, with a direction, or without a usable signal`() {
+        assertFalse(CloseRangeHint.askTurn(compassUsable = false, hasDirection = false, band = SignalBand.CLOSE))
+        assertFalse(CloseRangeHint.askTurn(compassUsable = true, hasDirection = true, band = SignalBand.CLOSE))
+        listOf(SignalBand.WEAK, SignalBand.NONE).forEach {
+            assertFalse(it.name, CloseRangeHint.askTurn(compassUsable = true, hasDirection = false, band = it))
+        }
+    }
 }

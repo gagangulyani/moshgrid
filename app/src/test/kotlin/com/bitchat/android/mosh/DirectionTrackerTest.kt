@@ -54,4 +54,31 @@ class DirectionTrackerTest {
         assertNull(d.direction(t, SignalBand.CLOSE))
         assertEquals(0, d.headingCount())
     }
+
+    /** A slow turn over [ms] with headings every 50 ms and a reading only every [readingMs] (friend in power saver). */
+    private fun sparseTurn(d: DirectionTracker, peak: Double, degrees: Double, ms: Long, readingMs: Long = 1_000): Long {
+        var t = 0L
+        while (t <= ms) {
+            val h = degrees * t / ms
+            d.onHeading(t, h)
+            if (t % readingMs == 0L) d.onSample(SignalSample(t + 20, (-70 + 10 * Math.cos(Math.toRadians(h - peak))).toInt()))
+            t += 50
+        }
+        return t
+    }
+
+    // Revision 4: "turn slowly" taken literally (a full circle in 40 s), with a friend in power saver (one reading a
+    // second) must still find them; the 20 s window only ever saw half the circle.
+    @Test fun `a very slow turn still finds them`() {
+        val d = DirectionTracker()
+        val end = sparseTurn(d, 150.0, 360.0, 40_000)
+        val deg = d.direction(end, SignalBand.CLOSE)
+        assertTrue("got $deg", deg != null && gap(deg, 150.0) <= 30)
+    }
+
+    @Test fun `half a turn is not enough`() {
+        val d = DirectionTracker()
+        val end = sparseTurn(d, 90.0, 180.0, 15_000)
+        assertNull(d.direction(end, SignalBand.CLOSE))
+    }
 }

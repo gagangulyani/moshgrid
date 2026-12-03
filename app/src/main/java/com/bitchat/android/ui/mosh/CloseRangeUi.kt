@@ -70,7 +70,6 @@ private const val LIGHT_COLOUR = FindFlash.PINK
 private const val LIGHT_COLOUR_NAME = "pink"
 private const val NO_ANSWER_MS = 120_000L
 /** "Turn slowly to find the direction" is offered once, for this long after a signal first shows. */
-private const val ASK_TURN_MS = 12_000L
 
 /** Live signal reading for [peerID] while the Find page is open for them, refreshed twice a second. */
 @Composable
@@ -109,7 +108,7 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
     }
     // The compass feeds the direction estimate, only while it is sure of itself.
     val heading by rememberUpdatedState(compass.headingDeg)
-    val compassSure by rememberUpdatedState(compass.available && !compass.needsCalibration)
+    val compassSure by rememberUpdatedState(compass.available && !compass.unreliable)
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     // Recent headings: while the phone turns fast the body shadow changes, not the distance, so no trend then.
     val headings = remember { ArrayDeque<Pair<Long, Double>>() }
@@ -123,8 +122,6 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
         }
     }
     val band = reading?.band ?: SignalBand.NONE
-    var firstSignalAt by remember { mutableStateOf<Long?>(null) }
-    if (band != SignalBand.NONE && firstSignalAt == null) firstSignalAt = now
     val direction = reading?.directionDeg?.takeIf { compassSure && heading != null }
     val outgoing by MoshFlash.outgoing.collectAsState()
     val mine = outgoing[peerID]
@@ -133,7 +130,7 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
     val wall = System.currentTimeMillis()
     val hint = CloseRangeHint.of(
         name, band, reading?.trend?.words?.takeIf { !com.bitchat.android.mosh.turningFast(headings.toList(), now) }, pointing = direction != null,
-        askTurn = compassSure && direction == null && band != SignalBand.WEAK && (firstSignalAt?.let { now - it < ASK_TURN_MS } ?: false),
+        askTurn = CloseRangeHint.askTurn(compassSure, direction != null, band),
         light = mine?.state, lightColour = LIGHT_COLOUR_NAME,
         noAnswer = mine?.state == MoshFlash.OutState.ASKING && wall - mine.startedMs > NO_ANSWER_MS,
         failed = failed && mine == null,
@@ -261,7 +258,7 @@ internal fun rememberNextToYou(peerIDs: List<String>): Set<String> {
 internal fun rememberCloseDirections(peerIDs: List<String>, compass: Compass): Map<String, Double> {
     var dirs by remember { mutableStateOf(emptyMap<String, Double>()) }
     val heading by rememberUpdatedState(compass.headingDeg)
-    val sure by rememberUpdatedState(compass.available && !compass.needsCalibration)
+    val sure by rememberUpdatedState(compass.available && !compass.unreliable)
     val key = peerIDs.sorted().joinToString(",")
     DisposableEffect(key) {
         val stops = peerIDs.map { CloseRangeSignal.watch(it) }

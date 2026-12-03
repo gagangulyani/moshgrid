@@ -7,6 +7,10 @@ package com.bitchat.android.mosh
 object CloseRangeHint {
     data class Hint(val text: String, val warn: Boolean = false)
 
+    /** Ask for a slow turn while it can still find a direction: a working compass, none found yet, a usable signal. */
+    fun askTurn(compassUsable: Boolean, hasDirection: Boolean, band: SignalBand): Boolean =
+        compassUsable && !hasDirection && (band == SignalBand.NEARBY || band == SignalBand.CLOSE || band == SignalBand.VERY_CLOSE)
+
     fun of(
         name: String, band: SignalBand, trend: String?, pointing: Boolean, askTurn: Boolean,
         light: MoshFlash.OutState?, lightColour: String, noAnswer: Boolean, failed: Boolean,

@@ -12,7 +12,11 @@ metres and no arrow; MoshGrid follows that, plus a compass-based direction when 
 
 - **Signal band**, never metres: "Next to you", "Close", "Nearby", "Weak signal", "No signal". Median
   of the readings from the last 2.5 s (by time: in a crowd readings fall to about 1 a second), then a
-  moving average, 3 dB hysteresis. Edges −62, −74, −86 dBm at the reference transmit level (to be tuned).
+  moving average, 3 dB hysteresis. Edges −68, −80, −90 dBm at the reference transmit level, from the
+  physics (since 1.7.4): about 40 dB free-space loss at 1 m plus 5–10 dB antenna and hand loss at each
+  end puts two phones 1 m apart at about −57 to −67 dBm. So "Next to you" is within about 1 m for the
+  weakest phone pairs, 2 m typical, 4 m for the strongest; Close about 6 m; Nearby about 10–13 m. The
+  old −62 edge was the typical 1 m reading, so many pairs never reached it even side by side.
 - **The signal circle** (`SignalFill`): a circle in the friend's colour fills as the signal gets
   stronger, in steps that match the words (weak up to 25%, Nearby to 50%, Close to 80%), moving only
   inside its step. No signal yet: an empty dashed circle that pulses.
@@ -21,13 +25,14 @@ metres and no arrow; MoshGrid follows that, plus a compass-based direction when 
 - **Getting warmer / colder**: only on a change of 5 dB or more that holds for the last two readings,
   with at least 5 readings in the 3 s window (RSSI noise is 6–10 dB).
 - **Direction** (`DirectionTracker`): no separate mode. While the page is open each reading is paired
-  with the compass heading when it arrived (last 20 s; no headings while the compass is unsure). Once a
+  with the compass heading when it arrived (last 30 s, so a slow full turn fits; no headings only while the compass is unreliable: a
+  low-accuracy compass, 10–30° off, still fits inside the ±45° wedge, and the page still asks for a figure of 8). Once a
   slow turn has covered 6 of 8 directions and the best beats the opposite side by 8 dB, a wide wedge
   (±45°) shows on the circle and on the Find compass, kept 30 s or until the band changes. Said as
   "probably". Evidence is weak (SpinLoc), hence the wedge and the thresholds.
 - **One line** under the word (`CloseRangeHint`): a problem, then the friend's light, then Next to
   you, then no signal yet, then the direction, then the trend, then "Turn slowly to find the
-  direction" (once), else "Walk around. The circle fills as you get closer."
+  direction" (for as long as there's a Nearby-or-better signal, a working compass and no direction yet), else "Walk around. The circle fills as you get closer."
 - **Vibration** while the page is open: a tick every 1.5 s Nearby, 0.8 s Close, two every 1.4 s Next
   to you; none for weak or no signal or while their light is on; follows the phone's touch-vibration setting.
 - **Light up their phone** (below): the one button; pink only; the wire still carries all four colours.

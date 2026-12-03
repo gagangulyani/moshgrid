@@ -1246,7 +1246,8 @@ private fun vibrate(context: Context) {
     } else v.vibrate(longArrayOf(0, 300, 150, 300), -1)
 }
 
-internal data class Compass(val headingDeg: Double?, val available: Boolean, val needsCalibration: Boolean)
+/** [unreliable]: too unsure even for the ±45° direction wedge (needsCalibration alone still allows it). */
+internal data class Compass(val headingDeg: Double?, val available: Boolean, val needsCalibration: Boolean, val unreliable: Boolean = false)
 
 /**
  * Where the phone points (0 = north). Rotation vector first, then the magnetometer-only rotation
@@ -1267,14 +1268,14 @@ internal fun rememberHeading(): Compass {
         val available = rotation != null || (accel != null && magnet != null)
         compass = Compass(null, available, needsCalibration = false)
         val r = FloatArray(9); val gravity = FloatArray(3); val field = FloatArray(3)
-        var haveGravity = false; var unreliable = false
+        var haveGravity = false; var calibrate = false; var unreliable = false
         var sx = 0.0; var sy = 0.0; var smoothed = false
         fun update() {
             val h = headingFromRotationMatrix(r)
             if (h == null) { compass = compass.copy(headingDeg = null); return }
             val x = Math.cos(Math.toRadians(h)); val y = Math.sin(Math.toRadians(h))
             if (!smoothed) { sx = x; sy = y; smoothed = true } else { sx += 0.25 * (x - sx); sy += 0.25 * (y - sy) }
-            compass = Compass((Math.toDegrees(Math.atan2(sy, sx)) + 360) % 360, available, unreliable)
+            compass = Compass((Math.toDegrees(Math.atan2(sy, sx)) + 360) % 360, available, calibrate, unreliable)
         }
         val listener = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
@@ -1291,7 +1292,8 @@ internal fun rememberHeading(): Compass {
             }
             override fun onAccuracyChanged(s: Sensor?, accuracy: Int) {
                 if (s?.type == Sensor.TYPE_MAGNETIC_FIELD || s?.type == rotation?.type) {
-                    unreliable = accuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW
+                    calibrate = com.bitchat.android.mosh.HeadingAccuracy.needsCalibration(accuracy)
+                    unreliable = !com.bitchat.android.mosh.HeadingAccuracy.usableForDirection(accuracy)
                 }
             }
         }

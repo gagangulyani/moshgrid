@@ -86,8 +86,18 @@ class SignalTrend {
         const val HISTORY_MS = 10_000L
         const val TREND_DB = 5.0
         const val HYSTERESIS_DB = 3.0
-        /** Lower edge of each band, strongest first. Tune after the two-phone walk test. */
-        private val EDGES = listOf(SignalBand.VERY_CLOSE to -62.0, SignalBand.CLOSE to -74.0, SignalBand.NEARBY to -86.0)
+        /**
+         * Lower edge of each band, strongest first, in dBm corrected to a -7 dBm transmitter. From the physics
+         * (plan revision 4): ~40 dB free-space loss at 1 m plus 5-10 dB antenna/hand loss at each end puts 1 m at
+         * about -57 to -67 dBm. Next to you: within ~1 m for the weakest phone pairs, ~2 m typical, ~4 m strongest.
+         * Close: ~6 m typical. Nearby: ~10-13 m. Weak: further, or many bodies in the way.
+         */
+        private val EDGES = listOf(SignalBand.VERY_CLOSE to -68.0, SignalBand.CLOSE to -80.0, SignalBand.NEARBY to -90.0)
+        /** Weakest reading still worth showing as Weak. */
+        const val FLOOR_DBM = -100.0
+
+        /** The band's lower edge (dBm), or null for bands without one. */
+        fun edge(band: SignalBand): Double? = EDGES.firstOrNull { it.first == band }?.second
 
         /** Up a band as soon as the edge is reached; down only once 3 dB past it, so words don't flicker. */
         internal fun nextBand(current: SignalBand, smoothed: Double): SignalBand {
@@ -209,7 +219,8 @@ class DirectionTracker {
     }
 
     companion object {
-        const val WINDOW_MS = 20_000L
+        // A slow full turn takes 30-40 s; the window must hold most of it (plan revision 4).
+        const val WINDOW_MS = 30_000L
         const val KEEP_MS = 30_000L
     }
 }
@@ -311,4 +322,13 @@ fun turningFast(headings: List<Pair<Long, Double>>, nowMs: Long, degPerSec: Doub
     recent.zipWithNext { a, b -> turned += kotlin.math.abs(((b.second - a.second + 540) % 360) - 180) }
     val seconds = (recent.last().first - recent.first().first).coerceAtLeast(1) / 1000.0
     return turned / seconds > degPerSec
+}
+
+/** What the compass's reported accuracy allows (Android's SENSOR_STATUS_* levels: 0 unreliable .. 3 high). */
+object HeadingAccuracy {
+    /** The ±45° direction wedge tolerates a low-accuracy compass (10-30° off); only an unreliable one is ignored. */
+    fun usableForDirection(accuracy: Int): Boolean = accuracy > android.hardware.SensorManager.SENSOR_STATUS_UNRELIABLE
+
+    /** Low or worse: worth asking for a figure of 8. */
+    fun needsCalibration(accuracy: Int): Boolean = accuracy <= android.hardware.SensorManager.SENSOR_STATUS_ACCURACY_LOW
 }

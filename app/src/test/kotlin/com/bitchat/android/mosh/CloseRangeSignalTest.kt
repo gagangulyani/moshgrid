@@ -46,8 +46,8 @@ class CloseRangeSignalTest {
     @Test fun `a louder transmit level is not mistaken for getting closer`() {
         CloseRangeSignal.watch(priya)
         // Friend's phone at -15 dBm TX (power saver), then switches to +1 dBm (performance): +16 dB raw, same place.
-        var end = feed(-86, -15, 0, n = 30)
-        end = feed(-70, 1, end + 200, n = 30)
+        var end = feed(-92, -15, 0, n = 30)
+        end = feed(-76, 1, end + 200, n = 30)
         val r = CloseRangeSignal.reading(priya, end)!!
         assertEquals(Trend.STEADY, r.trend)
         assertEquals(SignalBand.NEARBY, r.band)
