@@ -297,7 +297,7 @@ internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
         is Scan.Socials -> SocialsCardSheet(r.card, savedAt = null, onDismiss = done)
         is Scan.Friend -> ScannedFriendSheet(r.qr, onAdd = {
             val ok = chatViewModel.addFriendFromQr(r.qr)
-            if (ok) friendAddedHaptic(view)
+            if (ok) { friendAddedHaptic(view); com.bitchat.android.mosh.JustAdded.mark(r.qr.noiseKeyHex, r.qr.nickname) }
             Toast.makeText(context, if (ok) "Added ${r.qr.nickname}. They'll see a request to add you back." else
                 "Couldn't reach ${r.qr.nickname}. Turn on Bluetooth or Internet and scan again.", Toast.LENGTH_LONG).show()
             done()

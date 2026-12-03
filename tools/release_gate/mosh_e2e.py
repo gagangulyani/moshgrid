@@ -1337,6 +1337,7 @@ def sc_qr_add_over_internet(r: Run):
         time.sleep(2)
         r.check("A taps Add back", a.tap("Add back"))
         r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
+        r.check("A lands on Chats with B highlighted (1.7.5)", wait(lambda: "Just added. Say hi!" in a.texts(), 15, 1), a.texts()[:15])
         r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
         r.check("no Verified notification on either phone",
                 not any(x in p.sh("dumpsys notification --noredact") for p in (a, b) for x in ("Mutual verification", "You verified")))

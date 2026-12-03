@@ -117,6 +117,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     }
     val goPeople = { showHelp = false; page = null; groupOpen = null; tab = HomeTab.PEOPLE }
     LaunchedEffect(openFriends) { if (openFriends != null) goPeople() }
+    // After I add someone (1.7.5): Chats, with them highlighted. Not on a later recomposition of an old add.
+    val justAdded by com.bitchat.android.mosh.JustAdded.added.collectAsState()
+    LaunchedEffect(justAdded?.seq) { if (justAdded != null) { showHelp = false; page = null; groupOpen = null; tab = HomeTab.CHATS } }
     val openCode by PeopleRequests.openFriendCode.collectAsState()
     LaunchedEffect(openCode) { if (openCode) { PeopleRequests.openFriendCode.value = false; tab = HomeTab.PEOPLE; codeScan = false; page = Page.FRIEND_CODE } }
     // Friend to focus on Find, from a tapped Help notification. Cleared when Find is opened by hand.

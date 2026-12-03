@@ -233,7 +233,10 @@ internal fun RequestRow(r: InviteRequest) {
             Text((if (r.inPerson) "Scanned your code" else "Used your invite link") + " · $ago", fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1)
         }
         var confirm by remember(r.noiseKeyHex) { mutableStateOf(false) }
-        val accept = { friendAddedHaptic(view); scope.launch { withContext(Dispatchers.IO) { MoshInvites.accept(context, r) } }; Unit }
+        val accept = { friendAddedHaptic(view); scope.launch {
+            if (withContext(Dispatchers.IO) { MoshInvites.accept(context, r) })
+                com.bitchat.android.mosh.JustAdded.mark(r.noiseKeyHex, r.name.takeUnless { it == com.bitchat.android.mosh.InviteBook.UNKNOWN_NAME } ?: "")
+        }; Unit }
         if (confirm) {
             // Anyone nearby can claim "added you" over Bluetooth; adding back shares my location and Alerts.
             val sameName = com.bitchat.android.mosh.MoshRuntime.friends.friends().any { it.displayName.equals(r.name, ignoreCase = true) }
@@ -324,6 +327,7 @@ fun OpenedInviteDialog() {
             if (!expired && MoshRuntime.prefs.internet) TextButton(onClick = {
                 scope.launch {
                     val r = withContext(Dispatchers.IO) { MoshInvites.sendRequest(context, l) }
+                    if (r == MoshInvites.SendResult.Sent) com.bitchat.android.mosh.JustAdded.mark(l.noiseKeyHex, l.name)
                     Toast.makeText(context, when (r) {
                         MoshInvites.SendResult.Sent -> "Request sent. ${l.name} shows as waiting until they accept."
                         MoshInvites.SendResult.AlreadyFriends -> "You're already friends."

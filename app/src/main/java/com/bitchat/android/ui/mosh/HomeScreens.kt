@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -171,6 +172,7 @@ private data class ChatRow(
     /** A group chat: [peerID] holds the group id. */
     val isGroup: Boolean = false,
     val sender: String? = null,
+    val noiseKeyHex: String = "",
 )
 
 /** Home: MoshGrid title, network button, ⋮ menu, search, one row per friend, and the add-friend button. */
@@ -190,6 +192,9 @@ fun ChatsHome(
     val conversations by chatViewModel.conversations.collectAsState()
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     LaunchedEffect(Unit) { while (true) { delay(5_000); friends = MoshRuntime.friends.friends() } }
+    // Someone I just added (1.7.5): their row is highlighted at the top of the list and scrolled into view.
+    val justAdded by com.bitchat.android.mosh.JustAdded.added.collectAsState()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var query by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     // Long-pressed chat (WhatsApp-style actions) and the action waiting for a yes.
@@ -212,8 +217,19 @@ fun ChatsHome(
     val shown = rows.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
         .filter { when (chip) { 1 -> it.unread > 0; 2 -> !it.isGroup && isClose(it.peerID); 3 -> it.isGroup; else -> true } }
 
+    val highlightKey = justAdded?.takeIf { com.bitchat.android.mosh.JustAdded.current() != null }?.noiseKeyHex
+    LaunchedEffect(justAdded?.seq) {
+        if (justAdded == null) return@LaunchedEffect
+        friends = MoshRuntime.friends.friends()
+        query = ""; chip = 0
+        delay(300)
+        val i = shown.indexOfFirst { !it.isGroup && it.noiseKeyHex == justAdded?.noiseKeyHex }
+        if (i >= 0) listState.animateScrollToItem(i + 1)
+        delay(com.bitchat.android.mosh.JustAdded.SHOW_MS)
+        com.bitchat.android.mosh.JustAdded.dismiss()
+    }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -269,7 +285,15 @@ fun ChatsHome(
                 }
             }
             items(shown, key = { (if (it.isGroup) "g:" else "p:") + it.peerID }) { r ->
-                ChatRowItem(r, onLongClick = if (r.isGroup) null else ({ held = r })) { if (r.isGroup) onOpenGroup(r.peerID) else onOpenChat(r.peerID) }
+                val lit = !r.isGroup && highlightKey != null && r.noiseKeyHex == highlightKey
+                Column(if (lit) Modifier.background(cs.primaryContainer).semantics { stateDescription = "Just added" } else Modifier) {
+                    if (lit) Text("Just added. Say hi!", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer,
+                        modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+                    ChatRowItem(r, onLongClick = if (r.isGroup) null else ({ held = r })) {
+                        if (lit) com.bitchat.android.mosh.JustAdded.dismiss()
+                        if (r.isGroup) onOpenGroup(r.peerID) else onOpenChat(r.peerID)
+                    }
+                }
             }
             if (rows.isNotEmpty() && shown.isEmpty()) {
                 item {
@@ -349,7 +373,8 @@ private fun buildRows(friends: List<com.bitchat.android.mosh.Friend>, conversati
         val canonical = runCatching { ContactDirectory.canonicalConversationId(f.peerID) }.getOrDefault(f.peerID)
         val c = conversations.firstOrNull { it.conversationID == canonical || it.conversationID == f.peerID || f.peerID in it.identityAliases }
         ChatRow(f.peerID, c?.conversationID ?: canonical, f.displayName, f.status == FriendStatus.FRIEND,
-            c?.latestMessagePreview, c?.latestMessageIsOutgoing == true, c?.latestDeliveryStatus, c?.latestMessageAt ?: 0L, c?.unreadCount ?: 0)
+            c?.latestMessagePreview, c?.latestMessageIsOutgoing == true, c?.latestDeliveryStatus, c?.latestMessageAt ?: 0L, c?.unreadCount ?: 0,
+            noiseKeyHex = f.noiseKeyHex.lowercase())
     }
     // Talked-to friends first, newest on top; the rest by name.
     return rows.sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
