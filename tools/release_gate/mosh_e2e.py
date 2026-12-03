@@ -1084,10 +1084,18 @@ def _screen_on(p) -> bool:
 
 
 def _ring_record(p: "Phone") -> str:
-    """The ring notification's entry in the notification dump ('' if none)."""
+    """The ring notification's entry in the notification dump ('' if none). Skips the group summary Android
+    adds once an app shows several notifications (it is on the same channel but is not the ring)."""
     out = p.sh("dumpsys notification --noredact")
+    first = ""
     i = out.find("channel=mosh_ring")
-    return out[i:i + 3000] if i >= 0 else ""
+    while i >= 0:
+        rec = out[i:i + 3000]
+        if "GROUP_SUMMARY" not in rec.split("\n", 1)[0]:
+            return rec
+        first = first or rec
+        i = out.find("channel=mosh_ring", i + 1)
+    return first
 
 
 def sc_ring_in_use(r: Run):
