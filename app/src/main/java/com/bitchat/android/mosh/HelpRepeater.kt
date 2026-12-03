@@ -54,6 +54,7 @@ class HelpRepeater(
         this.note = note.take(MoshCodec.MAX_NOTE_BYTES)
         save()
         sendNow()
+        LocationSharer.retuneNow()   // fixes every 15 s while Help is on, even on a still phone
         return id
     }
 

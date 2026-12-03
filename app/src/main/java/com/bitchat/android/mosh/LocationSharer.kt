@@ -21,18 +21,59 @@ class LocationSharer(private val context: Context) : LocationListener {
     @Volatile private var running = false
     private var deniedLogged = false
 
-    /** Safe to call again and again: the ticker retries every minute until permission is granted. */
+    // 1.7.5 battery: ask less often while the phone is still ([LocationCadence]).
+    private val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+    private val motion = sensors?.getDefaultSensor(android.hardware.Sensor.TYPE_SIGNIFICANT_MOTION)
+    private val cadence = LocationCadence(motionSensor = motion != null, startedAtMs = System.currentTimeMillis())
+    private var intervalMs = 0L
+    private val motionListener = object : android.hardware.TriggerEventListener() {
+        override fun onTrigger(event: android.hardware.TriggerEvent?) {
+            cadence.onMotion(System.currentTimeMillis())
+            armMotion()   // a trigger sensor fires once; ask again
+            retune()
+        }
+    }
+
+    private fun armMotion() { runCatching { if (motion != null) sensors?.requestTriggerSensor(motionListener, motion) } }
+
+    private fun wantedIntervalMs(): Long = cadence.intervalMs(System.currentTimeMillis(),
+        helpOn = MoshRuntime.isInitialised && MoshRuntime.help.activeAlertId != null,
+        beingFound = System.currentTimeMillis() < fastUntilMs)
+
+    /** Re-asks Android at the right pace when it changed (moving, still, Help, a friend finding me). */
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun retune() {
+        if (!running) return
+        val want = wantedIntervalMs()
+        if (want == intervalMs) return
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        try {
+            lm.removeUpdates(this)
+            request(lm, want)
+        } catch (_: SecurityException) { running = false }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun request(lm: LocationManager, every: Long) {
+        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            if (lm.allProviders.contains(provider)) {
+                lm.requestLocationUpdates(provider, every, 0f, this, Looper.getMainLooper())
+            }
+        }
+        intervalMs = every
+    }
+
+    /** Safe to call again and again: the ticker retries every minute until permission is granted, and retunes. */
     @SuppressLint("MissingPermission")
     @Synchronized
     fun start() {
-        if (running) return
+        instance = this
+        if (running) { retune(); return }
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
         try {
-            for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
-                if (lm.allProviders.contains(provider)) {
-                    lm.requestLocationUpdates(provider, UPDATE_INTERVAL_MS, 0f, this, Looper.getMainLooper())
-                }
-            }
+            request(lm, wantedIntervalMs())
+            armMotion()
             running = true
             deniedLogged = false
             // A fresh fix can take minutes in a crowd. Start from the newest position Android already has
@@ -58,7 +99,9 @@ class LocationSharer(private val context: Context) : LocationListener {
     fun stop() {
         if (!running) return
         (context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager)?.removeUpdates(this)
+        runCatching { if (motion != null) sensors?.cancelTriggerSensor(motionListener, motion) }
         running = false
+        intervalMs = 0L
     }
 
     override fun onLocationChanged(location: Location) {
@@ -101,6 +144,16 @@ class LocationSharer(private val context: Context) : LocationListener {
 
     companion object {
         private const val TAG = "LocationSharer"
-        const val UPDATE_INTERVAL_MS = 15_000L
+        const val UPDATE_INTERVAL_MS = LocationCadence.MOVING_MS
+
+        @Volatile private var instance: LocationSharer? = null
+        /** Until when a friend is finding me and I said I'd stay put: fixes every few seconds (1.7.5). */
+        @Volatile var fastUntilMs: Long = 0L
+            private set
+
+        fun beFoundUntil(untilMs: Long) { fastUntilMs = untilMs; instance?.retune() }
+
+        /** My Help went on or off: change pace now, not at the next minute's tick. */
+        fun retuneNow() { instance?.retune() }
     }
 }
