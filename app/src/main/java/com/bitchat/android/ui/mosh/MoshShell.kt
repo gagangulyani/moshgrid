@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
@@ -65,7 +67,7 @@ import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.ui.ChatViewModel
 
 /** Pages opened from home (⋮ menu, network button, You), shown full screen with a back arrow. */
-private enum class Page { ADD_FRIEND, FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, REPORT, ABOUT, LINKS, MET, BROADCAST }
+private enum class Page { ADD_FRIEND, FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, REPORT, ABOUT, LINKS, MET, BROADCAST }
 
 /** How loud an in-app banner is: Help is solid red, problems are amber, the rest are plain tiles. */
 private enum class Tone { HELP, WARN, INFO }
@@ -250,7 +252,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             page == Page.NETWORK -> MoshPage("Network", { page = null }) { NetworkScreen(chatViewModel) }
             page == Page.LOCATION -> MoshPage("Location", { page = null }) { LocationPage() }
             page == Page.MAPS -> MoshPage("Offline maps", { page = null }) { OfflineMapsScreen() }
-            page == Page.PROBLEMS -> MoshPage("Crash reports", { page = null }) { ProblemsPage() }
+            page == Page.PROBLEMS -> MoshPage("Help improve MoshGrid", { page = null }) { ProblemsPage() }
+            page == Page.PREFERENCES -> MoshPage("Preferences", { page = null }) { PreferencesPage() }
             page == Page.REPORT -> MoshPage("Report a problem", { page = null }) { ReportPage() }
             page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage(onReport = { page = Page.REPORT }) }
             page == Page.LINKS -> MoshPage("My links", { page = null }) { EditLinksPage() }
@@ -302,6 +305,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             onMaps = { page = Page.MAPS },
                             onNetwork = { page = Page.NETWORK },
                             onProblems = { page = Page.PROBLEMS },
+                            onPreferences = { page = Page.PREFERENCES },
                             onReport = { page = Page.REPORT },
                             onAbout = { page = Page.ABOUT },
                             onErase = { chatViewModel.panicClearAllData() },
@@ -373,7 +377,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
 @Composable
 private fun YouScreen(
     name: String, onMyCode: () -> Unit, onFriends: () -> Unit, onLocation: () -> Unit, onMaps: () -> Unit,
-    onNetwork: () -> Unit, onProblems: () -> Unit, onReport: () -> Unit, onAbout: () -> Unit, onErase: () -> Unit,
+    onNetwork: () -> Unit, onProblems: () -> Unit, onPreferences: () -> Unit, onReport: () -> Unit, onAbout: () -> Unit, onErase: () -> Unit,
 ) {
     val prefs = MoshRuntime.prefs
     val cs = MaterialTheme.colorScheme
@@ -395,7 +399,8 @@ private fun YouScreen(
                 androidx.compose.material3.Icon(Icons.Outlined.QrCode2, contentDescription = null, tint = cs.primary,
                     modifier = Modifier.size(28.dp))
             }
-            Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            // 1.7.5: three short groups instead of one long list; switches live on each topic's page.
+            YouSection("Friends and finding") {
                 MoshActionRow("People", when {
                     friends.isEmpty() -> "Nobody yet"
                     waiting == 0 -> "$mutual ${if (mutual == 1) "friend" else "friends"}"
@@ -408,53 +413,83 @@ private fun YouScreen(
                 val saved = com.bitchat.android.mosh.OfflineMaps.maps.collectAsState().value.size
                 MoshActionRow("Offline maps", if (saved == 0) "Save a street map for when there's no signal"
                     else "$saved saved on this phone", Icons.Outlined.Map, onMaps)
+            }
+            YouSection("This phone") {
                 val net = rememberNetState()
                 MoshActionRow("Network", listOf(
                     "Bluetooth " + if (prefs.bluetooth) "on" else "off",
                     when (net) { NetState.OFF -> "Internet off"; NetState.OFFLINE -> "No internet"; NetState.CONNECTING -> "Connecting…"
                         else -> "Relay connected" },
                 ).joinToString(" · "), Icons.Outlined.SignalCellularAlt, onNetwork)
-                MoshActionRow("Crash reports", if (prefs.monitoringOptIn) "On" else "Off", Icons.Outlined.BugReport, onProblems)
+                val theme by com.bitchat.android.ui.theme.ThemePreferenceManager.themeFlow.collectAsState()
+                MoshActionRow("Preferences", listOf(
+                    when (theme) { com.bitchat.android.ui.theme.ThemePreference.Light -> "Light"
+                        com.bitchat.android.ui.theme.ThemePreference.System -> "Looks like your phone"; else -> "Dark" },
+                    if (prefs.letFriendsRing) "rings on" else "rings quiet",
+                    if (prefs.readReceipts) "read receipts on" else "read receipts off",
+                ).joinToString(" · "), Icons.Outlined.Tune, onPreferences)
+            }
+            YouSection("Privacy and help") {
+                MoshActionRow("Help improve MoshGrid", listOf(
+                    "Find results " + if (prefs.improveOptIn) "kept" else "off",
+                    "crash reports " + if (prefs.monitoringOptIn) "on" else "off",
+                ).joinToString(" · "), Icons.Outlined.BugReport, onProblems)
                 MoshActionRow("Report a problem", "Tell us what didn't work", Icons.Outlined.ChatBubbleOutline, onReport)
                 MoshActionRow("About", "Version ${appVersion(LocalContext.current)} · open source", Icons.Outlined.Info, onAbout)
-            }
-            // Moved here from the old Friends page (1.6).
-            var ring by remember { mutableStateOf(prefs.letFriendsRing) }
-            Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp)) {
-                MoshSwitchRow("Let friends ring me",
-                    if (ring) "A friend can make your phone ring for 30 s. Silence one friend for an hour from the alert. Help always rings."
-                    else "Rings arrive as a normal notification. Help always rings.",
-                    ring, onChange = { on -> prefs.letFriendsRing = on; ring = on })
-                // Appearance: dark by default; light, or follow the phone.
-                val theme by com.bitchat.android.ui.theme.ThemePreferenceManager.themeFlow.collectAsState()
-                val themeContext = LocalContext.current
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Appearance", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth().clip(MoshShapes.Pill).background(cs.background).padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(com.bitchat.android.ui.theme.ThemePreference.Dark to "Dark",
-                            com.bitchat.android.ui.theme.ThemePreference.Light to "Light",
-                            com.bitchat.android.ui.theme.ThemePreference.System to "Like phone").forEach { (pref, label) ->
-                            val on = theme == pref
-                            Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(MoshShapes.Pill)
-                                .background(if (on) cs.primary else androidx.compose.ui.graphics.Color.Transparent)
-                                .selectable(selected = on, role = androidx.compose.ui.semantics.Role.RadioButton) {
-                                    com.bitchat.android.ui.theme.ThemePreferenceManager.set(themeContext, pref)
-                                }, contentAlignment = Alignment.Center) {
-                                Text(label, fontWeight = FontWeight.SemiBold, color = if (on) cs.onPrimary else cs.onSurface)
-                            }
-                        }
-                    }
-                }
-                var receipts by remember { mutableStateOf(prefs.readReceipts) }
-                MoshSwitchRow("Read receipts",
-                    if (receipts) "Friends see when you've read their messages, and you see when they've read yours."
-                    else "Off: friends don't see when you've read their messages, and you don't see theirs.",
-                    receipts, onChange = { on -> prefs.readReceipts = on; receipts = on })
             }
             EraseRow(onErase)
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** A labelled group of rows on the You page. */
+@Composable
+private fun YouSection(label: String, rows: @Composable () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp, top = 4.dp).semantics { heading() })
+        Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) { rows() }
+    }
+}
+
+/** Rings, read receipts and how MoshGrid looks (moved off the You page in 1.7.5). */
+@Composable
+private fun PreferencesPage() {
+    val prefs = MoshRuntime.prefs
+    val cs = MaterialTheme.colorScheme
+    var ring by remember { mutableStateOf(prefs.letFriendsRing) }
+    var receipts by remember { mutableStateOf(prefs.readReceipts) }
+    val theme by com.bitchat.android.ui.theme.ThemePreferenceManager.themeFlow.collectAsState()
+    val themeContext = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Appearance", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+        Row(Modifier.fillMaxWidth().clip(MoshShapes.Pill).background(cs.surface).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(com.bitchat.android.ui.theme.ThemePreference.Dark to "Dark",
+                com.bitchat.android.ui.theme.ThemePreference.Light to "Light",
+                com.bitchat.android.ui.theme.ThemePreference.System to "Like phone").forEach { (pref, label) ->
+                val on = theme == pref
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(MoshShapes.Pill)
+                    .background(if (on) cs.primary else androidx.compose.ui.graphics.Color.Transparent)
+                    .selectable(selected = on, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                        com.bitchat.android.ui.theme.ThemePreferenceManager.set(themeContext, pref)
+                    }, contentAlignment = Alignment.Center) {
+                    Text(label, fontWeight = FontWeight.SemiBold, color = if (on) cs.onPrimary else cs.onSurface)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        MoshSwitchRow("Let friends ring me",
+            if (ring) "A friend can make your phone ring for 30 s, or ask it to light up. Silence one friend for an hour from the alert. Help always rings."
+            else "Rings and light-up asks arrive as a normal notification. Help always rings.",
+            ring, onChange = { on -> prefs.letFriendsRing = on; ring = on })
+        MoshSwitchRow("Read receipts",
+            if (receipts) "Friends see when you've read their messages, and you see when they've read yours."
+            else "Off: friends don't see when you've read their messages, and you don't see theirs.",
+            receipts, onChange = { on -> prefs.readReceipts = on; receipts = on })
     }
 }
 
@@ -499,8 +534,28 @@ private fun ProblemsPage() {
     val context = LocalContext.current
     val prefs = MoshRuntime.prefs
     var monitoring by remember { mutableStateOf(prefs.monitoringOptIn) }
+    var improve by remember { mutableStateOf(prefs.improveOptIn) }
+    var kept by remember { mutableStateOf(com.bitchat.android.mosh.MoshImprove.stored(prefs)) }
+    var showKept by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MoshSwitchRow("Keep how Find searches went",
+            if (improve) "${kept.size} ${if (kept.size == 1) "search" else "searches"} kept on this phone." else "Off. Nothing is kept.", improve) {
+            improve = it; com.bitchat.android.mosh.MoshImprove.setOptIn(prefs, it); kept = com.bitchat.android.mosh.MoshImprove.stored(prefs)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.bitchat.android.mosh.MoshImprove.KEPT.forEach { Text("• $it", fontSize = 15.sp) }
+            Text(com.bitchat.android.mosh.MoshImprove.NEVER, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(com.bitchat.android.mosh.MoshImprove.WHERE, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (kept.isNotEmpty()) {
+            MoshActionRow(if (showKept) "Hide what's kept" else "See what's kept", "Every line, exactly as stored", null) { showKept = !showKept }
+            if (showKept) kept.reversed().forEach { r ->
+                Text("${r.outcome} · ${r.duration} · closest: ${r.closest} · their location: ${r.locationAge} · light: ${r.lightAnswer} · ${r.version}",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         MoshSwitchRow("Send crash reports",
             if (prefs.internet) "Helps fix MoshGrid. No personal data." else "Only sent when Internet is on.", monitoring) {
             monitoring = it; prefs.monitoringOptIn = it

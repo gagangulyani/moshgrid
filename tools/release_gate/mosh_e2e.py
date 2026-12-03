@@ -665,7 +665,10 @@ def open_you_page(p: Phone, row: str):
     p.launch()
     p.tab("You")
     time.sleep(1)
-    p.tap(row)
+    # 1.7.5: You is grouped; the lower rows can sit below the fold on a small screen.
+    if not p.tap(row, within=2):
+        p.sh("input swipe 500 1500 500 500 400"); time.sleep(1)
+        p.tap(row)
     time.sleep(1.5)
 
 

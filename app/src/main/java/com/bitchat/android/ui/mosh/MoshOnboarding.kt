@@ -121,12 +121,14 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
     var internet by rememberSaveable { mutableStateOf(prefs.internet) }
     var share by rememberSaveable { mutableStateOf(prefs.shareLocation) }
     var monitoring by rememberSaveable { mutableStateOf(prefs.monitoringOptIn) }
+    var improve by rememberSaveable { mutableStateOf(prefs.improveOptIn) }
 
     BackHandler(enabled = step > 0) { step-- }
     val finish: () -> Unit = {
         onName(name.trim())
         prefs.bluetooth = bluetooth; prefs.internet = internet
         prefs.monitoringOptIn = monitoring; prefs.shareLocation = share
+        com.bitchat.android.mosh.MoshImprove.setOptIn(prefs, improve)
         prefs.onboardingDone = true
         // Someone who just set up has nothing "new" to see: only people coming from an older version get What's new.
         context.getSharedPreferences("moshgrid_whats_new", Context.MODE_PRIVATE).edit()
@@ -174,7 +176,7 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
                     2 -> NetworkStep(bluetooth, { bluetooth = it }, internet, { internet = it })
                     3 -> LocationStep(share) { share = it }
                     4 -> PocketStep()
-                    5 -> ReportsStep(monitoring) { monitoring = it }
+                    5 -> ReportsStep(monitoring, { monitoring = it }, improve, { improve = it })
                     else -> CrewStep(onScanTogether = { PeopleRequests.openFriendCode.value = true; finish() })
                 }
             }
@@ -378,14 +380,21 @@ private fun batteryUnrestricted(context: Context): Boolean =
     context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
 
 @Composable
-private fun ReportsStep(monitoring: Boolean, onMonitoring: (Boolean) -> Unit) {
-    StepTitle("Help us fix problems?", "On unless you turn it off. Never your location or messages.")
-    SwitchCard(null, "Send crash reports", null, monitoring, onMonitoring)
-    Why("What's in a report?", listOf(
+private fun ReportsStep(monitoring: Boolean, onMonitoring: (Boolean) -> Unit, improve: Boolean, onImprove: (Boolean) -> Unit) {
+    // 1.7.5: both off until you say yes (Indian DPDP rules: a clear yes, an itemised notice, as easy to stop).
+    StepTitle("Help improve MoshGrid?", "We can't test MoshGrid at every gig. Both are off unless you turn them on.")
+    SwitchCard(null, "Help improve MoshGrid", "Keep how your Find searches went, to make Find work in real crowds.", improve, onImprove)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        com.bitchat.android.mosh.MoshImprove.KEPT.forEach { Text("• $it", fontSize = 15.sp) }
+        Text(com.bitchat.android.mosh.MoshImprove.NEVER, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(com.bitchat.android.mosh.MoshImprove.WHERE, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    SwitchCard(null, "Send crash reports", "What went wrong in the app, so we can fix it.", monitoring, onMonitoring)
+    Why("What's in a crash report?", listOf(
         "What went wrong in the app (a crash, or something that failed without crashing), plus your phone model and Android version.",
         "Never your location, messages, name or friends.",
         "Reports go to MoshGrid's own server, and only when Internet is on.",
-        "Turn this off any time in Settings. It stops straight away.",
+        "Change either one any time in You. Turning one off stops it straight away.",
     ))
     Spacer(Modifier.height(8.dp))
     Row(
