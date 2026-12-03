@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import androidx.annotation.VisibleForTesting
 import java.util.concurrent.atomic.AtomicBoolean
@@ -84,12 +85,16 @@ object WifiAwareController {
         applyRest()
         val closed = AtomicBoolean(false)
         return AutoCloseable {
-            if (closed.compareAndSet(false, true)) { findHolds.decrementAndGet(); applyRest() }
+            if (closed.compareAndSet(false, true)) {
+                // The Find session ended: friends given up on get a fresh start next time.
+                if (findHolds.decrementAndGet() == 0) clearRangingStates()
+                applyRest()
+            }
         }
     }
 
     @VisibleForTesting
-    internal fun resetFindHoldsForTest() { findHolds.set(0); idleWanted = false; applyRest() }
+    internal fun resetFindHoldsForTest() { findHolds.set(0); idleWanted = false; clearRangingStates(); applyRest() }
 
     @Synchronized
     private fun applyRest() {
@@ -131,46 +136,151 @@ object WifiAwareController {
 
     private fun heldForHotspot(): Boolean = isHeldForHotspot() || idlePaused
 
+    private val rangingLock = Any()
+
+    /**
+     * Kill switch for close-range Find's Wi-Fi RTT. While false, [rangeTo] emits nothing and
+     * never measures, and the responder can't be turned on. Off by default.
+     */
+    @Volatile var rangingEnabled: Boolean = false
+        private set
+
+    fun setRangingEnabled(enabled: Boolean): Unit = synchronized(rangingLock) {
+        if (rangingEnabled == enabled) return
+        if (!enabled) {
+            // Leave nothing answering: the responder goes off before the switch does.
+            if (rangingResponder) {
+                rangingResponder = false
+                applyResponder(false)
+            }
+            rangingEnabled = false
+            clearRangingStates()
+        } else {
+            rangingEnabled = true
+            syncResponder()
+        }
+        appContext?.let { refreshCapabilityHints(it) }
+    }
+
     /**
      * Whether this phone answers Wi-Fi RTT ranging from friends (the publisher's
-     * setRangingEnabled). Off except during an accepted close-range Find session.
+     * setRangingEnabled). Off except during an accepted close-range Find session,
+     * and never while [rangingEnabled] is false or the phone has no Wi-Fi RTT.
      */
     @Volatile var rangingResponder: Boolean = false
         private set
 
-    fun setRangingResponder(enabled: Boolean) {
-        if (rangingResponder == enabled) return
-        rangingResponder = enabled
+    /** Whether this phone has Wi-Fi RTT. A seam for tests. */
+    @VisibleForTesting
+    internal var rttFeature: () -> Boolean = ::defaultRttFeature
+    private fun defaultRttFeature(): Boolean = appContext?.let(RttSupport::hasFeature) == true
+
+    private var responderHolds = 0  // guarded by rangingLock
+
+    /**
+     * Close-range Find: answer friends' Wi-Fi RTT ranging while any accepted Find session holds
+     * this. The responder is on only while a hold is open, [rangingEnabled] is true and the phone
+     * has Wi-Fi RTT. Close the hold when the session ends or expires; closing twice is harmless.
+     */
+    fun acquireRangingResponder(): AutoCloseable {
+        synchronized(rangingLock) { responderHolds++; syncResponder() }
+        val closed = AtomicBoolean(false)
+        return AutoCloseable {
+            if (closed.compareAndSet(false, true)) {
+                synchronized(rangingLock) { responderHolds--; syncResponder() }
+            }
+        }
+    }
+
+    /** Must hold rangingLock. Changes the responder only while the switch is on. */
+    private fun syncResponder() {
+        if (!rangingEnabled) return
+        val want = responderHolds > 0 && rttFeature()
+        if (rangingResponder == want) return
+        rangingResponder = want
+        applyResponder(want)
+    }
+
+    private fun applyResponder(enabled: Boolean) {
         runCatching { synchronized(lifecycleLock) { service }?.updateRangingResponder(enabled) }
             .onFailure { Log.w(TAG, "Couldn't update ranging responder: ${it.javaClass.simpleName}") }
     }
 
-    private const val RANGE_INTERVAL_MS = 500L
+    private val _rangingStates = MutableStateFlow<Map<String, RangingState>>(emptyMap())
+    /** How ranging to each friend is going, by peer ID. Cleared when the Find session ends. */
+    val rangingStates: StateFlow<Map<String, RangingState>> = _rangingStates.asStateFlow()
+    private val rangingFailures = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    fun rangingState(peerID: String): RangingState = _rangingStates.value[peerID] ?: RangingState.Trying
+
+    private fun setRangingState(peerID: String, state: RangingState) =
+        _rangingStates.update { it + (peerID to state) }
+
+    private fun clearRangingStates() {
+        rangingFailures.clear()
+        _rangingStates.value = emptyMap()
+    }
+
+    /** One ranging try. A seam for tests. */
+    @VisibleForTesting
+    internal var rangeAttempt: suspend (String) -> RangeAttempt = { rangeOnce(it) }
+
+    @VisibleForTesting
+    internal fun resetRangingSeamsForTest() {
+        synchronized(rangingLock) { responderHolds = 0 }
+        rttFeature = ::defaultRttFeature
+        rangeAttempt = { rangeOnce(it) }
+        clearRangingStates()
+    }
+
     // Android times a request to a Wi-Fi Aware peer out after about 10 s.
     private const val RANGE_TIMEOUT_MS = 11_000L
 
     /**
-     * Distance to [peerID] over Wi-Fi RTT, one sample about every [RANGE_INTERVAL_MS] while
-     * collected (close-range Find, foreground only). Emits null when this friend can't be ranged
-     * right now: no live Wi-Fi Aware discovery with them, no RTT on this phone, or a failed reading.
+     * Distance to [peerID] over Wi-Fi RTT while collected (close-range Find, foreground only),
+     * one sample about every [RangeBackoff.INTERVAL_MS]. Emits null when this friend can't be
+     * ranged right now: no live Wi-Fi Aware discovery with them, no RTT on this phone, or a failed
+     * reading. Failing friends are retried more slowly ([RangeBackoff]); after
+     * [RangeBackoff.GIVE_UP_FAILURES] failures in a row the flow emits a last null and ends, and
+     * the friend stays [RangingState.GaveUp] until the Find session ends.
+     * Emits nothing, and ends, while [rangingEnabled] is false.
      */
     fun rangeTo(peerID: String): kotlinx.coroutines.flow.Flow<RangeSample?> = kotlinx.coroutines.flow.flow {
-        while (true) {  // ends when the collector is cancelled (delay throws)
-            emit(rangeOnce(peerID))
-            delay(RANGE_INTERVAL_MS)
+        while (rangingEnabled) {  // also ends when the collector is cancelled (delay throws)
+            if (rangingState(peerID) == RangingState.GaveUp) {
+                emit(null)
+                return@flow
+            }
+            val attempt = rangeAttempt(peerID)
+            if (!rangingEnabled) return@flow  // switched off mid-try: drop the reading
+            val failures = when (attempt) {
+                is RangeAttempt.Measured -> 0
+                RangeAttempt.Failed -> (rangingFailures[peerID] ?: 0) + 1
+                RangeAttempt.NoHandle, RangeAttempt.Unsupported -> rangingFailures[peerID] ?: 0
+            }
+            rangingFailures[peerID] = failures
+            val gap = RangeBackoff.gapMs(failures)
+            setRangingState(peerID, when {
+                gap == null -> RangingState.GaveUp
+                attempt is RangeAttempt.Measured -> RangingState.Working
+                attempt == RangeAttempt.Unsupported -> RangingState.Unsupported
+                else -> RangingState.Trying
+            })
+            emit((attempt as? RangeAttempt.Measured)?.sample)
+            delay(gap ?: return@flow)
         }
     }
 
     @android.annotation.SuppressLint("MissingPermission")
-    private suspend fun rangeOnce(peerID: String): RangeSample? {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) return null
-        val ctx = appContext ?: return null
-        val handle = synchronized(lifecycleLock) { service }?.rangingHandle(peerID) ?: return null
-        if (!ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_RTT)) return null
-        val rtt = ctx.getSystemService(android.net.wifi.rtt.WifiRttManager::class.java) ?: return null
-        if (!rtt.isAvailable) return null
+    private suspend fun rangeOnce(peerID: String): RangeAttempt {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) return RangeAttempt.Unsupported
+        val ctx = appContext ?: return RangeAttempt.Unsupported
+        val handle = synchronized(lifecycleLock) { service }?.rangingHandle(peerID) ?: return RangeAttempt.NoHandle
+        if (!RttSupport.evaluate(ctx).usable) return RangeAttempt.Unsupported
+        val rtt = ctx.getSystemService(android.net.wifi.rtt.WifiRttManager::class.java) ?: return RangeAttempt.Unsupported
         val request = android.net.wifi.rtt.RangingRequest.Builder().addWifiAwarePeer(handle).build()
-        return kotlinx.coroutines.withTimeoutOrNull(RANGE_TIMEOUT_MS) {
+        if (!rangingEnabled) return RangeAttempt.Unsupported  // last check before the radio
+        val sample = kotlinx.coroutines.withTimeoutOrNull(RANGE_TIMEOUT_MS) {
             kotlinx.coroutines.suspendCancellableCoroutine { cont ->
                 fun done(sample: RangeSample?) { if (cont.isActive) cont.resumeWith(Result.success(sample)) }
                 try {
@@ -194,6 +304,7 @@ object WifiAwareController {
                 }
             }
         }
+        return sample?.let { RangeAttempt.Measured(it) } ?: RangeAttempt.Failed
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -555,11 +666,14 @@ object WifiAwareController {
         if (awareReceiverRegistered) return
         if (!refreshSupportStatus(ctx).supported) return
         try {
-            val filter = android.content.IntentFilter(
-                android.net.wifi.aware.WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED
-            )
             ctx.registerReceiver(object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: Context?, intent: android.content.Intent?) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                        intent?.action == android.net.wifi.rtt.WifiRttManager.ACTION_WIFI_RTT_STATE_CHANGED
+                    ) {
+                        refreshCapabilityHints(ctx)  // only the rtt bit can have changed
+                        return
+                    }
                     val status = refreshSupportStatus(ctx)
                     Log.i(TAG, "Wi-Fi Aware availability changed: supported=${status.supported} available=${status.available} enabled=${_enabled.value} running=${_running.value}")
                     if (status.available) {
@@ -570,12 +684,25 @@ object WifiAwareController {
                         stop()
                     }
                 }
-            }, filter)
+            }, awareStateFilter())
             awareReceiverRegistered = true
         } catch (e: Exception) {
             Log.w(TAG, "Failed to register Wi-Fi Aware state receiver: ${e.message}")
         }
     }
+
+    /** Advertise the rtt capability only while the switch is on and this phone's Wi-Fi RTT works. */
+    @VisibleForTesting
+    internal fun rttHint(switchOn: Boolean, rtt: RttSupport.Status): Boolean = switchOn && rtt.feature && rtt.available
+
+    /** Wi-Fi Aware availability, plus Wi-Fi RTT availability so the rtt capability bit stays true. */
+    @VisibleForTesting
+    internal fun awareStateFilter(): android.content.IntentFilter =
+        android.content.IntentFilter(android.net.wifi.aware.WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                addAction(android.net.wifi.rtt.WifiRttManager.ACTION_WIFI_RTT_STATE_CHANGED)
+            }
+        }
 
     private fun refreshSupportStatus(ctx: Context): WifiAwareSupport.Status {
         val status = WifiAwareSupport.evaluate(ctx)
@@ -597,9 +724,7 @@ object WifiAwareController {
                 androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.NEARBY_WIFI_DEVICES) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             val aware = status.supported && status.available && _enabled.value && permitted
-            val rtt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-                ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_RTT) &&
-                ctx.getSystemService(android.net.wifi.rtt.WifiRttManager::class.java)?.isAvailable == true
+            val rtt = rttHint(rangingEnabled, RttSupport.evaluate(ctx))
             com.bitchat.android.model.PeerCapabilities.setRuntimeHints(aware, rtt)
         }
     }

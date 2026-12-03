@@ -90,6 +90,35 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
          * A start counts as running until its attach is answered, so the controller's attempt
          * limit never trips on repeated attach failures. This keeps them off the radio instead.
          */
+        /** Whether to publish with ranging on: only when Find asks and this phone has Wi-Fi RTT. */
+        internal fun publishRanging(requested: Boolean, rttFeature: Boolean): Boolean = requested && rttFeature
+
+        /**
+         * Publishes, then subscribes. Some phones refuse a publish with ranging on
+         * (IllegalArgumentException); then it publishes again without ranging, and still
+         * subscribes, so a restart never crashes or loses discovery over ranging.
+         * Returns whether the publish has ranging on.
+         */
+        internal fun startPublishThenSubscribe(
+            ranging: Boolean,
+            publish: (ranging: Boolean) -> Unit,
+            subscribe: () -> Unit,
+        ): Boolean {
+            val withRanging = if (!ranging) {
+                publish(false)
+                false
+            } else try {
+                publish(true)
+                true
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "Publish with ranging refused; publishing without it")
+                publish(false)
+                false
+            }
+            subscribe()
+            return withRanging
+        }
+
         internal fun attachRetryDelayMs(consecutiveFailures: Int): Long =
             (ATTACH_RETRY_BASE_MS shl (consecutiveFailures - 1).coerceIn(0, 5))
                 .coerceAtMost(ATTACH_RETRY_MAX_MS)
@@ -159,16 +188,19 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
 
     fun isRunning(): Boolean = isActive
 
-    private fun publishConfig(rangingResponder: Boolean): PublishConfig =
+    // Publishing with ranging on a phone without Wi-Fi RTT throws, so never ask for it there.
+    private val rttFeature: Boolean by lazy { RttSupport.hasFeature(context) }
+
+    private fun publishConfig(ranging: Boolean): PublishConfig =
         PublishConfig.Builder()
             .setServiceName(SERVICE_NAME)
             .setServiceSpecificInfo(myPeerID.toByteArray())
-            .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setRangingEnabled(rangingResponder) }
+            .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setRangingEnabled(ranging) }
             .build()
 
     /** Close-range Find: answer (or stop answering) friends' Wi-Fi RTT ranging. */
     fun updateRangingResponder(enabled: Boolean) {
-        publishSession?.updatePublish(publishConfig(enabled))
+        publishSession?.updatePublish(publishConfig(publishRanging(enabled, rttFeature)))
     }
 
     /** A live discovery handle for [peerID] to range to, or null when there is none. */
@@ -455,126 +487,134 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
 
     @SuppressLint("MissingPermission")
     private fun startDiscovery(session: WifiAwareSession, generation: Int) {
-        // PUBLISH (server role)
-        session.publish(
-            publishConfig(WifiAwareController.rangingResponder),
-            object : DiscoverySessionCallback() {
-                override fun onPublishStarted(pub: PublishDiscoverySession) {
-                    if (!isCurrentSession(generation)) {
-                        pub.close()
-                        return
-                    }
-                    publishSession = pub
-                    Log.d(TAG, "Wi-Fi Aware publish started")
-                    try { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance().addDebugMessage(com.bitchat.android.ui.debug.DebugMessage.SystemMessage("Wi-Fi Aware Publish Started")) } catch (_: Exception) {}
-                }
-                override fun onServiceDiscovered(
-                    peerHandle: PeerHandle,
-                    serviceSpecificInfo: ByteArray,
-                    matchFilter: List<ByteArray>
-                ) {
-                    if (!isCurrentSession(generation)) return
-                    val peerId = try { String(serviceSpecificInfo) } catch (_: Exception) { "" }
-                    handleToPeerId[peerHandle] = peerId
-                    if (peerId.isNotBlank()) {
-                        rememberDiscoveredPeer(peerId)
-                        publishHandles[peerId] = peerHandle
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            offerServerPathIfAppropriate(peerId, peerHandle, "publish discovery")
+        // PUBLISH (server role), then SUBSCRIBE (client role)
+        startPublishThenSubscribe(
+            ranging = publishRanging(
+                WifiAwareController.rangingEnabled && WifiAwareController.rangingResponder,
+                rttFeature
+            ),
+            publish = { ranging ->
+                session.publish(
+                    publishConfig(ranging),
+                    object : DiscoverySessionCallback() {
+                        override fun onPublishStarted(pub: PublishDiscoverySession) {
+                            if (!isCurrentSession(generation)) {
+                                pub.close()
+                                return
+                            }
+                            publishSession = pub
+                            Log.d(TAG, "Wi-Fi Aware publish started")
+                            try { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance().addDebugMessage(com.bitchat.android.ui.debug.DebugMessage.SystemMessage("Wi-Fi Aware Publish Started")) } catch (_: Exception) {}
                         }
-                    }
+                        override fun onServiceDiscovered(
+                            peerHandle: PeerHandle,
+                            serviceSpecificInfo: ByteArray,
+                            matchFilter: List<ByteArray>
+                        ) {
+                            if (!isCurrentSession(generation)) return
+                            val peerId = try { String(serviceSpecificInfo) } catch (_: Exception) { "" }
+                            handleToPeerId[peerHandle] = peerId
+                            if (peerId.isNotBlank()) {
+                                rememberDiscoveredPeer(peerId)
+                                publishHandles[peerId] = peerHandle
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    offerServerPathIfAppropriate(peerId, peerHandle, "publish discovery")
+                                }
+                            }
+                        }
+
+                        @RequiresApi(Build.VERSION_CODES.Q)
+                        override fun onMessageReceived(
+                            peerHandle: PeerHandle,
+                            message: ByteArray
+                        ) {
+                            if (!isCurrentSession(generation)) return
+                            if (message.isEmpty()) return
+                            val subscriberId = try { String(message) } catch (_: Exception) { "" }
+                            if (subscriberId.startsWith(ROLE_REVERSAL_PREFIX)) {
+                                val requesterId = subscriberId.removePrefix(ROLE_REVERSAL_PREFIX)
+                                handleRoleReversalRequest(peerHandle, requesterId)
+                                return
+                            }
+                            if (subscriberId == myPeerID) return
+
+                            handleToPeerId[peerHandle] = subscriberId
+                            if (subscriberId.isNotBlank()) {
+                                rememberDiscoveredPeer(subscriberId)
+                                publishHandles[subscriberId] = peerHandle
+                            }
+                            handleSubscriberPing(publishSession!!, peerHandle)
+                        }
+
+            override fun onSessionTerminated() {
+                if (!isCurrentSession(generation)) return
+                publishSession = null
+                val shouldRestart = isActive && com.bitchat.android.wifiaware.WifiAwareController.enabled.value
+                Log.w(TAG, "Wi-Fi Aware publish session terminated (restart=$shouldRestart)")
+                handleUnexpectedStop(generation)
+                if (shouldRestart) {
+                    com.bitchat.android.wifiaware.WifiAwareController.restartIfStillEnabled(2000)
                 }
-
-                @RequiresApi(Build.VERSION_CODES.Q)
-                override fun onMessageReceived(
-                    peerHandle: PeerHandle,
-                    message: ByteArray
-                ) {
-                    if (!isCurrentSession(generation)) return
-                    if (message.isEmpty()) return
-                    val subscriberId = try { String(message) } catch (_: Exception) { "" }
-                    if (subscriberId.startsWith(ROLE_REVERSAL_PREFIX)) {
-                        val requesterId = subscriberId.removePrefix(ROLE_REVERSAL_PREFIX)
-                        handleRoleReversalRequest(peerHandle, requesterId)
-                        return
-                    }
-                    if (subscriberId == myPeerID) return
-
-                    handleToPeerId[peerHandle] = subscriberId
-                    if (subscriberId.isNotBlank()) {
-                        rememberDiscoveredPeer(subscriberId)
-                        publishHandles[subscriberId] = peerHandle
-                    }
-                    handleSubscriberPing(publishSession!!, peerHandle)
-                }
-
-    override fun onSessionTerminated() {
-        if (!isCurrentSession(generation)) return
-        publishSession = null
-        val shouldRestart = isActive && com.bitchat.android.wifiaware.WifiAwareController.enabled.value
-        Log.w(TAG, "Wi-Fi Aware publish session terminated (restart=$shouldRestart)")
-        handleUnexpectedStop(generation)
-        if (shouldRestart) {
-            com.bitchat.android.wifiaware.WifiAwareController.restartIfStillEnabled(2000)
-        }
-    }
+            }
+                    },
+                    Handler(Looper.getMainLooper())
+                )
             },
-            Handler(Looper.getMainLooper())
-        )
+            subscribe = {
+                session.subscribe(
+                    SubscribeConfig.Builder()
+                        .setServiceName(SERVICE_NAME)
+                        .setServiceSpecificInfo(myPeerID.toByteArray(Charsets.UTF_8))
+                        .build(),
+                    object : DiscoverySessionCallback() {
+                        override fun onSubscribeStarted(sub: SubscribeDiscoverySession) {
+                            if (!isCurrentSession(generation)) {
+                                sub.close()
+                                return
+                            }
+                            subscribeSession = sub
+                            Log.d(TAG, "Wi-Fi Aware subscribe started")
+                            try { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance().addDebugMessage(com.bitchat.android.ui.debug.DebugMessage.SystemMessage("Wi-Fi Aware Subscribe Started")) } catch (_: Exception) {}
+                        }
+                        override fun onServiceDiscovered(
+                            peerHandle: PeerHandle,
+                            serviceSpecificInfo: ByteArray,
+                            matchFilter: List<ByteArray>
+                        ) {
+                            if (!isCurrentSession(generation)) return
+                            val peerId = try { String(serviceSpecificInfo) } catch (_: Exception) { "" }
+                            handleToPeerId[peerHandle] = peerId
+                            // This handle came from the subscribe session, so it is valid for
+                            // subscribeSession.sendMessage() (used by maintenance reconnection).
+                            if (peerId.isNotBlank()) subscribeHandles[peerId] = peerHandle
+                            sendSubscribePing(peerId, peerHandle, "discovery")
+                            if (peerId.isNotBlank()) rememberDiscoveredPeer(peerId)
+                        }
 
-        // SUBSCRIBE (client role)
-        session.subscribe(
-            SubscribeConfig.Builder()
-                .setServiceName(SERVICE_NAME)
-                .setServiceSpecificInfo(myPeerID.toByteArray(Charsets.UTF_8))
-                .build(),
-            object : DiscoverySessionCallback() {
-                override fun onSubscribeStarted(sub: SubscribeDiscoverySession) {
-                    if (!isCurrentSession(generation)) {
-                        sub.close()
-                        return
-                    }
-                    subscribeSession = sub
-                    Log.d(TAG, "Wi-Fi Aware subscribe started")
-                    try { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance().addDebugMessage(com.bitchat.android.ui.debug.DebugMessage.SystemMessage("Wi-Fi Aware Subscribe Started")) } catch (_: Exception) {}
-                }
-                override fun onServiceDiscovered(
-                    peerHandle: PeerHandle,
-                    serviceSpecificInfo: ByteArray,
-                    matchFilter: List<ByteArray>
-                ) {
-                    if (!isCurrentSession(generation)) return
-                    val peerId = try { String(serviceSpecificInfo) } catch (_: Exception) { "" }
-                    handleToPeerId[peerHandle] = peerId
-                    // This handle came from the subscribe session, so it is valid for
-                    // subscribeSession.sendMessage() (used by maintenance reconnection).
-                    if (peerId.isNotBlank()) subscribeHandles[peerId] = peerHandle
-                    sendSubscribePing(peerId, peerHandle, "discovery")
-                    if (peerId.isNotBlank()) rememberDiscoveredPeer(peerId)
-                }
+                        @RequiresApi(Build.VERSION_CODES.Q)
+                        override fun onMessageReceived(
+                            peerHandle: PeerHandle,
+                            message: ByteArray
+                        ) {
+                            if (!isCurrentSession(generation)) return
+                            if (message.isEmpty()) return
+                            handleServerReady(peerHandle, message)
+                        }
 
-                @RequiresApi(Build.VERSION_CODES.Q)
-                override fun onMessageReceived(
-                    peerHandle: PeerHandle,
-                    message: ByteArray
-                ) {
-                    if (!isCurrentSession(generation)) return
-                    if (message.isEmpty()) return
-                    handleServerReady(peerHandle, message)
-                }
-
-                override fun onSessionTerminated() {
-                    if (!isCurrentSession(generation)) return
-                    subscribeSession = null
-                    val shouldRestart = isActive && com.bitchat.android.wifiaware.WifiAwareController.enabled.value
-                    Log.w(TAG, "Wi-Fi Aware subscribe session terminated (restart=$shouldRestart)")
-                    handleUnexpectedStop(generation)
-                    if (shouldRestart) {
-                        com.bitchat.android.wifiaware.WifiAwareController.restartIfStillEnabled(2000)
-                    }
-                }
-            },
-            Handler(Looper.getMainLooper())
+                        override fun onSessionTerminated() {
+                            if (!isCurrentSession(generation)) return
+                            subscribeSession = null
+                            val shouldRestart = isActive && com.bitchat.android.wifiaware.WifiAwareController.enabled.value
+                            Log.w(TAG, "Wi-Fi Aware subscribe session terminated (restart=$shouldRestart)")
+                            handleUnexpectedStop(generation)
+                            if (shouldRestart) {
+                                com.bitchat.android.wifiaware.WifiAwareController.restartIfStillEnabled(2000)
+                            }
+                        }
+                    },
+                    Handler(Looper.getMainLooper())
+                )
+            }
         )
     }
 

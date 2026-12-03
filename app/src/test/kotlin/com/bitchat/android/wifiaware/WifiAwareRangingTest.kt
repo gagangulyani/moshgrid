@@ -17,7 +17,8 @@ import org.robolectric.RobolectricTestRunner
 class WifiAwareRangingTest {
     @After fun clear() {
         WifiAwareController.setIdlePaused(false)
-        WifiAwareController.setRangingResponder(false)
+        WifiAwareController.setRangingEnabled(false)
+        WifiAwareController.resetRangingSeamsForTest()
         WifiAwareController.resetFindHoldsForTest()
     }
 
@@ -27,9 +28,11 @@ class WifiAwareRangingTest {
     @Test fun `a failed measurement is no sample`() =
         assertNull(RangeSample.of(RangingResult.STATUS_FAIL, 4_200, 600, 1_234L))
 
-    @Test fun `a negative distance is no sample`() = assertNull(RangeSample.of(RangingResult.STATUS_SUCCESS, -1, 0, 1L))
+    @Test fun `a negative distance means touching, not no sample`() =
+        assertEquals(RangeSample(0, 0, 1L), RangeSample.of(RangingResult.STATUS_SUCCESS, -1, 0, 1L))
 
     @Test fun `a friend Wi-Fi Aware cannot reach gives null, not a hang`() = runBlocking {
+        WifiAwareController.setRangingEnabled(true)
         assertNull(WifiAwareController.rangeTo("0011223344556677").first())
     }
 
@@ -45,7 +48,11 @@ class WifiAwareRangingTest {
 
     @Test fun `the ranging responder is off until Find turns it on`() {
         assertFalse(WifiAwareController.rangingResponder)
-        WifiAwareController.setRangingResponder(true)
+        WifiAwareController.setRangingEnabled(true)
+        WifiAwareController.rttFeature = { true }
+        val session = WifiAwareController.acquireRangingResponder()
         assertTrue(WifiAwareController.rangingResponder)
+        session.close()
+        assertFalse(WifiAwareController.rangingResponder)
     }
 }
