@@ -181,6 +181,18 @@ class DirectionTracker {
 
     fun headingCount(): Int = headings.size
 
+    /** Debug only (field tests): what the estimator sees right now. */
+    internal fun trace(): Map<String, Any?> {
+        val pairs = SweepBearing.pair(samples.toList(), headings.toList())
+        val bySector = pairs.groupBy { SweepBearing.sectorOf(it.first) }
+        return mapOf(
+            "headings" to headings.size, "samples" to samples.size, "paired" to pairs.size,
+            "sectors_ok" to bySector.count { it.value.size >= SweepBearing.MIN_SAMPLES_PER_SECTOR },
+            "sector_means" to (0 until SweepBearing.SECTORS).map { i -> bySector[i]?.map { it.second }?.average()?.let { "%.1f".format(it) } ?: "-" },
+            "result" to SweepBearing.estimate(pairs).toString(), "found" to found?.deg,
+        )
+    }
+
     /** Debug only (screenshots; an emulator can't turn): as if a turn found [deg] at [atMs]. */
     internal fun foundForDemo(deg: Double, atMs: Long) { found = Found(deg, atMs, null) }
 
@@ -217,6 +229,8 @@ object CloseRangeSignal {
         var trend = SignalTrend()
         var direction = DirectionTracker()
         var txDbm: Int? = null
+        var lastRaw: Int? = null
+        val arrivals = ArrayDeque<Long>()
     }
 
     private val watched = HashMap<String, Watched>()
@@ -241,6 +255,8 @@ object CloseRangeSignal {
         val tx = txDbm?.takeIf { it in -40..20 }
         // Their transmit level follows their power mode; a change is not them moving, so start the trend afresh.
         if (tx != w.txDbm) { if (w.txDbm != null || w.trend.smoothed(atMs) != null) { w.trend = SignalTrend(); w.direction = DirectionTracker() }; w.txDbm = tx }
+        w.lastRaw = rssi
+        w.arrivals.addLast(atMs); while (atMs - w.arrivals.first() > 10_000) w.arrivals.removeFirst()
         val corrected = if (tx != null) rssi - tx + REFERENCE_TX_DBM else rssi
         if (corrected !in SignalTrend.MIN_RSSI..SignalTrend.MAX_RSSI) return
         w.trend.add(corrected, atMs)
@@ -251,6 +267,12 @@ object CloseRangeSignal {
         val w = watched[peerID] ?: return null
         val band = w.trend.band(nowMs)
         return CloseRangeReading(band, w.trend.trend(nowMs), w.trend.smoothed(nowMs), w.direction.direction(nowMs, band))
+    }
+
+    /** Debug only (field tests): raw and corrected signal, reading rate and the direction estimator's state. */
+    @Synchronized internal fun trace(nowMs: Long): Map<String, Map<String, Any?>> = watched.mapValues { (_, w) ->
+        mapOf("raw" to w.lastRaw, "tx" to w.txDbm, "per_s" to w.arrivals.count { nowMs - it <= 10_000 } / 10.0,
+            "smoothed" to w.trend.smoothed(nowMs), "band" to w.trend.band(nowMs).name) + w.direction.trace()
     }
 
     /** Debug only (screenshots): a direction for [peerID] as if a turn had found it. */

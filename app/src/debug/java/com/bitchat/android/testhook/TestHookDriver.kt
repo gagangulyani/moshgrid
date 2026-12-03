@@ -374,6 +374,14 @@ object TestHookDriver {
                     ok("close_dir_demo")
                 }
             }
+            // Field test (two real phones): what close-range Find sees for each watched friend. Stays on the phone.
+            "close_trace" -> {
+                val out = ok("close_trace")
+                com.bitchat.android.mosh.CloseRangeSignal.trace(android.os.SystemClock.elapsedRealtime()).forEach { (peer, m) ->
+                    out.put(peer.take(8), JSONObject(m.mapValues { (_, v) -> if (v is List<*>) org.json.JSONArray(v) else v ?: JSONObject.NULL }))
+                }
+                out
+            }
             "light_demo" -> {
                 val name = intent.getStringExtra("name") ?: "Priya"
                 val peer = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID

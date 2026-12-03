@@ -9,6 +9,8 @@ plugins {
 // Opt-in instrumentation of the minified variant; production release signing is unchanged.
 val releaseUiTests = providers.gradleProperty("releaseUiTests").orNull == "true"
 val composerUiTests = providers.gradleProperty("composerUiTests").orNull == "true"
+// Field tests on real phones: a debug build that installs next to the real MoshGrid (own data, own identity).
+val fieldTest = providers.gradleProperty("fieldTest").orNull == "true"
 require(!(releaseUiTests && composerUiTests)) { "Select one UI test configuration" }
 
 val githubReleaseCertSha256 = providers
@@ -90,6 +92,7 @@ android {
     buildTypes {
         debug {
             if (composerUiTests) applicationIdSuffix = ".composerTest"
+            if (fieldTest) applicationIdSuffix = ".fieldtest"
             ndk {
                 // Include x86_64 for emulator support during development
                 abiFilters += listOf("arm64-v8a", "x86_64", "armeabi-v7a", "x86")
