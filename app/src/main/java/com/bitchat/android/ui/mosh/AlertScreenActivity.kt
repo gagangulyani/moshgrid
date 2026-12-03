@@ -98,6 +98,7 @@ class AlertScreenActivity : ComponentActivity() {
                 when (kind) {
                     TakeOver.KIND_RING -> RingScreen()
                     TakeOver.KIND_HELP -> if (peer != null) HelpScreen(peer) else finish()
+                    TakeOver.KIND_FLASH -> if (peer != null) FlashScreen(peer) else finish()
                     else -> finish()
                 }
             }
@@ -137,6 +138,25 @@ class AlertScreenActivity : ComponentActivity() {
             QuietButton(if (inc.names.size == 1) "Silence ${inc.names[0]} 1 h" else "Silence 1 h") {
                 MoshRings.silenceForAnHour(this@AlertScreenActivity); finish()
             }
+        }
+    }
+
+    /** A friend nearby asks me to light up (1.7.5). Nothing lights until I say yes here. */
+    @Composable
+    private fun FlashScreen(peer: String) {
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1_000); now = System.currentTimeMillis() } }
+        val ask = remember(now) { com.bitchat.android.mosh.MoshFlash.pendingAsk(peer) }
+        if (ask == null) { LaunchedEffect(Unit) { finish() }; return }
+        val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
+        Screen(tone = MoshColors.Acid, kicker = "Looking for you", title = "$name is nearby",
+            line = "Light up your screen and hold it up high so $name can spot you.") {
+            BigButton("Light up my screen", MoshColors.Acid) {
+                com.bitchat.android.mosh.MoshFlash.accept(this@AlertScreenActivity, peer, ask)
+                openApp(Intent(this@AlertScreenActivity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+            QuietButton("Not now") { com.bitchat.android.mosh.MoshFlash.decline(this@AlertScreenActivity, peer); finish() }
         }
     }
 

@@ -1248,6 +1248,7 @@ def sc_find_flash(r: Run):
         res = a.hook("flash_ask", peer=b.peer_id)
         r.check("flash ask sent", res.get("sent") is True, res)
         r.check("B is asked to flash", wait(lambda: b.hook("flash_state").get("asked") is True, 90, 3))
+        r.check("B's ask rings like a call (1.7.5)", wait(lambda: "mosh_find_flash_call" in b.sh("dumpsys notification --noredact"), 15, 1))
         acc = b.hook("flash_accept", peer=a.peer_id)
         r.check("B accepts and flashes", acc.get("accepted") is True and b.hook("flash_state").get("flashing_here") is True, acc)
         r.check("A sees B flashing", wait(lambda: a.hook("flash_state", peer=b.peer_id).get("out") == "FLASHING", 90, 3),

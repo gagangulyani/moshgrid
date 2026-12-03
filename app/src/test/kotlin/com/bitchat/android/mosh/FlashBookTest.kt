@@ -97,4 +97,14 @@ class FlashBookTest {
         assertEquals("f2", book.pending(jo)?.flashId)
         assertFalse(book.stopClearsPrompt(jo, "f1"))
     }
+
+    // 1.7.5: the ask rings like a call; after 2 minutes it is no longer waiting, so the call screen goes.
+    @Test fun `an unanswered ask stops waiting after two minutes`() {
+        book.onAsk(jo, ask())
+        now += RingBook.FRESH_MS - 1
+        org.junit.Assert.assertNotNull(book.pending(jo))
+        now += 2
+        org.junit.Assert.assertNull(book.pending(jo))
+        org.junit.Assert.assertNull(book.accept(jo))
+    }
 }

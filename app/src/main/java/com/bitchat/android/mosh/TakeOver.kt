@@ -17,10 +17,12 @@ object TakeOver {
     const val EXTRA_PEER = "moshgrid_takeover_peer"
     const val KIND_RING = "ring"
     const val KIND_HELP = "help"
+    /** A friend nearby asks me to light up my screen (1.7.5): rings like a call, with Light up / Not now. */
+    const val KIND_FLASH = "flash"
 
-    /** Does [incoming] take the screen from what is [showing]? An Alert outranks a ring, and stays until handled. */
+    /** Does [incoming] take the screen from what is [showing]? An Alert outranks a ring or a light-up ask, and stays until handled. */
     fun replaces(showing: String?, incoming: String): Boolean =
-        showing == null || (showing == KIND_RING && incoming == KIND_HELP) || (showing == KIND_RING && incoming == KIND_RING)
+        showing == null || (showing != KIND_HELP && (incoming == KIND_HELP || incoming == KIND_RING || incoming == KIND_FLASH))
 
     /** Open the screen now (not only through the notification)? Never over the lock screen this way. */
     fun openDirectly(locked: Boolean, appInFront: Boolean, canDrawOverApps: Boolean): Boolean =

@@ -95,6 +95,9 @@ object MoshFlash {
         return true
     }
 
+    /** The id of [from]'s ask still waiting for an answer, or null (answered, stopped or expired). */
+    @Synchronized fun pendingAsk(from: String): String? = book.pending(from)?.flashId
+
     /** "Not now" on the notification. */
     @Synchronized
     fun decline(context: Context, from: String) {
@@ -140,14 +143,15 @@ object MoshFlash {
 
     private fun notificationId(peer: String) = NOTIFICATION_BASE + (peer.hashCode() and 0xFFF)
 
+    /**
+     * 1.7.5: rings like a call (user: "the other person will not get it"). Full screen over the lock screen,
+     * ringtone until answered or 2 minutes, Light up my screen / Not now. Same rules as Ring: rings off in
+     * Settings, or this friend silenced for the hour, gives a normal notification instead.
+     */
     private fun notifyAsk(context: Context, from: String, f: FindFlash) {
         val name = nameOf(from)
-        val nm = context.getSystemService(NotificationManager::class.java)
-        if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Friends finding you", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "A friend nearby asks to light up your screen so they can spot you"
-            })
-        }
+        val loud = MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
+        val channel = if (loud) ensureCallChannel(context) else ensureQuietChannel(context)
         val id = notificationId(from)
         // Straight to the activity (no trampoline, Android 12+): opening it is the one-tap "yes".
         val flash = PendingIntent.getActivity(context, id,
@@ -157,21 +161,50 @@ object MoshFlash {
         val notNow = PendingIntent.getBroadcast(context, id,
             Intent(context, FlashActionReceiver::class.java).putExtra(EXTRA_FLASH_FROM, from),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(context, CHANNEL_ID)
+        val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("$name is looking for you nearby")
-            .setContentText("Tap to light up your screen so $name can spot you.")
+            .setContentTitle("$name is nearby, looking for you")
+            .setContentText("Light up your screen so $name can spot you.")
             .setColor(0xFF000000.toInt() or f.color)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(if (loud) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+            .setCategory(if (loud) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(flash)
             .setAutoCancel(true)
             .setTimeoutAfter(RingBook.FRESH_MS)
             .addAction(NotificationCompat.Action(0, "Light up my screen", flash))
             .addAction(NotificationCompat.Action(0, "Not now", notNow))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            // The prompt screen asks first: a full-screen intent must never light the phone up by itself.
+            .apply { if (loud) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_FLASH, from, id), true) }
             .build()
-        try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "flash_notify_blocked") }
+        if (loud) n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
+        try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "flash_notify_blocked"); return }
+        if (loud) TakeOver.maybeOpen(context, TakeOver.KIND_FLASH, from)
+    }
+
+    private fun ensureQuietChannel(context: Context): String {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return CHANNEL_ID
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Friends finding you", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A friend nearby asks to light up your screen so they can spot you"
+            })
+        }
+        return CHANNEL_ID
+    }
+
+    /** Ringtone channel, like Ring's; bypasses Do Not Disturb only when MoshGrid was given that access. */
+    private fun ensureCallChannel(context: Context): String {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return CALL_CHANNEL_ID
+        if (nm.getNotificationChannel(CALL_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(NotificationChannel(CALL_CHANNEL_ID, "Friends looking for you nearby", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Rings like a call when a friend nearby asks you to light up your screen"
+                setBypassDnd(true)
+                enableVibration(true)
+                setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+            })
+        }
+        return CALL_CHANNEL_ID
     }
 
     /** Debug only (screenshots): show the flash page for a made-up friend without a real ask. */
@@ -187,6 +220,7 @@ object MoshFlash {
     @Synchronized fun wipe() { seen.clear(); _outgoing.value = emptyMap(); _active.value = null; book.end() }
 
     const val CHANNEL_ID = "mosh_find_flash"
+    const val CALL_CHANNEL_ID = "mosh_find_flash_call"
     const val EXTRA_FLASH_FROM = "moshgrid_flash_from"
     const val EXTRA_FLASH_ID = "moshgrid_flash_id"
     private const val NOTIFICATION_BASE = 0x464C0000

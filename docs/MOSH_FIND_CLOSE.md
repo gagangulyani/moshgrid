@@ -105,8 +105,11 @@ bytes decode to nothing. 0x4C–0x50 are reserved for Help-nearby. Older apps dr
 
 - An ask older than 2 minutes (or more than 1 minute in the future) does nothing; a repeated ask, or
   one whose stop arrived first, does nothing.
-- The friend's phone asks first: "Jo is looking for you nearby". Tapping it (or "Light up my screen")
-  lights it up; "Not now" tells Jo.
+- The friend's phone asks first: "Jo is nearby, looking for you". Tapping it (or "Light up my screen")
+  lights it up; "Not now" tells Jo. Since 1.7.5 the ask rings like a call (Ring's rules): ringtone channel
+  `mosh_find_flash_call`, full screen over the lock screen (`TakeOver.KIND_FLASH`, never over an Alert),
+  until answered or 2 minutes. Nothing lights until the friend says yes on that screen. Rings off in
+  Settings, or Jo silenced for the hour: a normal notification instead.
 - The flash: full screen in the colour, 1 flash per second (photosensitivity limit is 3), steady with
   "remove animations" on; torch with it while the app is on screen; full brightness; Stop ends it.
 - It ends when either side stops, when the seeker leaves close range, or after 10 minutes.

@@ -114,6 +114,9 @@ object MoshRings {
         silence(context)
     }
 
+    /** A friend I silenced for the hour (1.7.5: their light-up asks arrive quietly too). */
+    @Synchronized fun isSilenced(peer: String): Boolean = book.isSilenced(peer)
+
     /** "Silence 1 h" on the alert: rings from everyone ringing me now arrive quietly for an hour. */
     @Synchronized
     fun silenceForAnHour(context: Context) {

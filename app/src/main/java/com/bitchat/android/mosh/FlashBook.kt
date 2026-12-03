@@ -29,19 +29,27 @@ class FlashBook(private val clock: () -> Long) {
         return true
     }
 
-    @Synchronized fun pending(from: String): FindFlash? = pending[from]
+    /** The ask from [from] still waiting; it rings for at most [RingBook.FRESH_MS] (1.7.5). */
+    @Synchronized fun pending(from: String): FindFlash? = waiting(from)
+
+    private fun waiting(from: String): FindFlash? {
+        val ask = pending[from] ?: return null
+        if (RingBook.isFresh(ask.atMs, clock())) return ask
+        pending.remove(from)
+        return null
+    }
 
     /** True when a stop for [flashId] is about the ask now waiting (so its prompt should go). */
     @Synchronized fun stopClearsPrompt(from: String, flashId: String): Boolean = pending[from]?.flashId == flashId
 
-    @Synchronized fun accept(from: String): FindFlash? = pending[from]?.let { acceptReplacing(from, it.flashId)?.first }
+    @Synchronized fun accept(from: String): FindFlash? = waiting(from)?.let { acceptReplacing(from, it.flashId)?.first }
 
     /**
      * Starts the flash for the ask [flashId] from [from] (it must be the one waiting), and returns it
      * with the flash it replaces, if any (that friend must be told it stopped).
      */
     @Synchronized fun acceptReplacing(from: String, flashId: String): Pair<FindFlash, Pair<String, FindFlash>?>? {
-        val ask = pending[from]?.takeIf { it.flashId == flashId } ?: return null
+        val ask = waiting(from)?.takeIf { it.flashId == flashId } ?: return null
         pending.remove(from)
         val replaced = active?.let { it.first to it.second }
         active = Triple(from, ask, clock())
