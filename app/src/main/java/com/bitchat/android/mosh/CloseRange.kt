@@ -116,8 +116,8 @@ class SignalTrend {
 
 /**
  * Direction from the body shadow (used by [DirectionTracker]): with the phone at the chest, the body blocks the signal from behind, so the
- * signal is strongest while facing the friend. From (heading, rssi) pairs over one slow turn, pick
- * the strongest 45° sector, and only answer when it clearly beats the opposite side.
+ * signal is strongest while facing the friend. From (heading, rssi) pairs over one slow turn, fit the swing
+ * through every 45° sector and answer only when it is big enough (in practice: within about 1 m).
  */
 object SweepBearing {
     sealed interface Result {
@@ -127,7 +127,7 @@ object SweepBearing {
     }
 
     const val SECTORS = 8
-    const val MIN_SECTORS = 6
+    const val MIN_SECTORS = 8
     /** A reading pairs with a heading taken at most this far from when it arrived. */
     const val PAIR_WITHIN_MS = 150L
     /** How long the user is asked to turn: about 20 s gives enough real readings per sector. */
@@ -148,29 +148,32 @@ object SweepBearing {
     fun sectorMeans(samples: List<Pair<Double, Int>>): Map<Int, Double> =
         samples.groupBy { sectorOf(it.first) }.filterValues { it.size >= MIN_SAMPLES_PER_SECTOR }
             .mapValues { (_, s) -> s.map { it.second }.average() }
-    /** Research 2026-12-02 (SpinLoc): plain-RSSI spins are unreliable, so only a clear difference counts. */
-    const val MIN_CONTRAST_DB = 8.0
+    /**
+     * Field walk 6: at 1 m the body's shadow swung the signal 3.3 dB (6.6 dB peak to peak) and the turn's overall
+     * shape pointed 5 degrees from the truth; at 2 m it swung 2.5 dB and pointed 63 degrees off. Below this, no answer.
+     */
+    const val MIN_AMPLITUDE_DB = 3.0
 
     fun sectorOf(headingDeg: Double): Int = ((((headingDeg % 360) + 360) % 360) / (360.0 / SECTORS)).toInt() % SECTORS
 
+    /**
+     * Fits one smooth swing (signal = level + amplitude x cos(heading - bearing)) through each sector's median, so the
+     * whole turn decides, not its single strongest slice (walk 6: one stray slice pointed 110 degrees off).
+     */
     fun estimate(samples: List<Pair<Double, Int>>): Result {
         val bySector = samples.groupBy { sectorOf(it.first) }
             .filterValues { it.size >= MIN_SAMPLES_PER_SECTOR }
         if (bySector.size < MIN_SECTORS) return Result.TurnMore
-        val means = bySector.mapValues { (_, s) -> s.map { it.second }.average() }
-        val best = means.maxBy { it.value }.key
-        val opposite = (-1..1).mapNotNull { means[(best + SECTORS / 2 + it + SECTORS) % SECTORS] }
-        if (opposite.isEmpty()) return Result.TurnMore
-        if (means.getValue(best) - opposite.min() < MIN_CONTRAST_DB) return Result.NoClearDirection
-        // Weighted circular mean of every reading above the average: centred on the peak, not on
-        // sector edges (a peak on a sector boundary would otherwise pull the answer by half a sector).
-        val level = means.values.average()
+        val medians = bySector.mapValues { (_, s) -> s.map { it.second }.sorted().let { v -> (v[(v.size - 1) / 2] + v[v.size / 2]) / 2.0 } }
+        val level = medians.values.average()
+        val width = 360.0 / SECTORS
         var x = 0.0; var y = 0.0
-        bySector.values.flatten().forEach { (h, rssi) ->
-            val w = rssi - level
-            if (w > 0) { x += w * cos(Math.toRadians(h)); y += w * sin(Math.toRadians(h)) }
+        medians.forEach { (sector, m) ->
+            val centre = Math.toRadians(sector * width + width / 2)
+            x += (m - level) * cos(centre); y += (m - level) * sin(centre)
         }
-        if (x == 0.0 && y == 0.0) return Result.NoClearDirection
+        val amplitude = 2 * kotlin.math.hypot(x, y) / medians.size
+        if (amplitude < MIN_AMPLITUDE_DB) return Result.NoClearDirection
         return Result.Bearing((Math.toDegrees(atan2(y, x)) + 360) % 360)
     }
 }
@@ -256,8 +259,8 @@ class DirectionTracker {
     }
 
     companion object {
-        // A slow full turn takes 30-40 s; the window must hold most of it (plan revision 4).
-        const val WINDOW_MS = 30_000L
+        // A slow full turn takes 30-40 s; the window holds all of it (walk 6: a 40 s turn in a 30 s window skewed the fit).
+        const val WINDOW_MS = 45_000L
         const val KEEP_MS = 30_000L
         /** Readings in the last 5 s, at least 3, differing by more than 12 dB from the turn: they moved. */
         const val MOVED_WINDOW_MS = 5_000L

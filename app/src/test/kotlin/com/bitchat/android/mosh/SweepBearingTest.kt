@@ -39,9 +39,20 @@ class SweepBearingTest {
         assertEquals(SweepBearing.Result.TurnMore, SweepBearing.estimate(emptyList()))
     }
 
-    // Research 2026-12-02 (SpinLoc): plain-RSSI spins are unreliable; only a clear 8 dB difference counts.
-    @Test fun `a 7 dB difference is not a direction`() {
-        val weak = (0 until 360 step 5).map { h -> h.toDouble() to (-70 + 3.5 * Math.cos(Math.toRadians(h - 90.0))).toInt() }
+    // Field walk 6 at 2 m: a 2.5 dB swing (5 dB peak to peak) pointed 63 degrees off. Too small to trust.
+    @Test fun `a 2 and a half dB swing is not a direction`() {
+        val weak = (0 until 360 step 2).map { h -> h.toDouble() to Math.round(-75 + 2.5 * Math.cos(Math.toRadians(h - 90.0))).toInt() }
         assertEquals(SweepBearing.Result.NoClearDirection, SweepBearing.estimate(weak))
+    }
+
+    // Field walk 6 at 1 m: a 3.3 dB swing towards 336 degrees, plus one slice of the turn 6 dB stronger off to the
+    // side (225). The single strongest slice pointed 110 degrees off; the shape of the whole turn was 5 degrees off.
+    @Test fun `one stray strong slice does not steer the direction`() {
+        val readings = (0 until 360 step 2).map { h ->
+            val stray = if (h in 225 until 270) 6.0 else 0.0
+            h.toDouble() to Math.round(-67 + 3.3 * Math.cos(Math.toRadians(h - 336.0)) + stray).toInt()
+        }
+        val r = SweepBearing.estimate(readings) as SweepBearing.Result.Bearing
+        assertTrue("got ${r.deg}", angleGap(r.deg, 336.0) <= 30)
     }
 }
