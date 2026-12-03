@@ -69,7 +69,7 @@ class CloseRangeSignalTest {
         var at = 0L
         repeat(10) { CloseRangeSignal.onLinkRssi(priya, -50, at); at += 250 }
         at += CloseRangeSignal.LINK_FRESH_MS + 1
-        repeat(10) { CloseRangeSignal.onScan(priya, -95, -7, at); at += 200 }
+        repeat(10) { CloseRangeSignal.onScan(priya, -100, -7, at); at += 200 }
         assertEquals("advert", CloseRangeSignal.trace(at)[priya]!!["src"])
         assertEquals(SignalBand.WEAK, CloseRangeSignal.reading(priya, at - 200)!!.band)
     }
@@ -77,8 +77,8 @@ class CloseRangeSignalTest {
     @Test fun `a louder transmit level is not mistaken for getting closer`() {
         CloseRangeSignal.watch(priya)
         // Friend's phone at -15 dBm TX (power saver), then switches to +1 dBm (performance): +16 dB raw, same place.
-        var end = feed(-92, -15, 0, n = 30)
-        end = feed(-76, 1, end + 200, n = 30)
+        var end = feed(-99, -15, 0, n = 30)
+        end = feed(-83, 1, end + 200, n = 30)
         val r = CloseRangeSignal.reading(priya, end)!!
         assertEquals(Trend.STEADY, r.trend)
         assertEquals(SignalBand.NEARBY, r.band)
@@ -179,5 +179,20 @@ class CloseRangeSignalTest {
         CloseRangeSignal.onLinkRssi(priya, -60, 200)
         CloseRangeSignal.onScan("ffff", -70, -7, 300)   // not watched: nothing
         assertEquals(listOf("$priya advert -70 -7 100", "$priya link -60 null 200"), got)
+    }
+
+    // Field walks 4 and 5 (link signal, phone held in front): together -57, 1 m -61 facing / -70 back turned,
+    // 2 m -75, 4 m and 8 m -84 to -90. A user at 1 m saw "Close"; 1 m must read Next to you.
+    @Test fun `measured link levels land in the band a person would expect`() {
+        fun bandAt(link: Int): SignalBand {
+            CloseRangeSignal.resetForTesting(); CloseRangeSignal.watch(priya)
+            var at = 0L
+            repeat(20) { CloseRangeSignal.onLinkRssi(priya, link, at); at += 250 }
+            return CloseRangeSignal.reading(priya, at - 250)!!.band
+        }
+        assertEquals(SignalBand.VERY_CLOSE, bandAt(-57))   // together
+        assertEquals(SignalBand.VERY_CLOSE, bandAt(-69))   // 1 m, back turned
+        assertEquals(SignalBand.CLOSE, bandAt(-75))        // 2 m
+        assertEquals(SignalBand.NEARBY, bandAt(-88))       // 4 to 8 m
     }
 }

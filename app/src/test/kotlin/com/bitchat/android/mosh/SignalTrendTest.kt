@@ -19,15 +19,15 @@ class SignalTrendTest {
 
     @Test fun `one spike does not change the band`() {
         val t = SignalTrend()
-        val end = feed(t, List(10) { -85 } + listOf(-45) + List(2) { -85 })
+        val end = feed(t, List(10) { -92 } + listOf(-45) + List(2) { -92 })
         assertEquals(SignalBand.NEARBY, t.band(end))
     }
 
     @Test fun `band does not flicker at the edge`() {
         val t = SignalTrend()
-        var end = feed(t, List(15) { -66 })
+        var end = feed(t, List(15) { -75 })
         assertEquals(SignalBand.VERY_CLOSE, t.band(end))
-        end = feed(t, List(30) { i -> if (i % 2 == 0) -69 else -70 }, startMs = end + 200)
+        end = feed(t, List(30) { i -> if (i % 2 == 0) -78 else -79 }, startMs = end + 200)
         assertEquals(SignalBand.VERY_CLOSE, t.band(end))
     }
 
@@ -39,7 +39,7 @@ class SignalTrendTest {
     }
 
     @Test fun `bands follow distance`() {
-        mapOf(-75 to SignalBand.CLOSE, -85 to SignalBand.NEARBY, -95 to SignalBand.WEAK).forEach { (dbm, band) ->
+        mapOf(-82 to SignalBand.CLOSE, -92 to SignalBand.NEARBY, -100 to SignalBand.WEAK).forEach { (dbm, band) ->
             val t = SignalTrend()
             assertEquals("$dbm", band, t.band(feed(t, List(15) { dbm })))
         }

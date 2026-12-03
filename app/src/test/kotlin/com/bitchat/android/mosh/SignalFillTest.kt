@@ -29,7 +29,7 @@ class SignalFillTest {
 
     @Test fun `the fill uses the same edges as the words`() {
         // Just under the Close edge fills almost to the top of Close; just above the Nearby edge, the bottom of Nearby.
-        assertEquals(0.8, SignalFill.of(SignalBand.CLOSE, -68.0), 0.01)
-        assertEquals(0.25, SignalFill.of(SignalBand.NEARBY, -90.0), 0.01)
+        assertEquals(0.8, SignalFill.of(SignalBand.CLOSE, -77.0), 0.01)
+        assertEquals(0.25, SignalFill.of(SignalBand.NEARBY, -97.0), 0.01)
     }
 }

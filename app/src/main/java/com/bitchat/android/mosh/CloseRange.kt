@@ -92,12 +92,12 @@ class SignalTrend {
         const val TREND_DB = 5.0
         const val HYSTERESIS_DB = 3.0
         /**
-         * Lower edge of each band, strongest first, in dBm corrected to a -7 dBm transmitter. From the physics
-         * (plan revision 4): ~40 dB free-space loss at 1 m plus 5-10 dB antenna/hand loss at each end puts 1 m at
-         * about -57 to -67 dBm. Next to you: within ~1 m for the weakest phone pairs, ~2 m typical, ~4 m strongest.
-         * Close: ~6 m typical. Nearby: ~10-13 m. Weak: further, or many bodies in the way.
+         * Lower edge of each band, strongest first, in dBm corrected to a -7 dBm transmitter. From real-phone walks
+         * (1.7.5 field tests, phone held in front): together -64, 1 m -68 facing / -77 back turned, 2 m -82,
+         * 4 to 8 m -91 to -97, with adverts agreeing. Next to you: up to about 1 m. Close: about 1 to 2.5 m.
+         * Nearby: about 3 to 10 m (4 m and 8 m read alike, so no finer bands). Weak: further, or bodies in the way.
          */
-        private val EDGES = listOf(SignalBand.VERY_CLOSE to -68.0, SignalBand.CLOSE to -80.0, SignalBand.NEARBY to -90.0)
+        private val EDGES = listOf(SignalBand.VERY_CLOSE to -77.0, SignalBand.CLOSE to -87.0, SignalBand.NEARBY to -97.0)
         /** Weakest reading still worth showing as Weak. */
         const val FLOOR_DBM = -100.0
 
