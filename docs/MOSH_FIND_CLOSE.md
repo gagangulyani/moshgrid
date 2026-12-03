@@ -12,11 +12,15 @@ metres and no arrow; MoshGrid follows that, plus a compass-based direction when 
 
 - **Signal band**, never metres: "Next to you", "Close", "Nearby", "Weak signal", "No signal". Median
   of the readings from the last 2.5 s (by time: in a crowd readings fall to about 1 a second), then a
-  moving average, 3 dB hysteresis. Edges −68, −80, −90 dBm at the reference transmit level, from the
-  physics (since 1.7.4): about 40 dB free-space loss at 1 m plus 5–10 dB antenna and hand loss at each
-  end puts two phones 1 m apart at about −57 to −67 dBm. So "Next to you" is within about 1 m for the
-  weakest phone pairs, 2 m typical, 4 m for the strongest; Close about 6 m; Nearby about 10–13 m. The
-  old −62 edge was the typical 1 m reading, so many pairs never reached it even side by side.
+  moving average, 3 dB hysteresis. Edges −77, −87, −97 dBm at the reference transmit level, from real-phone
+  walks (since 1.7.5; two phones, held at the chest): together −64, 1 m −68
+  facing / −77 back turned, 2 m −82, 4 to 10 m −91 to −97. So "Next to you" is up to about 1 m, Close about
+  1 to 2.5 m, Nearby about 3 to 10 m (4 m and 8 m read alike, so no finer bands).
+- **Readings** (since 1.7.5): while a Finding page or the Find compass watches a friend I hold a Bluetooth client
+  link to, the link's own signal is read every 250 ms (`readRemoteRssi`), about 4 readings a second at any distance;
+  adverts alone came about once every 6 s in the field. Adverts fill in only when the link has been quiet for 2 s.
+  Link readings are corrected as a 0 dBm transmitter (walk 5: link and corrected adverts agreed within 1 dB).
+  Wi-Fi RTT ranging at the same time cut link readings to about 1.4 a second in the field.
 - **The signal circle** (`SignalFill`): a circle in the friend's colour fills as the signal gets
   stronger, in steps that match the words (weak up to 25%, Nearby to 50%, Close to 80%), moving only
   inside its step. No signal yet: an empty dashed circle that pulses.
@@ -24,7 +28,12 @@ metres and no arrow; MoshGrid follows that, plus a compass-based direction when 
   out one soft ring.
 - **Getting warmer / colder**: only on a change of 5 dB or more that holds for the last two readings,
   with at least 5 readings in the 3 s window (RSSI noise is 6–10 dB).
-- **Direction** (`DirectionTracker`): no separate mode. While the page is open each reading is paired
+- **Direction** (`DirectionTracker`, since 1.7.5): one smooth swing (level + amplitude × cos(heading − bearing)) is fitted
+  through each 45° sector's median over the last 45 s; it answers only once all 8 sectors have readings and the swing is
+  at least 3 dB. Field walk 6: at 1 m a slow turn swung 3.3 dB and pointed 5° from the truth; at 2 m it swung 2.5 dB and
+  pointed 63° off, so in practice a turn finds a direction only within about 1 m. Walking clears the turn's readings
+  (walk 5 paired back-turned readings at 1 m with facing readings at 2 m and pointed almost backwards).
+  Before 1.7.5: each reading was paired
   with the compass heading when it arrived (last 30 s, so a slow full turn fits; no headings only while the compass is unreliable: a
   low-accuracy compass, 10–30° off, still fits inside the ±45° wedge, and the page still asks for a figure of 8). Once a
   slow turn has covered 6 of 8 directions and the best beats the opposite side by 8 dB, a wide wedge
@@ -58,10 +67,13 @@ metres and no arrow; MoshGrid follows that, plus a compass-based direction when 
   checked on physical phones (Mesh Lab): research `docs/research/2026-12-03-wifi-aware-rtt.md` (local only).
 - **One line** under the word (`CloseRangeHint`): a problem, then the friend's light, then Next to
   you, then no signal yet, then the direction, then the trend, then "Walk a few steps or turn slowly to
-  find the direction" (for as long as there's a Nearby-or-better signal, a working compass and no direction yet), else "Walk around. The circle fills as you get closer."
+  find the direction" (until 1.7.5). Since 1.7.5: next to them with no direction yet, "Turn slowly to see which side, or
+  light up <name>'s phone"; at Close or Nearby, "Light up <name>'s phone, then look around" (in a crowd you see a few
+  metres; their raised light is what finds them); else "Walk around. The circle fills as you get closer."
 - **Vibration** while the page is open: a tick every 1.5 s Nearby, 0.8 s Close, two every 1.4 s Next
   to you; none for weak or no signal or while their light is on; follows the phone's touch-vibration setting.
-- **Light up their phone** (below): the one button; pink only; the wire still carries all four colours.
+- **Light up their phone** (below): the main button; pink only; the wire still carries all four colours.
+- **Found <name>** (since 1.7.5): under it; ends the search, closes the page and sends the stop that turns their light off.
 - The Find compass (radar) draws friends inside GPS error inside the inner ring, with the wedge when known.
 
 ## Transmit level
