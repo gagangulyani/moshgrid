@@ -103,5 +103,22 @@ class FieldScript(val steps: List<Step>) {
             Step("walk_back_fast", 20, "Walk back at normal speed to the other phone. Stop when you reach it."),
             Step("end_together", 10, "Stand still next to it.", still = true),
         ))
+
+        /** Walk 6, about 4 minutes: checks the 1.7.5 fixes. Turns at 1 and 2 m, then walks in and out. */
+        val CHECK = FieldScript(listOf(
+            Step("ready", 15, "Check walk starting. Phone in front of you, screen facing you. " +
+                "Stand one metre from the other phone."),
+            face("1m", 10),
+            Step("turn_1m", 40, "Turn slowly on the spot, one full turn in 40 seconds. Don't step away."),
+            face("1m_after", 10),
+            move("2m", "Walk to two metres, two steps. 10 seconds."),
+            face("2m", 10),
+            Step("turn_2m", 40, "Turn slowly on the spot, one full turn in 40 seconds. Don't step away."),
+            face("2m_after", 10),
+            Step("walk_out", 25, "Turn around and walk slowly away, about ten metres. Keep walking."),
+            face("far", 10),
+            Step("walk_in", 25, "Walk slowly back to the other phone. Stop when you reach it."),
+            Step("end_together", 10, "Stand still next to it.", still = true),
+        ))
     }
 }

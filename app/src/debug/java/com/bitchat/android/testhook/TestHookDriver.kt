@@ -487,7 +487,8 @@ object TestHookDriver {
                 }
             }
             // Field test away from the computer: a spoken walk recorded on the phone (FieldRecorder).
-            "field_record_start" -> ok("field_record_start").put("session", FieldRecorder.start(context))
+            "field_record_start" -> ok("field_record_start").put("session", FieldRecorder.start(context,
+                if (intent.getStringExtra("script") == "full") FieldScript.FULL else FieldScript.CHECK))
             "field_record_stop" -> { FieldRecorder.stop(); ok("field_record_stop") }
             "field_record_status" -> ok("field_record_status").put("running", FieldRecorder.isRunning())
                 .put("step", FieldRecorder.currentStep ?: JSONObject.NULL)

@@ -45,7 +45,7 @@ object FieldRecorder {
 
     fun dir(context: Context) = File(context.filesDir, "fieldtest").apply { mkdirs() }
 
-    fun start(context: Context, script: FieldScript = FieldScript.FULL): String {
+    fun start(context: Context, script: FieldScript = FieldScript.CHECK): String {
         stop()
         val app = context.applicationContext
         val name = "session-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())

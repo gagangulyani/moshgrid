@@ -64,4 +64,11 @@ class FieldScriptTest {
         assertTrue(FieldScript.FULL.steps.filter { it.id.startsWith("face_") || it.id.startsWith("back_") }.all { it.still })
         assertTrue(FieldScript.FULL.totalSeconds in 360..480)
     }
+
+    // Walk 6: checks the fixes. Turns only where the body's shadow is big enough (1 and 2 m), walks in and out.
+    @Test fun `the check walk turns at one and two metres and walks in and out`() {
+        val c = FieldScript.CHECK.steps
+        listOf("face_1m", "turn_1m", "face_2m", "turn_2m", "walk_out", "walk_in").forEach { id -> assertTrue(id, c.any { it.id == id }) }
+        assertTrue(FieldScript.CHECK.totalSeconds in 150..300)
+    }
 }
