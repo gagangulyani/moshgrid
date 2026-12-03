@@ -14,7 +14,8 @@
     "The signal words were set from walks with two real phones: Next to you is up to about a metre, Close about 1 to 2.5 m, Nearby about 3 to 10 m.",
     "Turning slowly on the spot only finds a direction when you're about a metre away, so Find asks for it only then. Further away it suggests lighting up their phone and looking around, which works better in a crowd.",
     "A turn no longer mixes readings from before you walked, so it can't point you backwards, and one stray strong reading no longer steers it.",
-    "Found <name> under the light button ends the search, closes the page and turns their light off."
+    "Found <name> under the light button ends the search, closes the page and turns their light off.",
+    "A friend request sent by invite link while you are near each other now shows a notification with their name. Before, only the banner in the app showed it."
    ]
   },
   {
@@ -31,8 +32,7 @@
     "The signal words now follow the physics of two phones' radios: Next to you is about a metre or two, Close about 6 m, Nearby about 10 to 13 m. Before, many phone pairs never reached Next to you even side by side.",
     "Turning to find the direction is more forgiving: a slow turn works, a phone in power saver works, and your body blocking the signal no longer wipes the answer. A compass that is only a little unsure still counts.",
     "The Find compass shows the wedge for anyone Bluetooth hears, not only friends who are next to you.",
-    "Precise distance (test) in Settings, off unless you turn it on, on phones with Wi-Fi Aware and Wi-Fi distance measuring: while you're finding a friend whose phone has it on too, the page shows about how far they are, in steps (within 2 m, 2 to 5 m...). It is new and not yet checked on many phones.",
-    "A friend request sent by invite link while you are near each other now shows a notification with their name. Before, only the banner in the app showed it."
+    "Precise distance (test) in Settings, off unless you turn it on, on phones with Wi-Fi Aware and Wi-Fi distance measuring: while you're finding a friend whose phone has it on too, the page shows about how far they are, in steps (within 2 m, 2 to 5 m...). It is new and not yet checked on many phones."
    ]
   },
   {
