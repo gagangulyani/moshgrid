@@ -38,5 +38,6 @@ friend-gated for that reason. Each announcement id is shown and passed on once.
 ## On the phone
 
 One notification per announcement (channel "Announcements from MoshGrid"), and a card at the top of
-Chats until dismissed. Nothing is sent back; the relay sees the phone's IP address when it fetches, as
+Chats until dismissed. Since 1.7.5 every announcement is also kept on the phone (newest 20, `AnnouncementHistory`) and
+listed under a pinned "From MoshGrid" row at the top of Chats. Nothing is sent back; the relay sees the phone's IP address when it fetches, as
 for any relay traffic.

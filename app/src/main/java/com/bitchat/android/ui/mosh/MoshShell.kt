@@ -67,7 +67,7 @@ import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.ui.ChatViewModel
 
 /** Pages opened from home (⋮ menu, network button, You), shown full screen with a back arrow. */
-private enum class Page { ADD_FRIEND, FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, REPORT, ABOUT, LINKS, MET, BROADCAST }
+private enum class Page { ADD_FRIEND, FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST }
 
 /** How loud an in-app banner is: Help is solid red, problems are amber, the rest are plain tiles. */
 private enum class Tone { HELP, WARN, INFO }
@@ -254,6 +254,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             page == Page.MAPS -> MoshPage("Offline maps", { page = null }) { OfflineMapsScreen() }
             page == Page.PROBLEMS -> MoshPage("Help improve MoshGrid", { page = null }) { ProblemsPage() }
             page == Page.PREFERENCES -> MoshPage("Preferences", { page = null }) { PreferencesPage() }
+            page == Page.ANNOUNCEMENTS -> MoshPage("From MoshGrid", { page = null }) { AnnouncementsPage() }
             page == Page.REPORT -> MoshPage("Report a problem", { page = null }) { ReportPage() }
             page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage(onReport = { page = Page.REPORT }) }
             page == Page.LINKS -> MoshPage("My links", { page = null }) { EditLinksPage() }
@@ -271,6 +272,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             onSettings = { tab = HomeTab.YOU },
                             onOpenGroup = { groupOpen = it },
                             onNewGroup = { newGroup = true },
+                            onAnnouncements = { page = Page.ANNOUNCEMENTS },
                             banners = { Column { banners() } },
                         )
                         HomeTab.FIND -> Column {

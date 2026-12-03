@@ -1528,7 +1528,8 @@ def sc_help_list(r: Run):
 
 
 def sc_announcement(r: Run):
-    """1.6: an announcement signed by the maker key reaches a phone over the relay: notification once, card on Chats, dismissible."""
+    """1.6: an announcement signed by the maker key reaches a phone over the relay: notification once, card on Chats, dismissible.
+    1.7.5: it is kept under "From MoshGrid" in Chats."""
     a, b = r.a, r.b
     pub = a.hook("announce_test", action="make").get("pub", "")
     r.check("test maker key made", len(pub) == 64, pub)
@@ -1541,7 +1542,12 @@ def sc_announcement(r: Run):
     r.check("card on Chats", "E2E gates open at 6" in b.texts() and "From MoshGrid" in b.texts())
     r.check("card can be dismissed", b.tap("Dismiss announcement"))
     time.sleep(1)
-    r.check("card gone after dismissing", "E2E gates open at 6" not in b.texts())
+    r.check("card gone after dismissing", "Dismiss announcement" not in b.texts())
+    # 1.7.5: it stays under "From MoshGrid", pinned above the chats, and opens the full list.
+    r.check("From MoshGrid row stays on Chats", "From MoshGrid" in b.texts())
+    r.check("From MoshGrid opens the announcements", b.tap("From MoshGrid") and
+            wait(lambda: "E2E gates open at 6" in b.texts() and "Nothing yet." not in b.texts(), 5, 1), b.texts()[:15])
+    b.sh("input keyevent 4")
 
 
 def open_broadcast(p: Phone) -> bool:

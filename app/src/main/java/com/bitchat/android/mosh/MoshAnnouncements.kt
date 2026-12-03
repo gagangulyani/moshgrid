@@ -33,6 +33,20 @@ object MoshAnnouncements {
     /** The newest announcement not dismissed yet: the card on Chats. */
     val current: StateFlow<Announcements.Announcement?> = _current.asStateFlow()
 
+    private val _history = MutableStateFlow<List<Announcements.Announcement>>(emptyList())
+    /** Every announcement this phone got, newest first: "From MoshGrid" in Chats (1.7.5). */
+    val history: StateFlow<List<Announcements.Announcement>> = _history.asStateFlow()
+    @Volatile private var historyLoaded = false
+
+    /** Reads the saved history once (call from the UI). */
+    fun loadHistory(context: Context) {
+        if (historyLoaded) return
+        historyLoaded = true
+        _history.value = AnnouncementHistory.decode(prefsOf(context).getString("history", null))
+    }
+
+    private fun prefsOf(context: Context) = context.applicationContext.getSharedPreferences("moshgrid_announcements", Context.MODE_PRIVATE)
+
     private val gson = Gson()
     private val seen = LinkedHashSet<String>()
     @Volatile private var subscription: String? = null
@@ -59,7 +73,10 @@ object MoshAnnouncements {
     private fun handle(app: Context, ev: NostrEvent, hops: Int) {
         val a = Announcements.parse(ev, makerKey, System.currentTimeMillis() / 1000) ?: return
         if (!seen.add(a.id)) return
-        val prefs = app.getSharedPreferences("moshgrid_announcements", Context.MODE_PRIVATE)
+        val prefs = prefsOf(app)
+        loadHistory(app)
+        _history.value = AnnouncementHistory.add(_history.value, a)
+        prefs.edit().putString("history", AnnouncementHistory.encode(_history.value)).apply()
         if (prefs.getString("dismissed", null) != a.id) _current.value = a
         if (prefs.getString("notified", null) != a.id) {
             prefs.edit().putString("notified", a.id).apply()
@@ -98,7 +115,7 @@ object MoshAnnouncements {
     }
 
     /** Debug/test only. */
-    @Synchronized internal fun resetForTest() { seen.clear(); _current.value = null; subscription = null }
+    @Synchronized internal fun resetForTest() { seen.clear(); _current.value = null; subscription = null; _history.value = emptyList(); historyLoaded = false }
 
     private const val CHANNEL_ID = "mosh_announcements"
     private const val NOTIFICATION_ID = 0x41_4E_4E

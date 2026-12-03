@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -186,10 +187,14 @@ fun ChatsHome(
     onSettings: () -> Unit,
     onOpenGroup: (String) -> Unit = {},
     onNewGroup: () -> Unit = {},
+    onAnnouncements: () -> Unit = {},
     banners: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val conversations by chatViewModel.conversations.collectAsState()
+    val announceContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { com.bitchat.android.mosh.MoshAnnouncements.loadHistory(announceContext) }
+    val announcements by com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState()
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     LaunchedEffect(Unit) { while (true) { delay(5_000); friends = MoshRuntime.friends.friends() } }
     // Someone I just added (1.7.5): their row is highlighted at the top of the list and scrolled into view.
@@ -283,6 +288,10 @@ fun ChatsHome(
                         }
                     }
                 }
+            }
+            // "From MoshGrid" (1.7.5): the official announcements, pinned above the chats once there is one.
+            if (announcements.isNotEmpty() && query.isBlank() && chip == 0) item(key = "from_moshgrid") {
+                OfficialRow(announcements.first(), announcements.size, onAnnouncements)
             }
             items(shown, key = { (if (it.isGroup) "g:" else "p:") + it.peerID }) { r ->
                 val lit = !r.isGroup && highlightKey != null && r.noiseKeyHex == highlightKey
@@ -686,6 +695,60 @@ private fun PreciseDistanceRow() {
         on = v
         com.bitchat.android.wifiaware.PreciseDistanceSetting.set(context, v)
         runCatching { aware.setRangingEnabled(v) }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("precise_distance_toggle_failed", it) }
+    }
+}
+
+/** The pinned "From MoshGrid" row: the newest announcement's first line; opens all of them. */
+@Composable
+private fun OfficialRow(newest: com.bitchat.android.mosh.Announcements.Announcement, count: Int, onOpen: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClickLabel = "Open announcements", onClick = onOpen)
+        .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(MoshColors.Acid), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Campaign, contentDescription = null, tint = androidx.compose.ui.graphics.Color(0xFF0E0E10))
+        }
+        Column(Modifier.weight(1f)) {
+            Text("From MoshGrid", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(com.bitchat.android.mosh.MessageMarkup.preview(newest.text), fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Text(if (count == 1) "Official" else "Official · $count", fontSize = 12.sp, color = cs.onSurfaceVariant)
+    }
+}
+
+/** All announcements from MoshGrid's maker, newest first (1.7.5). Only ones signed with the maker's key get here. */
+@Composable
+internal fun AnnouncementsPage() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) { com.bitchat.android.mosh.MoshAnnouncements.loadHistory(context) }
+    val all by com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState()
+    val cs = MaterialTheme.colorScheme
+    val palette = com.bitchat.android.ui.theme.LocalBitchatPalette.current
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Text("Notes from the people who make MoshGrid: new versions, and news for gigs. Only MoshGrid can post here, and every note is checked on your phone.",
+                fontSize = 15.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+        }
+        if (all.isEmpty()) item { Text("Nothing yet.", fontSize = 16.sp, modifier = Modifier.padding(vertical = 24.dp)) }
+        items(all, key = { it.id }) { a ->
+            Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(a.atSec * 1000)),
+                    fontSize = 13.sp, color = cs.onSurfaceVariant)
+                val body = remember(a.text, cs.onSurface, cs.secondary) { com.bitchat.android.ui.formatPlainBody(a.text, palette, cs.onSurface, cs.secondary) }
+                com.bitchat.android.core.ui.component.text.AnnotatedClickableText(
+                    text = body, annotationTags = listOf("url_click"),
+                    onAnnotationClick = { _, url -> runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }; true },
+                    style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = cs.onSurface))
+                a.link?.let { link ->
+                    Text("Open", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.primary,
+                        modifier = Modifier.clickable(role = Role.Button) {
+                            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }
+                        }.heightIn(min = 44.dp).padding(vertical = 12.dp))
+                }
+            }
+        }
     }
 }
 
