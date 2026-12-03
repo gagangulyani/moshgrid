@@ -217,6 +217,13 @@ class DirectionTracker {
         return kotlin.math.abs(diffs[diffs.size / 2]) > MOVED_DB
     }
 
+    /**
+     * I'm walking: readings from the spot I left must not count toward a turn here. Walk 5 paired back-turned readings
+     * at 1 m with facing readings at 2 m; distance outweighed the body's shadow and the answer pointed backwards.
+     * A direction already found stays (the walked-distance check in [CloseRangeSignal.reading] retires it).
+     */
+    fun onWalking() { samples.clear() }
+
     fun headingCount(): Int = headings.size
 
     /** Debug only (emulator tests): the latest compass heading the page sent. */
@@ -399,7 +406,11 @@ object CloseRangeSignal {
     }
 
     /** Accelerometer magnitude (m/s²) from whichever Find view is on screen: tells walking from standing. */
-    @Synchronized fun onAccel(atMs: Long, magnitude: Double) { if (watched.isNotEmpty()) walking.onAccel(atMs, magnitude) }
+    @Synchronized fun onAccel(atMs: Long, magnitude: Double) {
+        if (watched.isEmpty()) return
+        walking.onAccel(atMs, magnitude)
+        if (walking.walking(atMs)) watched.values.forEach { it.direction.onWalking() }
+    }
 
     @Synchronized internal fun pathForTesting(): Pair<Double, Double> = path.position()
 

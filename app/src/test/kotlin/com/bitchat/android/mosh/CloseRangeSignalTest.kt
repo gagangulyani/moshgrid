@@ -195,4 +195,24 @@ class CloseRangeSignalTest {
         assertEquals(SignalBand.CLOSE, bandAt(-75))        // 2 m
         assertEquals(SignalBand.NEARBY, bandAt(-88))       // 4 to 8 m
     }
+
+    // Walk 5: back turned at 1 m (stronger, closer), a few steps away, then facing at 2 m (weaker, further). The turn
+    // mixed both spots and pointed almost backwards. Readings from before I walked must not count toward a turn.
+    @Test fun `a turn never mixes readings from before I walked`() {
+        CloseRangeSignal.watch(priya)
+        var t = 0L
+        fun sweep(from: Double, to: Double, ms: Long, dbm: Int) {
+            val end = t + ms
+            while (t < end) {
+                val h = from + (to - from) * (ms - (end - t)) / ms
+                CloseRangeSignal.onHeading(t, h); CloseRangeSignal.onAccel(t, 9.81)
+                if (t % 250 == 0L) CloseRangeSignal.onLinkRssi(priya, dbm, t + 20)
+                t += 50
+            }
+        }
+        sweep(60.0, 240.0, 10_000, -63)          // half a turn at 1 m
+        repeat(60) { CloseRangeSignal.onAccel(t, 9.81 + 3 * kotlin.math.sin(it * 0.8)); t += 25 }   // a few steps
+        sweep(240.0, 420.0, 10_000, -73)         // the other half at 2 m
+        assertNull(CloseRangeSignal.reading(priya, t)!!.directionDeg)
+    }
 }
