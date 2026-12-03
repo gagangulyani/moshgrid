@@ -1,6 +1,23 @@
 {
  "versions": [
   {
+   "version": "1.7.3",
+   "date": "2026-12-03",
+   "highlights": [
+    "Up close, a circle in your friend's colour fills as their Bluetooth signal gets stronger",
+    "Turn slowly on the spot and a wedge shows which way they probably are, on the compass too",
+    "Next to you turns the whole screen their colour, with a heartbeat you can feel",
+    "Light up their phone: one button, in place of the colour picker"
+   ],
+   "details": [
+    "When a friend is within GPS error, the Finding page goes by their Bluetooth signal: a circle in their colour fills in steps that match the words (faint, Nearby, Close), never metres. Before any signal arrives it says it's looking and asks you to walk around.",
+    "Getting warmer or colder now needs a real, lasting change, so it doesn't flip on noise, and the signal keeps up in crowds where phones hear each other only about once a second.",
+    "Direction: hold the phone and turn slowly on the spot. When one side is clearly stronger, a wide wedge shows where they probably are, on the Finding page and on the Find compass. It fades after 30 seconds or when they move.",
+    "At Next to you the whole screen turns their colour; the dot beats twice and sends out a ring, and your phone pulses in time. The phone also ticks faster as you get closer (it follows your vibration setting).",
+    "Make them flash is now Light up their phone, a single button. Their phone asks first, then lights up pink so you can spot it. Turn to find, the four colours and the compass notes are gone from the page."
+   ]
+  },
+  {
    "version": "1.7.2",
    "date": "2026-12-02",
    "highlights": [
