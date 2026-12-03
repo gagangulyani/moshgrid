@@ -415,6 +415,66 @@ object TestHookDriver {
                 com.bitchat.android.mosh.CompassDemo.heading.value = intent.getStringExtra("deg")?.toDoubleOrNull()
                 ok("compass_set")
             }
+            // Emulator test of the walk direction (plan revision 6 A): walk [legs] ("heading:seconds,..."), the stand-in
+            // compass pointing the way I walk, the accelerometer shaking like steps, and readings from a friend standing
+            // at [fx],[fy] metres (synthetic) from where the walk starts: −62 dBm at 1 m, n 2.5, body shadow ±8 dB.
+            "walk_demo" -> {
+                val name = intent.getStringExtra("name") ?: "Priya"
+                val peer = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
+                if (peer == null) err("walk_demo", "no demo friend $name") else {
+                    val fx = intent.getStringExtra("fx")?.toDoubleOrNull() ?: 4.0
+                    val fy = intent.getStringExtra("fy")?.toDoubleOrNull() ?: 14.0
+                    val legs = (intent.getStringExtra("legs") ?: "0:8,90:8,200:7").split(",").map { it.split(":").let { (h, t) -> h.toDouble() to t.toDouble() } }
+                    val unwatch = com.bitchat.android.mosh.CloseRangeSignal.watch(peer)
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                        // Position follows real time (the app's path does too), so both walk the same distance.
+                        var x = 0.0; var y = 0.0; var lastRead = 0L
+                        fun read(now: Long, h: Double) {
+                            if (now - lastRead < 250) return
+                            lastRead = now
+                            val b = (Math.toDegrees(Math.atan2(fx - x, fy - y)) + 360) % 360
+                            val rssi = -62 - 25 * Math.log10(Math.hypot(fx - x, fy - y).coerceAtLeast(0.5)) + 8 * Math.cos(Math.toRadians(b - h))
+                            com.bitchat.android.mosh.CloseRangeSignal.onScan(peer, rssi.toInt(), -7, now)
+                        }
+                        for ((h, seconds) in legs) {
+                            com.bitchat.android.mosh.CompassDemo.heading.value = h
+                            val start = android.os.SystemClock.elapsedRealtime(); var prev = start
+                            while (true) {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (now - start >= seconds * 1000) break
+                                com.bitchat.android.mosh.CloseRangeSignal.onAccel(now, 9.81 + 2.5 * Math.sin(2 * Math.PI * 2.0 * now / 1000.0))
+                                val m = com.bitchat.android.mosh.WalkPath.SPEED_MPS * (now - prev) / 1000.0; prev = now
+                                x += m * Math.sin(Math.toRadians(h)); y += m * Math.cos(Math.toRadians(h))
+                                read(now, h)
+                                kotlinx.coroutines.delay(25)
+                            }
+                        }
+                        val h = legs.last().first
+                        val b = (Math.toDegrees(Math.atan2(fx - x, fy - y)) + 360) % 360
+                        android.util.Log.i("TestHook", "walk_demo done; true bearing %.0f".format(b))
+                        // Then stand still facing the same way for 20 s, signal still coming.
+                        val end = android.os.SystemClock.elapsedRealtime() + 20_000
+                        while (android.os.SystemClock.elapsedRealtime() < end) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            com.bitchat.android.mosh.CloseRangeSignal.onAccel(now, 9.81)
+                            read(now, h); kotlinx.coroutines.delay(25)
+                        }
+                        unwatch()
+                    }
+                    ok("walk_demo").put("peer", peer)
+                }
+            }
+            // Field test: which ranging hardware this phone reports (plan revision 6 D). Feature flags only.
+            "caps" -> {
+                val pm = context.packageManager
+                val rtt = com.bitchat.android.wifiaware.RttSupport.evaluate(context)
+                ok("caps").put("wifi_aware", pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_AWARE))
+                    .put("wifi_rtt", pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI_RTT))
+                    .put("rtt_reason", rtt.reason?.name ?: JSONObject.NULL)
+                    .put("uwb", pm.hasSystemFeature("android.hardware.uwb"))
+                    .put("ble_channel_sounding", pm.hasSystemFeature("android.hardware.bluetooth_le.channel_sounding"))
+                    .put("sdk", android.os.Build.VERSION.SDK_INT)
+            }
             "close_heading" -> ok("close_heading").put("heading", com.bitchat.android.mosh.CloseRangeSignal.lastHeadingForDemo() ?: JSONObject.NULL)
             // Field test (two real phones): what close-range Find sees for each watched friend. Stays on the phone.
             "close_trace" -> {

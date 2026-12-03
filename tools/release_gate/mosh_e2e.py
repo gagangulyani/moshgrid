@@ -1260,6 +1260,33 @@ def sc_find_flash(r: Run):
         _internet_only(r, False)
 
 
+def sc_find_walk_direction(r: Run):
+    """1.7.4: direction from walking. A's Find compass is open; a stand-in compass and walk (debug hook, synthetic
+    friend 4 m E, 14 m N of the start) feed B's signal; A finds a direction after the walk and drops it once B's signal stops."""
+    a, b = r.a, r.b
+    _internet_only(r, True)   # no real Bluetooth readings mixed into the stand-in's
+    a.tab("Find")
+    time.sleep(2)
+    try:
+        res = a.hook("walk_demo", name=b.name, fx="4", fy="14", legs="0:8,90:8,200:7")
+        r.check("walk stand-in started", res.get("status") == "ok", res)
+        key = str(res.get("peer", ""))[:8]
+        def walk_state():
+            v = a.hook("close_trace").get(key)
+            return v if isinstance(v, dict) else {}
+        r.check("A sees it walking", wait(lambda: walk_state().get("walking") is True, 15, 1), walk_state())
+        r.check("a direction after the walk", wait(lambda: walk_state().get("walk_answer") is True, 40, 1), walk_state())
+        st = walk_state()
+        r.check("the path is about the walk's length", 18 <= (st.get("walked_m") or 0) <= 40, st)
+        r.check("the trace holds no path, only yes/no and metres",
+                not any(k in st for k in ("x", "y", "path", "points")), sorted(st))
+        r.check("no direction once B's signal stops", wait(lambda: a.hook("close_trace").get("status") == "ok" and
+                not walk_state().get("walk_answer"), 60, 2), walk_state())
+    finally:
+        a.hook("compass_set")
+        _internet_only(r, False)
+
+
 def sc_qr_add_over_internet(r: Run):
     """1.6: B scans A's friend code with Bluetooth off; A gets "B added you" over the internet; Add back makes them friends."""
     a, b = r.a, r.b
@@ -1718,6 +1745,7 @@ SCENARIOS = {
     "unread_counts": sc_unread_counts,
     "site_shots": sc_site_shots,
     "find_flash": sc_find_flash,
+    "find_walk_direction": sc_find_walk_direction,
     "chat_formatting": sc_chat_formatting,
     "offline_light_map": sc_offline_light_map,
     "alert_hold_to_send": sc_alert_hold_to_send,
@@ -1839,7 +1867,7 @@ AREAS = [
     (("Group",), ["group_both_ways", "group_ring"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting"),
-     ["location_sharing", "meeting_point_ui", "find_flash", "notification_opens_find"]),
+     ["location_sharing", "meeting_point_ui", "find_flash", "find_walk_direction", "notification_opens_find"]),
     (("nostr/", "MessageRouter", "Relay", "Network", "SendRule"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch"]),
