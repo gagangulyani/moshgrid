@@ -548,6 +548,7 @@ fun NetworkScreen(chatViewModel: ChatViewModel) {
             bluetooth = it; prefs.bluetooth = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
         }
         WifiAwareRow()
+        PreciseDistanceRow()
         MoshSwitchRow("Internet", if (internet) "Whenever there's signal." else "Off: nothing leaves your phone except over Bluetooth.", internet) {
             internet = it; prefs.internet = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
         }
@@ -630,6 +631,36 @@ private fun WifiAwareRow() {
     }
     if (supported && enabled && !hasPermission) {
         MoshActionRow("Allow Nearby Wi-Fi", "So MoshGrid can reach phones further away") { ask.launch(needed.toTypedArray()) }
+    }
+}
+
+/**
+ * Precise distance (test): Wi-Fi RTT distance on the Finding page. Only on phones with Wi-Fi Aware and Wi-Fi RTT;
+ * off by default until checked on real phones (plan revision 6, rule S3). Says why it can't work right now.
+ */
+@Composable
+private fun PreciseDistanceRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val aware = com.bitchat.android.wifiaware.WifiAwareController
+    val supported by aware.supported.collectAsState()
+    val hasRtt = remember { com.bitchat.android.wifiaware.RttSupport.hasFeature(context) }
+    if (!supported || !hasRtt) return
+    var on by remember { mutableStateOf(com.bitchat.android.wifiaware.PreciseDistanceSetting.isOn(context)) }
+    var reason by remember { mutableStateOf<com.bitchat.android.wifiaware.RttSupport.Reason?>(null) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        reason = com.bitchat.android.wifiaware.RttSupport.evaluate(context).reason; onPauseOrDispose { }
+    }
+    val subtitle = when {
+        !on -> "Test: on the Finding page, about how far a friend is, when both phones can measure it."
+        reason == com.bitchat.android.wifiaware.RttSupport.Reason.LocationOff -> "Needs location turned on to measure."
+        reason == com.bitchat.android.wifiaware.RttSupport.Reason.NoPermission -> "Needs the Nearby Wi-Fi permission (Wi-Fi Aware above)."
+        reason == com.bitchat.android.wifiaware.RttSupport.Reason.WifiOrRttOff -> "Needs Wi-Fi on to measure."
+        else -> "On while you're finding someone. Works only if their phone can measure too."
+    }
+    MoshSwitchRow("Precise distance (test)", subtitle, on) { v ->
+        on = v
+        com.bitchat.android.wifiaware.PreciseDistanceSetting.set(context, v)
+        runCatching { aware.setRangingEnabled(v) }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("precise_distance_toggle_failed", it) }
     }
 }
 

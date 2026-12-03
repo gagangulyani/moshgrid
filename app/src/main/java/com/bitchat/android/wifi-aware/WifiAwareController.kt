@@ -343,6 +343,8 @@ object WifiAwareController {
             Log.i(TAG, "Wi-Fi Aware unsupported: ${status.reason}")
         }
         setEnabled(enabledByDefault)
+        // Settings → "Precise distance (test)", off by default (plan revision 6, rule S3).
+        setRangingEnabled(PreciseDistanceSetting.isOn(appContext!!))
     }
 
     internal fun publishDebugSnapshot(

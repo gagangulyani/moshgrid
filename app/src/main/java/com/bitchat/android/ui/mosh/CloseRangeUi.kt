@@ -69,7 +69,6 @@ import kotlinx.coroutines.delay
 private const val LIGHT_COLOUR = FindFlash.PINK
 private const val LIGHT_COLOUR_NAME = "pink"
 private const val NO_ANSWER_MS = 120_000L
-/** "Turn slowly to find the direction" is offered once, for this long after a signal first shows. */
 
 /** Live signal reading for [peerID] while the Find page is open for them, refreshed twice a second. */
 @Composable
@@ -105,6 +104,24 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
     DisposableEffect(Unit) {
         val release = runCatching { com.bitchat.android.mesh.PowerManager.getInstance(context).acquireCloseRangeBoost() }.getOrNull()
         onDispose { release?.invoke() }
+    }
+    // Precise distance (test, plan revision 6 B): while this page is open, answer and measure Wi-Fi RTT. Both do
+    // nothing unless Settings → Precise distance is on; samples stay in memory and go when the page closes.
+    val aware = com.bitchat.android.wifiaware.WifiAwareController
+    DisposableEffect(peerID) {
+        val hold = runCatching { aware.acquireRangingResponder() }.getOrNull()
+        onDispose { runCatching { hold?.close() } }
+    }
+    var ranges by remember(peerID) { mutableStateOf(emptyList<com.bitchat.android.wifiaware.RangeSample>()) }
+    var distance by remember(peerID) { mutableStateOf<String?>(null) }
+    LaunchedEffect(peerID) {
+        if (!aware.rangingEnabled) return@LaunchedEffect
+        runCatching {
+            aware.rangeTo(peerID).collect { s -> if (s != null) ranges = (ranges + s).takeLast(com.bitchat.android.wifiaware.DistanceBand.LAST) }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+    LaunchedEffect(peerID) {
+        while (true) { distance = com.bitchat.android.wifiaware.DistanceBand.words(ranges, SystemClock.elapsedRealtime()); delay(500) }
     }
     // The compass feeds the direction estimate, only while it is sure of itself.
     val heading by rememberUpdatedState(compass.headingDeg)
@@ -162,9 +179,11 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
                 SignalCircle(band, SignalFill.of(band, reading?.smoothed), direction?.let { d -> heading?.let { d - it } },
                     color, ink, flood, side,
                     description = "Signal: $words" + (reading?.trend?.words?.let { ", ${it.lowercase()}" } ?: "") +
-                        (direction?.let { d -> heading?.let { ". $name is probably ${com.bitchat.android.mosh.directionWords(d - it)}" } } ?: ""))
+                        (direction?.let { d -> heading?.let { ". $name is probably ${com.bitchat.android.mosh.directionWords(d - it)}" } } ?: "") +
+                        (distance?.let { ". $it" } ?: ""))
                 Spacer(Modifier.height(10.dp))
                 Text(words, fontSize = 52.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 56.sp, textAlign = TextAlign.Center, color = ink)
+                distance?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = ink) }
                 Text(hint.text, fontSize = 17.sp, textAlign = TextAlign.Center, color = if (hint.warn) amberText() else soft,
                     modifier = Modifier.padding(top = 6.dp))
             }
