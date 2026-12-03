@@ -15,16 +15,16 @@ class CloseRangeHintTest {
         assertEquals("Looking for Priya's Bluetooth… walk around.", hint(band = SignalBand.NONE).text)
     }
 
-    @Test fun `with signal and nothing else to say, it explains the circle`() {
-        assertEquals("Walk around. The circle fills as you get closer.", hint().text)
+    @Test fun `with a weak signal and nothing else to say, it explains the circle`() {
+        assertEquals("Walk around. The circle fills as you get closer.", hint(band = SignalBand.WEAK).text)
     }
 
     @Test fun `a trend is shown when there is one`() {
         assertEquals("Getting warmer", hint(trend = "Getting warmer").text)
     }
 
-    @Test fun `asks once to turn for a direction`() {
-        assertEquals("Walk a few steps or turn slowly to find the direction", hint(askTurn = true).text)
+    @Test fun `next to them it offers a slow turn or their light`() {
+        assertEquals("Turn slowly to see which side, or light up Priya's phone.", hint(band = SignalBand.VERY_CLOSE, askTurn = true).text)
     }
 
     @Test fun `a direction is called probable and beats the trend`() {
@@ -50,10 +50,18 @@ class CloseRangeHintTest {
         assertFalse(hint().warn)
     }
 
-    // Revision 4: the turn hint stayed 12 s and then vanished, leaving only "Close" with no way to get a direction.
-    @Test fun `asks to turn for as long as a direction would help`() {
+    // Field walk 6 (1.7.5): a turn finds a direction only within about 1 m; at 2 m it pointed 63 degrees off.
+    // Asking to turn at Nearby or Close sends people turning for nothing; point them to the light instead.
+    @Test fun `asks to turn only next to them`() {
+        assertTrue(CloseRangeHint.askTurn(compassUsable = true, hasDirection = false, band = SignalBand.VERY_CLOSE))
         listOf(SignalBand.NEARBY, SignalBand.CLOSE).forEach {
-            assertTrue(it.name, CloseRangeHint.askTurn(compassUsable = true, hasDirection = false, band = it))
+            assertFalse(it.name, CloseRangeHint.askTurn(compassUsable = true, hasDirection = false, band = it))
+        }
+    }
+
+    @Test fun `close or nearby without a trend points to their light`() {
+        listOf(SignalBand.NEARBY, SignalBand.CLOSE).forEach {
+            assertEquals("Light up Priya's phone, then look around.", hint(band = it).text)
         }
     }
 
