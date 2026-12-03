@@ -191,6 +191,9 @@ class Relay:
         self.proc = subprocess.Popen([sys.executable, str(REPO / "tools/release_gate/local_relay.py"), "--port", str(self.port)],
                                      stdout=open(self.log, "a"), stderr=subprocess.STDOUT)
         time.sleep(2)
+        # A relay left over from an earlier run keeps the port: then stopping "ours" stops nothing.
+        if self.proc.poll() is not None:
+            raise SystemExit(f"test relay could not start on port {self.port} (in use by a leftover relay?): see {self.log}")
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
