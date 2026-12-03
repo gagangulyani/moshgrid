@@ -4,17 +4,24 @@
    "version": "1.7.5",
    "date": "2026-12-04",
    "highlights": [
-    "Close-range Find updates about four times a second instead of every few seconds",
-    "\"Next to you\" shows when you're within about a metre, measured on real phones",
-    "A big Found button ends the search and turns their light off",
-    "Past arm's length Find points you to their light instead of asking you to turn"
+    "Open Find on a friend and they're asked to stay put; if they say yes, their location comes every few seconds",
+    "Light up their phone now rings like a call, and a Found button ends the search",
+    "Close-range Find updates four times a second, with signal words measured on real phones",
+    "From MoshGrid: every official announcement, pinned in Chats",
+    "A tidier You page, and Help improve MoshGrid: off until you say yes"
    ],
    "details": [
-    "While you're finding a friend close by, MoshGrid now reads the signal of the Bluetooth link between your phones about four times a second. Before, it waited for their phone's announcements, which in real tests came only every few seconds.",
-    "The signal words were set from walks with two real phones: Next to you is up to about a metre, Close about 1 to 2.5 m, Nearby about 3 to 10 m.",
-    "Turning slowly on the spot only finds a direction when you're about a metre away, so Find asks for it only then. Further away it suggests lighting up their phone and looking around, which works better in a crowd.",
+    "Stay put: when you open Find on a friend, their phone asks \"<name> is coming to find you. Stay where you are?\" If they tap Stay here, their phone sends you its location every few seconds until you tap Found, leave Find, or 15 minutes pass. They can stop it any time.",
+    "Light up their phone now rings like a call, full screen even on the lock screen, until they answer or 2 minutes pass. Nothing lights up until they say yes. Rings off, or you silenced that friend for an hour: a normal notification instead.",
+    "Found <name> under the light button ends the search, closes the page and turns their light off.",
+    "While you're finding a friend close by, MoshGrid reads the signal of the Bluetooth link between your phones about four times a second, instead of waiting every few seconds for their phone's announcements.",
+    "The signal words were set from walks with two real phones: Next to you is up to about a metre, Close about 1 to 2.5 m, Nearby about 3 to 10 m. A turn finds a direction only within about a metre, so Find asks for it only then; further away it suggests lighting up their phone.",
     "A turn no longer mixes readings from before you walked, so it can't point you backwards, and one stray strong reading no longer steers it.",
-    "Found <name> under the light button ends the search, closes the page and turns their light off."
+    "After you add someone, MoshGrid opens Chats with them highlighted so you can say hi.",
+    "From MoshGrid: announcements from the people who make MoshGrid stay in a pinned row at the top of Chats.",
+    "You is now three short groups. Appearance, rings and read receipts moved to Preferences.",
+    "Help improve MoshGrid, off until you say yes during setup or in You: your phone keeps a short line about how each Find search went (found or not, how long, how close the signal got), never where you were, names, friends or messages. For now nothing is sent. Crash reports are also off until you say yes on new phones.",
+    "Battery: when your phone hasn't moved, MoshGrid asks for your location once a minute instead of every 15 seconds. Moving, an Alert, or a friend finding you keeps it fast."
    ]
   },
   {
