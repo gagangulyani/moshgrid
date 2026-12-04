@@ -72,4 +72,10 @@ class CloseRangeHintTest {
             assertFalse(it.name, CloseRangeHint.askTurn(compassUsable = true, hasDirection = false, band = it))
         }
     }
+
+    // 1.7.7: "Same place" on top, so the line under it can't say "walk around".
+    @Test fun `same place by GPS says look around, not walk around`() {
+        val h = CloseRangeHint.of("Priya", SignalBand.NONE, null, false, false, null, "pink", false, false, samePlace = true)
+        assertEquals("You're in the same spot. Look around, or light up Priya's phone.", h.text)
+    }
 }

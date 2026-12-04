@@ -14,6 +14,7 @@
     "While Find is open (compass, map or a friend), your phone checks its location every few seconds and the screen stays on. It slows down again when you leave Find.",
     "When both phones are in the same spot, Find says \"Here\" and \"You're in the same place\", and the compass shows them \"with you\", instead of 0 m.",
     "\"<name> is coming to find you\" now rings like a call, full screen, with Stay here and Not now. Stay here opens MoshGrid on them, screen on, so you see them coming. Rings off, or that friend silenced for an hour: a normal notification instead.",
+    "Lighting up your phone for a friend who is finding you also tells them you're staying put, so their search rings you once, not twice.",
     "While your screen is lit up for a friend, a small card shows where they are: how far, which way (with an arrow when your compass works), or \"close\" when Bluetooth says so. While you're finding someone and share your location, they get it every few seconds.",
     "The \"Asked to stay put\" line is now a small label that fits the page.",
     "MoshGrid's own Android permission had a name left over from bitchat; a phone with an app using that name couldn't install MoshGrid. It now has MoshGrid's own name, and update prompts say MoshGrid."

@@ -1485,6 +1485,25 @@ def sc_short_invite_link(r: Run):
     r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
 
 
+def sc_find_one_ring(r: Run):
+    """1.7.7: A opens Find on B (B rings: stay put?), then asks B to light up; B lighting up answers both: one ring."""
+    a, b = r.a, r.b
+    _internet_only(r, True)
+    try:
+        r.check("A opens Find on B", open_find_on(a, b))
+        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
+        a.hook("flash_ask", peer=b.peer_id)
+        r.check("B is asked to light up", wait(lambda: b.hook("flash_state").get("asked") is True, 90, 3))
+        b.hook("flash_accept", peer=a.peer_id)
+        r.check("lighting up means staying put", wait(lambda: b.hook("session_state").get("being_found") is True, 15, 1), b.hook("session_state"))
+        r.check("the stay-put ring is gone", wait(lambda: f"{a.name} is coming to find you" not in b.sh("dumpsys notification --noredact"), 15, 1))
+        r.check("B's lit-up screen shows where A is", wait(lambda: any(a.name in t and ("here" in t or "·" in t or "close" in t or "way" in t) for t in b.texts()), 20, 2), b.texts()[-8:])
+        b.hook("flash_stop")
+    finally:
+        a.sh("input keyevent 4"); time.sleep(2)
+        _internet_only(r, False)
+
+
 def sc_message_long_press(r: Run):
     """1.6: long-press a message: Reply quotes it, Copy, Delete for me removes it from this phone only."""
     a, b = r.a, r.b
@@ -1492,8 +1511,11 @@ def sc_message_long_press(r: Run):
     a.tap("Message"); a.type_text("e2elong"); time.sleep(1); a.tap("Send")
     wait(lambda: any("e2elong" in t for t in a.texts()), 15)
     r.check("long-press opens the actions", a.long_press("e2elong"))
-    time.sleep(1.5)
-    tx = a.texts()
+    # The sheet slides in; under load 1.5 s wasn't enough to see its rows.
+    def sheet():
+        rows = a.texts()
+        return rows if "Delete for me" in rows else None
+    tx = wait(sheet, 10) or a.texts()
     r.check("actions: Reply, Copy, Message info, Delete for me", all(x in tx for x in ("Reply", "Copy", "Message info", "Delete for me")), tx[-12:])
     a.tap("Reply"); time.sleep(1)
     r.check("reply bar quotes the message", any(t.startswith("↩ You: e2elong") for t in a.texts()))
@@ -1879,6 +1901,7 @@ SCENARIOS = {
     "find_flash": sc_find_flash,
     "find_found": sc_find_found,
     "find_stay_put": sc_find_stay_put,
+    "find_one_ring": sc_find_one_ring,
     "find_walk_direction": sc_find_walk_direction,
     "chat_formatting": sc_chat_formatting,
     "offline_light_map": sc_offline_light_map,
@@ -2001,7 +2024,7 @@ AREAS = [
     (("Group",), ["group_both_ways", "group_ring"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
-     ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_walk_direction", "notification_opens_find"]),
+     ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_walk_direction", "notification_opens_find"]),
     (("nostr/", "MessageRouter", "Relay", "Network", "SendRule"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch"]),

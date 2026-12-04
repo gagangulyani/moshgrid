@@ -90,6 +90,8 @@ object MoshFlash {
             MoshRuntime.sender.send(FindFlash(f.flashId, FindFlash.STOP, 0, System.currentTimeMillis()), peer)
         }
         NotificationManagerCompat.from(context).cancel(notificationId(from))
+        // Lighting up for a friend who also asked me to stay put answers that too (1.7.7): one search, one ring.
+        if (MoshFindSession.pendingAsk(from) != null) runCatching { MoshFindSession.accept(context, from) }
         _active.value = Active(from, nameOf(from), ask.flashId, ask.color)
         MoshRuntime.sender.send(FindFlash(ask.flashId, FindFlash.FLASHING, ask.color, System.currentTimeMillis()), from)
         return true

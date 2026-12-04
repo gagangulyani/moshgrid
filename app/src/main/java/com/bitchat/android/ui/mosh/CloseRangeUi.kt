@@ -151,7 +151,7 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
         askTurn = CloseRangeHint.askTurn(compassSure, direction != null, band),
         light = mine?.state, lightColour = LIGHT_COLOUR_NAME,
         noAnswer = mine?.state == MoshFlash.OutState.ASKING && wall - mine.startedMs > NO_ANSWER_MS,
-        failed = failed && mine == null,
+        failed = failed && mine == null, samePlace = samePlace,
     )
     // Haptic pulses that speed up as the signal gets stronger; they follow the phone's touch-vibration setting.
     LaunchedEffect(band, lightOn) {
