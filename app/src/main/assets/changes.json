@@ -21,7 +21,8 @@
     "From MoshGrid: announcements from the people who make MoshGrid stay in a pinned row at the top of Chats.",
     "You is now three short groups. Appearance, rings and read receipts moved to Preferences.",
     "Help improve MoshGrid, off until you say yes during setup or in You: your phone keeps a short line about how each Find search went (found or not, how long, how close the signal got), never where you were, names, friends or messages. For now nothing is sent. Crash reports are also off until you say yes on new phones.",
-    "Battery: when your phone hasn't moved, MoshGrid asks for your location once a minute instead of every 15 seconds. Moving, an Alert, or a friend finding you keeps it fast."
+    "Battery: when your phone hasn't moved, MoshGrid asks for your location once a minute instead of every 15 seconds. Moving, an Alert, or a friend finding you keeps it fast.",
+    "Fixed: a ring or an Alert sometimes showed only as a notification instead of taking over the screen, when MoshGrid already had other notifications or that friend's last Alert had been cancelled."
    ]
   },
   {
