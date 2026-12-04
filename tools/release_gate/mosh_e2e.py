@@ -694,7 +694,7 @@ def sc_location_sharing(r: Run):
     a, b = r.a, r.b
     for p in (a, b):
         p.sh("true")
-        run_adb(p.serial, ["emu", "geo", "fix", "77.0664", "28.4689"])  # public venue point, synthetic
+        run_adb(p.serial, ["emu", "geo", "fix", "0.25", "0.5"])  # synthetic point (lon, lat)
     r.check("B's sharing is on", set_switch(b, "Location", "Share my location", True, "sharing", a))
     b.hook("mosh_me", n="5", e="5")
     first = wait(lambda: a.state_of(b).get("location_at"), 180, 10)

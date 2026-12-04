@@ -123,7 +123,7 @@ object TestHookDriver {
                 com.bitchat.android.ui.theme.ThemePreferenceManager.set(context, pref)
                 ok("theme").put("value", pref.name)
             }
-            "mosh_demo" -> moshDemo(context, intent.getStringExtra("lat")?.toDoubleOrNull() ?: 28.4689, intent.getStringExtra("lon")?.toDoubleOrNull() ?: 77.0664, intent.getStringExtra("help") == "true", intent.getStringExtra("meeting"))
+            "mosh_demo" -> moshDemo(context, intent.getStringExtra("lat")?.toDoubleOrNull() ?: 0.5, intent.getStringExtra("lon")?.toDoubleOrNull() ?: 0.25, intent.getStringExtra("help") == "true", intent.getStringExtra("meeting"))
             "mosh_help" -> moshHelp(context, intent.requiredString("action"))
             // Debug only: move my synthetic position (metres north/east of the public venue point) for screen recordings.
             // Debug only: drive the demo group for screen recordings (sent, receipts, a reply).
@@ -565,7 +565,7 @@ object TestHookDriver {
                 if (link == null) err("mosh_link", "keys not ready") else ok("mosh_link").put("link", link.url())
             }
             "mosh_me" -> {
-                val lat0 = 28.4689; val lon0 = 77.0664
+                val lat0 = 0.5; val lon0 = 0.25  // synthetic test point
                 val n = intent.getStringExtra("n")?.toDoubleOrNull() ?: 0.0
                 val e = intent.getStringExtra("e")?.toDoubleOrNull() ?: 0.0
                 com.bitchat.android.mosh.MoshRuntime.updateMyLocation(com.bitchat.android.mosh.LocationUpdate(
