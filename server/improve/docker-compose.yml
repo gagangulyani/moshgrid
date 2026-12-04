@@ -1,0 +1,10 @@
+# Dokploy compose app "MoshGrid Improve": receives Help improve MoshGrid Find results.
+# Domain (set in Dokploy): improve.gagangulyani.com -> service improve, port 8080, HTTPS.
+services:
+  improve:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - improve-data:/data
+volumes:
+  improve-data:
