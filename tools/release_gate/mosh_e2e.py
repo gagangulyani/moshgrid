@@ -1377,7 +1377,7 @@ def sc_find_stay_put(r: Run):
         r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
         b.hook("session_answer", peer=a.peer_id, stay="true")
         r.check("B is staying put", b.hook("session_state").get("being_found") is True, b.hook("session_state"))
-        r.check("A sees B staying put", wait(lambda: any("is staying put" in t for t in a.texts()), 90, 3), a.texts()[:20])
+        r.check("A knows B is staying put", wait(lambda: a.hook("session_state", peer=b.peer_id).get("mine") == 1, 90, 3), a.hook("session_state", peer=b.peer_id))
         # 1.7.7: over the internet too, B's position keeps coming during the search (was once per 5 minutes).
         def b_fix_at():
             return a.hook("mosh_state", peer=b.peer_id).get("location_at") or 0

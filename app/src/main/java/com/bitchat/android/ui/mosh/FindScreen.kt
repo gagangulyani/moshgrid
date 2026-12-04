@@ -1130,12 +1130,6 @@ private fun FindingView(
         com.bitchat.android.mosh.MoshFindSession.startSeeking(peerID)
         onDispose { com.bitchat.android.mosh.MoshFindSession.endSeeking(peerID, found) }
     }
-    val sessions by com.bitchat.android.mosh.MoshFindSession.mine.collectAsState()
-    val stayLine = peerID?.let { sessions[it] }?.let { m -> when (m.state) {
-        com.bitchat.android.mosh.FindSessionBook.Mine.STAYING -> "$name is staying put"
-        com.bitchat.android.mosh.FindSessionBook.Mine.NOT_NOW -> "$name can't stay put"
-        else -> "Asked $name to stay put"
-    } }
     if (peerID != null) DisposableEffect(peerID) { onDispose {
         com.bitchat.android.mosh.MoshFlash.stopAsking(peerID)
         com.bitchat.android.mosh.MoshImprove.record(com.bitchat.android.mosh.MoshRuntime.prefs,
@@ -1158,16 +1152,7 @@ private fun FindingView(
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
-        // Stay put (1.7.5): shown on every view, close up and before their first location too.
-        // Stay put (1.7.5): a small chip under the title (1.7.7: the full sentence pushed the page around).
-        stayLine?.let {
-            Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.clip(MoshShapes.Pill).background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 12.dp, vertical = 4.dp))
-            }
-        }
+        // The stay-put status isn't shown here (user, 1.7.9): the ask rings on their phone, that's enough.
         when {
             closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() },
                 modifier = Modifier.weight(1f), samePlace = together)
