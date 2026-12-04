@@ -88,4 +88,12 @@ class FindSessionBookTest {
         book.accept(jo)
         assertTrue(book.isFindingMe(jo))
     }
+
+    // 1.7.7: while I'm finding Jo, my fixes go to Jo too, so their lit-up screen shows where I am.
+    @Test fun `the friends I'm finding are listed until I leave`() {
+        book.startMine(jo)
+        assertEquals(listOf(jo), book.finding())
+        book.endMine(jo)
+        assertEquals(emptyList<String>(), book.finding())
+    }
 }

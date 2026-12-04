@@ -71,6 +71,9 @@ class FindSessionBook(private val clock: () -> Long) {
 
     @Synchronized fun endMine(peer: String): Mine? = mine.remove(peer)
 
+    /** The friends I'm finding right now (Find open on them). */
+    @Synchronized fun finding(): List<String> = mine.keys.toList()
+
     private fun expire() { val now = clock(); active.entries.removeAll { it.value.second <= now } }
 
     private fun add(set: LinkedHashSet<String>, key: String): Boolean {

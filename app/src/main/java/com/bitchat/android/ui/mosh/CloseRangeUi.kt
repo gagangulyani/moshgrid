@@ -97,7 +97,7 @@ internal fun onFriendColour(c: Color): Color = if (c.luminance() > 0.4f) Color(0
  */
 @Composable
 internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass: Compass, reading: CloseRangeReading?,
-                             flood: Boolean, onFound: () -> Unit, modifier: Modifier = Modifier) {
+                             flood: Boolean, onFound: () -> Unit, modifier: Modifier = Modifier, samePlace: Boolean = false) {
     val context = LocalContext.current
     val view = LocalView.current
     // Scan and advertise at full speed while this is on screen (held 15 s after, see PowerManager).
@@ -175,7 +175,11 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
             val side = (maxHeight - 150.dp).coerceIn(160.dp, minOf(maxWidth - 24.dp, 340.dp))
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                val words = when (band) { SignalBand.NONE -> "Close by"; SignalBand.WEAK -> "Faint signal"; else -> band.words }
+                // GPS puts us in one spot and Bluetooth has nothing stronger to say: "Same place" (1.7.7).
+                val words = when {
+                    samePlace && (band == SignalBand.NONE || band == SignalBand.WEAK) -> "Same place"
+                    band == SignalBand.NONE -> "Close by"; band == SignalBand.WEAK -> "Faint signal"; else -> band.words
+                }
                 SignalCircle(band, SignalFill.of(band, reading?.smoothed), direction?.let { d -> heading?.let { d - it } },
                     color, ink, flood, side,
                     description = "Signal: $words" + (reading?.trend?.words?.let { ", ${it.lowercase()}" } ?: "") +

@@ -122,6 +122,9 @@ class LocationSharer(private val context: Context) : LocationListener {
         // A friend finding me, and I said I'd stay put (1.7.5): every fix goes to them straight away.
         if (MoshRuntime.isInitialised) runCatching { MoshFindSession.seekers().forEach { MoshRuntime.sender.send(update, it) } }
         if (!MoshRuntime.isInitialised || !MoshRuntime.prefs.shareLocation) return
+        // I'm finding a friend (1.7.7): my fixes go to them straight away, so their lit-up screen shows where I am.
+        // Only with sharing on: they're a friend who gets my location anyway, just more often while I look.
+        runCatching { (MoshFindSession.finding() - MoshFindSession.seekers().toSet()).forEach { MoshRuntime.sender.send(update, it) } }
         if (shouldSend(lastSent, update, now)) {
             lastSent = update
             MoshRuntime.sendToFriends(update)

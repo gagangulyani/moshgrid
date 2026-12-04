@@ -30,6 +30,13 @@ class FindLogicTest {
     }
 
     @Test
+    fun same_place_is_under_5_m() {
+        assertTrue(samePlace(at(0.0, 0.0), at(0.0, 0.0)))
+        assertTrue(samePlace(at(0.0, 0.0), at(0.00003, 0.0)))   // about 3 m
+        assertFalse(samePlace(at(0.0, 0.0), at(0.00009, 0.0)))  // about 10 m
+    }
+
+    @Test
     fun accurate_fixes_give_a_sure_arrow() {
         assertFalse((guidance(at(0.0, 0.0), at(0.0009, 0.0)) as Guidance.Arrow).rough)
     }

@@ -9,6 +9,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,16 +113,53 @@ fun FlashScreen(flash: MoshFlash.Active) {
         }
     }
 
+    // Where the friend finding me is (1.7.7): my own fixes speed up while lit, theirs come straight to me.
+    DisposableEffect(flash.flashId) {
+        com.bitchat.android.mosh.LocationSharer.findOpen(true)
+        onDispose { com.bitchat.android.mosh.LocationSharer.findOpen(false) }
+    }
+    val me by com.bitchat.android.mosh.MoshRuntime.myLocation.collectAsState()
+    val locations by com.bitchat.android.mosh.MoshRuntime.store.locations.collectAsState()
+    val compass = rememberHeading()
+    val signal = rememberCloseRangeReading(flash.from)
+    val line = com.bitchat.android.mosh.SeekerLine.of(flash.name, me, locations[flash.from], compass.headingDeg,
+        signal?.band ?: com.bitchat.android.mosh.SignalBand.NONE, System.currentTimeMillis())
+
     Box(Modifier.fillMaxSize().background(if (on) colour else Color.Black)) {
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween) {
             Text("Hold it up high so ${flash.name} can see it", fontSize = 24.sp, fontWeight = FontWeight.Bold,
                 color = if (on) Color.Black else Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 48.dp))
-            Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(32.dp)).background(Color.Black)
+            Column(Modifier.fillMaxWidth()) {
+            SeekerCard(line)
+            Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(64.dp).clip(RoundedCornerShape(32.dp)).background(Color.Black)
                 .clickable(role = Role.Button, onClickLabel = "Turn off the light") { MoshFlash.endMine() },
                 contentAlignment = Alignment.Center) {
                 Text("Stop", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
+            }
+        }
+    }
+}
+
+/** Solid black, never flashing, so it reads at a glance: arrow (with a compass), name and distance, direction. */
+@Composable
+private fun SeekerCard(line: com.bitchat.android.mosh.SeekerLine) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.Black)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        line.arrowDeg?.let { deg ->
+            Icon(Icons.Filled.Navigation, contentDescription = null,
+                tint = Color.White, modifier = Modifier.padding(end = 14.dp).size(36.dp)
+                    .rotate(deg.toFloat()))
+        }
+        Column {
+            Text(line.main, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            line.sub?.let { Text(it, color = Color.White.copy(alpha = 0.75f), fontSize = 16.sp, maxLines = 1) }
         }
     }
 }

@@ -441,6 +441,8 @@ private fun reducedMotion(): Boolean {
 private data class Blip(val id: String, val name: String, val color: Color, val distanceM: Double, val bearingDeg: Double,
                         val stale: Boolean, val place: Boolean, val closeSlot: Int? = null, val closeSlots: Int = 0,
                         val nextToYou: Boolean = false, val closeDirectionDeg: Double? = null) {
+    /** Same spot as me by GPS (under 5 m, fresh): "with you", not "close" or "0 m". */
+    val withYou: Boolean get() = !stale && !place && distanceM < com.bitchat.android.mosh.SAME_PLACE_M
     /** (fraction of the radius, screen angle): friends inside GPS error share the inner ring; with a Bluetooth direction, that way. */
     fun placement(headingDeg: Double) = com.bitchat.android.mosh.radarPlacement(distanceM, bearingDeg, headingDeg, closeSlot, closeSlots, closeDirectionDeg)
 }
@@ -632,7 +634,7 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
             val nameRows = com.bitchat.android.mosh.LabelStack.rows(spots.map { (x, y) -> (x - 60).toFloat() to (y + 18).toFloat() }, 120f, 18f)
             blips.forEachIndexed { i, b ->
                 val (x, y) = spots[i]
-                val dist = if (b.nextToYou) "next to you" else if (b.closeSlot != null) "close" else (if (b.stale) "~" else "") + metres(b.distanceM)
+                val dist = if (b.nextToYou) "next to you" else if (b.withYou) "with you" else if (b.closeSlot != null) "close" else (if (b.stale) "~" else "") + metres(b.distanceM)
                 Column(
                     Modifier.offset(x = (x - 60).dp, y = (y - 24).dp).width(120.dp)
                         .alpha(if (b.stale) 0.5f else 1f)
@@ -1104,6 +1106,7 @@ private fun FindingView(
     val g = if (me != null && target != null) guidance(me, target) else null
     val dist = when (g) { is Guidance.Arrow -> g.distanceM; Guidance.CloseLookAround -> 0.0; null -> null }
     val rough = (g as? Guidance.Arrow)?.rough == true
+    val together = !stale && me != null && target != null && com.bitchat.android.mosh.samePlace(me, target)
     val close = g == Guidance.CloseLookAround || (dist != null && dist <= 20)
     // Inside GPS error the arrow can't know a direction: switch to Bluetooth signal guidance (friends only).
     val signal = rememberCloseRangeReading(peerID)
@@ -1166,7 +1169,8 @@ private fun FindingView(
             }
         }
         when {
-            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() }, modifier = Modifier.weight(1f))
+            closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() },
+                modifier = Modifier.weight(1f), samePlace = together)
             !locationOn -> CentreCard("Your location is off",
                 "Turn it on so MoshGrid can point you to ${if (place) "the meeting point" else name}.",
                 "Turn on location", turnOnLocation, Modifier.weight(1f))
@@ -1192,12 +1196,15 @@ private fun FindingView(
                     DotArrow(if (close) null else rel, color, dim = stale || rough, side = arrowSize,
                         description = if (close) "Close by" else "Arrow pointing ${if (rough) "roughly " else ""}${directionWords(rel)}, ${metres(dist ?: 0.0)}")
                     Spacer(Modifier.height(12.dp))
-                    if (g == Guidance.CloseLookAround) {
+                    if (together) {
+                        Text("Here", fontSize = 88.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 88.sp)
+                    } else if (g == Guidance.CloseLookAround) {
                         Text("Close", fontSize = 88.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 88.sp)
                     } else BigDistance(dist ?: 0.0, approx = stale)
                     Text(
                         when {
                             stale -> "Last known direction"
+                            together -> if (place) "You're at the meeting point" else "You're in the same place"
                             close -> "Right around you"
                             rough && heading != null -> "Roughly ${directionWords(rel)}"
                             rough -> "Roughly to the ${compassWords(bearing)}"

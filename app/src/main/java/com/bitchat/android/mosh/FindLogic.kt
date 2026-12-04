@@ -34,6 +34,10 @@ fun guidance(me: LocationUpdate, target: LocationUpdate): Guidance {
 }
 
 const val CLOSE_LOOK_AROUND_M = 20.0
+const val SAME_PLACE_M = 5.0
+
+/** Both phones in one spot (user, 1.7.7): say so, instead of "0 m" or an arrow that spins. */
+fun samePlace(me: LocationUpdate, them: LocationUpdate): Boolean = distanceM(me.lat, me.lon, them.lat, them.lon) < SAME_PLACE_M
 
 /** Words for a direction relative to where the phone points (0 = straight ahead). */
 fun directionWords(relativeDeg: Double): String {

@@ -99,6 +99,9 @@ object MoshFindSession {
     /** I'm staying put for [from] right now. */
     fun isFindingMe(from: String): Boolean = book.isFindingMe(from)
 
+    /** Friends I'm finding right now (1.7.7: my fixes go to them too, for their lit-up screen). */
+    fun finding(): List<String> = if (seekingUntilMs > System.currentTimeMillis()) book.finding() else emptyList()
+
     /** Friends finding me right now (each fix goes to them straight away). */
     fun seekers(): List<String> = book.seekers()
 
