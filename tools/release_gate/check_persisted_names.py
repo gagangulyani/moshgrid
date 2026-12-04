@@ -20,8 +20,11 @@ SAVED = [
     "com.bitchat.android.mosh.MemberStatus",
     "kotlin.Pair",  # GroupSnapshot.orphans is a list of pairs
 ]
-PREFIXES = ["com.bitchat.android.mosh.BroadcastBook", "com.bitchat.android.mosh.MoshAnnouncements",
+PREFIXES = ["com.bitchat.android.mosh.BroadcastBook",
+            "com.bitchat.android.mosh.Announcements$Announcement",  # AnnouncementHistory (1.7.5)
             "com.bitchat.android.services.SeenMessageStore"]
+# Runtime objects never saved themselves; only their nested classes are.
+NESTED_ONLY = ["com.bitchat.android.mosh.MoshAnnouncements"]
 
 HEADER = re.compile(r"^(\S+) -> (\S+):$")
 FIELD = re.compile(r"^    (\S+) (\w+) -> (\w+)$")
@@ -44,7 +47,8 @@ def fields(path):
 
 def main(old_path, new_path):
     old, new = fields(old_path), fields(new_path)
-    wanted = [c for c in old if c in SAVED or any(c == p or c.startswith(p + "$") for p in PREFIXES)]
+    wanted = [c for c in old if c in SAVED or any(c == p or c.startswith(p + "$") for p in PREFIXES)
+              or any(c.startswith(p + "$") for p in NESTED_ONLY)]
     problems = []
     if not wanted:
         problems.append("no saved classes found in the old mapping (wrong file?)")
