@@ -572,6 +572,31 @@ object TestHookDriver {
                     lat0 + n / 111_320.0, lon0 + e / (111_320.0 * Math.cos(Math.toRadians(lat0))), 4f, System.currentTimeMillis(), 80))
                 ok("mosh_me")
             }
+            "improve_endpoint" -> {
+                com.bitchat.android.mosh.MoshImprove.endpoint = intent.getStringExtra("url") ?: com.bitchat.android.mosh.MoshImprove.ENDPOINT
+                ok("improve_endpoint").put("url", com.bitchat.android.mosh.MoshImprove.endpoint)
+            }
+            "improve_send_now" -> {
+                com.bitchat.android.mosh.MoshRuntime.init(context)
+                val prefs = com.bitchat.android.mosh.MoshRuntime.prefs
+                if (prefs.improveSendAtMs != 0L) prefs.improveSendAtMs = 1L
+                Thread { com.bitchat.android.mosh.MoshImprove.tick(context) }.start()
+                ok("improve_send_now")
+            }
+            "improve_legacy" -> {  // a phone that said yes in 1.7.5 (keep only, never asked about sending)
+                com.bitchat.android.mosh.MoshRuntime.init(context)
+                val prefs = com.bitchat.android.mosh.MoshRuntime.prefs
+                prefs.improveOptIn = true; prefs.improveSend = false; prefs.improveSendAsked = false
+                prefs.improveUnsent = emptyList(); prefs.improveSendAtMs = 0L
+                ok("improve_legacy")
+            }
+            "improve_state" -> {
+                com.bitchat.android.mosh.MoshRuntime.init(context)
+                val prefs = com.bitchat.android.mosh.MoshRuntime.prefs
+                ok("improve_state").put("opt_in", prefs.improveOptIn).put("send", prefs.improveSend)
+                    .put("asked", prefs.improveSendAsked).put("kept", prefs.findResultLines.size)
+                    .put("unsent", prefs.improveUnsent.size).put("send_at", prefs.improveSendAtMs)
+            }
             "test_relay" -> testRelay(context, intent.getStringExtra("url").orEmpty())
             "net" -> net(context)
             "verification_set" -> verificationSet(

@@ -1,6 +1,20 @@
 {
  "versions": [
   {
+   "version": "1.7.6",
+   "date": "2026-12-04",
+   "highlights": [
+    "Help improve MoshGrid now sends how your Find searches went, only if you say yes",
+    "If you said yes in 1.7.5, nothing is sent until you say yes again in You"
+   ],
+   "details": [
+    "With Help improve MoshGrid on, the short lines about each Find search (found or not, how long, how close the signal got, how old their location was, whether you asked them to light up and what they answered, and the MoshGrid version) go to MoshGrid's own server, a few hours after the search, over the internet.",
+    "The server keeps those words and the date they arrived, never your IP address, and deletes them after 180 days. It never gets your location, names, friends, messages, photos, phone number or the time of day. Its code is open: server/improve in the source.",
+    "If you said yes in 1.7.5, when nothing was sent, You, Help improve MoshGrid asks you first: Send them, or Keep on this phone only.",
+    "Turning it off deletes what's kept on your phone and what's waiting to be sent."
+   ]
+  },
+  {
    "version": "1.7.5",
    "date": "2026-12-04",
    "highlights": [

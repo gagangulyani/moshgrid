@@ -433,7 +433,7 @@ private fun YouScreen(
             }
             YouSection("Privacy and help") {
                 MoshActionRow("Help improve MoshGrid", listOf(
-                    "Find results " + if (prefs.improveOptIn) "kept" else "off",
+                    "Find results " + when { !prefs.improveOptIn -> "off"; prefs.improveSend -> "sent"; else -> "kept" },
                     "crash reports " + if (prefs.monitoringOptIn) "on" else "off",
                 ).joinToString(" · "), Icons.Outlined.BugReport, onProblems)
                 MoshActionRow("Report a problem", "Tell us what didn't work", Icons.Outlined.ChatBubbleOutline, onReport)
@@ -539,16 +539,36 @@ private fun ProblemsPage() {
     var improve by remember { mutableStateOf(prefs.improveOptIn) }
     var kept by remember { mutableStateOf(com.bitchat.android.mosh.MoshImprove.stored(prefs)) }
     var showKept by remember { mutableStateOf(false) }
+    var askSend by remember { mutableStateOf(com.bitchat.android.mosh.MoshImprove.needsSendAnswer(prefs)) }
+    var sending by remember { mutableStateOf(prefs.improveSend) }
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MoshSwitchRow("Keep how Find searches went",
-            if (improve) "${kept.size} ${if (kept.size == 1) "search" else "searches"} kept on this phone." else "Off. Nothing is kept.", improve) {
-            improve = it; com.bitchat.android.mosh.MoshImprove.setOptIn(prefs, it); kept = com.bitchat.android.mosh.MoshImprove.stored(prefs)
+        val waiting = com.bitchat.android.mosh.MoshImprove.unsent(prefs).size
+        MoshSwitchRow("Send how Find searches went",
+            when {
+                !improve -> "Off. Nothing is kept or sent."
+                !sending -> "${kept.size} ${if (kept.size == 1) "search" else "searches"} kept on this phone only."
+                waiting > 0 -> "$waiting waiting to be sent."
+                else -> "On. Nothing waiting to be sent."
+            }, improve) {
+            improve = it; com.bitchat.android.mosh.MoshImprove.setOptIn(prefs, it)
+            kept = com.bitchat.android.mosh.MoshImprove.stored(prefs); sending = prefs.improveSend; askSend = false
+        }
+        if (askSend) Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MoshShapes.Card).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(com.bitchat.android.mosh.MoshImprove.ASK_SEND, fontSize = 15.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { com.bitchat.android.mosh.MoshImprove.answerSend(prefs, true); sending = true; askSend = false },
+                    modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill) { Text("Send them") }
+                TextButton(onClick = { com.bitchat.android.mosh.MoshImprove.answerSend(prefs, false); askSend = false },
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Keep on this phone only") }
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             com.bitchat.android.mosh.MoshImprove.KEPT.forEach { Text("• $it", fontSize = 15.sp) }
             Text(com.bitchat.android.mosh.MoshImprove.NEVER, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(com.bitchat.android.mosh.MoshImprove.WHERE, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (improve && !sending) com.bitchat.android.mosh.MoshImprove.PHONE_ONLY else com.bitchat.android.mosh.MoshImprove.WHERE,
+                fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (kept.isNotEmpty()) {
             MoshActionRow(if (showKept) "Hide what's kept" else "See what's kept", "Every line, exactly as stored", null) { showKept = !showKept }

@@ -383,7 +383,7 @@ private fun batteryUnrestricted(context: Context): Boolean =
 private fun ReportsStep(monitoring: Boolean, onMonitoring: (Boolean) -> Unit, improve: Boolean, onImprove: (Boolean) -> Unit) {
     // 1.7.5: both off until you say yes (Indian DPDP rules: a clear yes, an itemised notice, as easy to stop).
     StepTitle("Help improve MoshGrid?", "We can't test MoshGrid at every gig. Both are off unless you turn them on.")
-    SwitchCard(null, "Help improve MoshGrid", "Keep how your Find searches went, to make Find work in real crowds.", improve, onImprove)
+    SwitchCard(null, "Help improve MoshGrid", "Send us how your Find searches went, to make Find work in real crowds.", improve, onImprove)
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         com.bitchat.android.mosh.MoshImprove.KEPT.forEach { Text("• $it", fontSize = 15.sp) }
         Text(com.bitchat.android.mosh.MoshImprove.NEVER, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

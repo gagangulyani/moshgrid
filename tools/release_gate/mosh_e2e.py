@@ -21,8 +21,10 @@ import argparse
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -1298,6 +1300,61 @@ def sc_find_found(r: Run):
         _internet_only(r, False)
 
 
+def sc_improve_sends(r: Run):
+    """1.7.6: Help improve MoshGrid sends Find results to the receiver (a local copy of server/improve) after a
+    yes; a 1.7.5 yes is asked again first; turning it off deletes what's kept and waiting."""
+    a, b = r.a, r.b
+    port = 7778
+    db = Path(tempfile.mkdtemp()) / "improve.db"
+    server = subprocess.Popen([sys.executable, str(REPO / "server/improve/improve.py")],
+                              env={**os.environ, "PORT": str(port), "IMPROVE_DB": str(db)},
+                              stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    time.sleep(1.5)
+    page, switch = "Help improve MoshGrid", "Send how Find searches went"
+
+    def rows():
+        if not db.exists():
+            return []
+        with sqlite3.connect(db) as c:
+            return c.execute("SELECT * FROM find_results").fetchall()
+
+    try:
+        if server.poll() is not None:
+            r.check("receiver started", False, f"port {port} in use?")
+            return
+        a.hook("improve_endpoint", url=f"http://10.0.2.2:{port}/v1/find")
+        # A phone that said yes in 1.7.5 is asked before anything is sent.
+        a.hook("improve_legacy")
+        open_you_page(a, page)
+        r.check("a 1.7.5 yes is asked about sending", wait(lambda: a.tap("Send them"), 10, 1), a.texts()[:20])
+        st = a.hook("improve_state")
+        r.check("yes to sending is saved", st.get("send") is True and st.get("asked") is True, st)
+        a.sh("input keyevent 4"); time.sleep(1)
+        # A search is kept, queued, and waits hours before it goes.
+        before = int(a.hook("improve_state").get("unsent") or 0)
+        r.check("A opens Find on B", open_find_on(a, b))
+        a.sh("input keyevent 4"); time.sleep(2)
+        st = a.hook("improve_state")
+        r.check("the search waits to be sent", int(st.get("unsent") or 0) == before + 1, st)
+        wait_ms = int(st.get("send_at") or 0) - int(time.time() * 1000)
+        r.check("it waits 2 to 8 hours", 115 * 60_000 <= wait_ms <= 8 * 3_600_000, wait_ms)
+        a.hook("improve_send_now")
+        r.check("the batch is sent", wait(lambda: a.hook("improve_state").get("unsent") == 0, 30, 2), a.hook("improve_state"))
+        got = rows()
+        r.check("the receiver stored it", len(got) >= 1 and got[-1][0] == "stopped", got[-3:])
+        r.check("only words and a date are stored", all(len(row) == 8 and ":" not in row[-1] for row in got), got[-3:])
+        # Off deletes what's kept and waiting.
+        open_you_page(a, page)
+        a.tap(switch, last=True); time.sleep(2)
+        st = a.hook("improve_state")
+        r.check("turning it off deletes what was kept", st.get("opt_in") is False and st.get("kept") == 0 and st.get("unsent") == 0, st)
+        a.sh("input keyevent 4")
+    finally:
+        a.hook("improve_endpoint")
+        server.terminate()
+        server.wait(10)
+
+
 def open_find_on(a: Phone, b: Phone) -> bool:
     """A: Find, List, then the Find button on B's row (the Finding page for B)."""
     a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List"); time.sleep(1.5)
@@ -1800,6 +1857,7 @@ SCENARIOS = {
     "messages_both_ways": sc_messages_both_ways,
     "meeting_point_ui": sc_meeting_point_ui,
     "location_sharing": sc_location_sharing,
+    "improve_sends": sc_improve_sends,
     "internet_switch": sc_internet_switch,
     "group_both_ways": sc_group_both_ways,
     "share_and_report_ui": sc_share_and_report_ui,
@@ -1943,7 +2001,7 @@ AREAS = [
     (("Group",), ["group_both_ways", "group_ring"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
-     ["location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_walk_direction", "notification_opens_find"]),
+     ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_walk_direction", "notification_opens_find"]),
     (("nostr/", "MessageRouter", "Relay", "Network", "SendRule"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch"]),

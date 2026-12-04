@@ -32,6 +32,26 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getString("find_results", null)?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
         set(v) = prefs.edit().putString("find_results", v.joinToString("\n")).apply()
 
+    /** 1.7.6: the user answered "send them to MoshGrid?" (1.7.5's yes said nothing is sent, so it doesn't count). */
+    var improveSendAsked: Boolean
+        get() = prefs.getBoolean("improve_send_asked", false)
+        set(v) = prefs.edit().putBoolean("improve_send_asked", v).apply()
+
+    /** 1.7.6: yes to sending kept Find results to MoshGrid's server. */
+    var improveSend: Boolean
+        get() = prefs.getBoolean("improve_send", false)
+        set(v) = prefs.edit().putBoolean("improve_send", v).apply()
+
+    /** Find results waiting to be sent, oldest first. */
+    var improveUnsent: List<String>
+        get() = prefs.getString("improve_unsent", null)?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+        set(v) = prefs.edit().putString("improve_unsent", v.joinToString("\n")).apply()
+
+    /** When the waiting batch goes (0: nothing waiting). */
+    var improveSendAtMs: Long
+        get() = prefs.getLong("improve_send_at", 0L)
+        set(v) = prefs.edit().putLong("improve_send_at", v).apply()
+
     var shareLocation: Boolean
         get() = prefs.getBoolean(KEY_SHARE_LOCATION, true)
         set(v) = prefs.edit().putBoolean(KEY_SHARE_LOCATION, v).apply()
