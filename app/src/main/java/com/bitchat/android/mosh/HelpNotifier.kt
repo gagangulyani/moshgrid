@@ -146,6 +146,7 @@ object HelpNotifier {
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setGroup(TakeOver.GROUP_HELP + fromPeerID)
             .setContentIntent(open)
             .setAutoCancel(false)
             .setOnlyAlertOnce(!ring)
@@ -170,6 +171,9 @@ object HelpNotifier {
             MoshMonitor.event(context, "help_notify_blocked")
             return
         }
+        // A new Alert must be a new notification: Android opens the full screen only for new ones, and the
+        // "is OK now" from their last Alert uses this same id.
+        if (insistent) nm.cancel(notificationId(fromPeerID))
         try {
             nm.notify(notificationId(fromPeerID), n)
         } catch (_: SecurityException) {

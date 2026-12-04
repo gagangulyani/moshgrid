@@ -220,6 +220,7 @@ object MoshRings {
             .setColor(0xFFFFC266.toInt())
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setGroup(TakeOver.GROUP_RING)
             .setContentIntent(open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(!ring)

@@ -20,6 +20,12 @@ object TakeOver {
     /** A friend nearby asks me to light up my screen (1.7.5): rings like a call, with Light up / Not now. */
     const val KIND_FLASH = "flash"
 
+    // Each screen-taking notification sits in its own group. Without one, Android 15+ bundles it with
+    // MoshGrid's other notifications ("is OK now", the background one) and then doesn't open the screen.
+    const val GROUP_RING = "moshgrid.takeover.ring"
+    const val GROUP_HELP = "moshgrid.takeover.help."
+    const val GROUP_FLASH = "moshgrid.takeover.flash."
+
     /** Does [incoming] take the screen from what is [showing]? An Alert outranks a ring or a light-up ask, and stays until handled. */
     fun replaces(showing: String?, incoming: String): Boolean =
         showing == null || (showing != KIND_HELP && (incoming == KIND_HELP || incoming == KIND_RING || incoming == KIND_FLASH))

@@ -168,6 +168,7 @@ object MoshFlash {
             .setColor(0xFF000000.toInt() or f.color)
             .setPriority(if (loud) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setCategory(if (loud) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+            .setGroup(TakeOver.GROUP_FLASH + from)
             .setContentIntent(flash)
             .setAutoCancel(true)
             .setTimeoutAfter(RingBook.FRESH_MS)
