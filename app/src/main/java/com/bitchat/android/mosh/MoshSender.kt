@@ -35,7 +35,11 @@ class MoshSender(
     private val queuedOffline = HashSet<String>()
 
     @Synchronized
-    fun send(payload: MoshPayload, toPeerID: String, meshOnly: Boolean = false): MoshRoute {
+    /**
+     * [search]: a location for a search in progress (a friend staying put for me, or a friend I'm finding). It may go
+     * over the internet every [SEARCH_NOSTR_LOCATION_MIN_INTERVAL_MS] instead of every 5 minutes (1.7.7).
+     */
+    fun send(payload: MoshPayload, toPeerID: String, meshOnly: Boolean = false, search: Boolean = false): MoshRoute {
         val encoded = MoshCodec.encode(payload)
         if (meshOnly) return if (sendMesh(encoded, toPeerID)) MoshRoute.MESH else MoshRoute.NONE
         // Rings too: Bluetooth gives no delivery proof, and a ring that waits is useless.
@@ -70,9 +74,11 @@ class MoshSender(
         }
         if (payload is LocationUpdate) {
             val seen = lastMeshSeenMs(toPeerID)
-            if (seen != null && now - seen <= MESH_GRACE_MS) return MoshRoute.NONE
+            // In a search, Bluetooth just failed to carry this one: don't wait out the grace, send it over the internet.
+            if (!search && seen != null && now - seen <= MESH_GRACE_MS) return MoshRoute.NONE
             val last = lastNostrLocationMs[toPeerID]
-            if (last != null && now - last < NOSTR_LOCATION_MIN_INTERVAL_MS) return MoshRoute.RATE_LIMITED
+            val gap = if (search) SEARCH_NOSTR_LOCATION_MIN_INTERVAL_MS else NOSTR_LOCATION_MIN_INTERVAL_MS
+            if (last != null && now - last < gap) return MoshRoute.RATE_LIMITED
         }
         if (!sendNostr(encoded, toPeerID)) {
             com.bitchat.android.mosh.monitor.Counters.shared.inc("nostr_no_key")
@@ -95,6 +101,8 @@ class MoshSender(
 
     companion object {
         const val NOSTR_LOCATION_MIN_INTERVAL_MS = 300_000L
+        /** A search lasts at most 15 minutes: about 90 small updates to that one friend at most. */
+        const val SEARCH_NOSTR_LOCATION_MIN_INTERVAL_MS = 10_000L
         const val MESH_GRACE_MS = 120_000L
     }
 }

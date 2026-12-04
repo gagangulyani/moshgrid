@@ -122,6 +122,8 @@ usual Find.
   phone asks Android for a fix every 4 s (`LocationCadence.SEARCH_MS`) and sends each one to that seeker
   straight away, until found, stop, or 15 minutes (`FindSessionBook.MAX_MS`).
 - The seeker's own fixes also come every 4 s while the Finding page is open (at most 15 minutes).
+- Over the internet a search's locations go at most every 10 s (`MoshSender.SEARCH_NOSTR_LOCATION_MIN_INTERVAL_MS`, 1.7.8),
+  not every 5 minutes; Bluetooth carries each one straight away.
 - Rules: `FindSessionBook` (`FindSessionBookTest`); runtime: `MoshFindSession`.
 
 ## Rules

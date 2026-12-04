@@ -1,6 +1,17 @@
 {
  "versions": [
   {
+   "version": "1.7.8",
+   "date": "2026-12-05",
+   "highlights": [
+    "While a friend is finding you, or you're finding them, positions come every few seconds over the internet too"
+   ],
+   "details": [
+    "Over the internet a friend's position used to come at most once every 5 minutes, even while they stayed put for you. During a search (Stay here, or Find open on a friend while you share your location) it now comes about every 10 seconds, until the search ends or 15 minutes pass. Everything else stays at once every 5 minutes.",
+    "Within Bluetooth reach positions still come straight away, without the internet."
+   ]
+  },
+  {
    "version": "1.7.7",
    "date": "2026-12-04",
    "highlights": [

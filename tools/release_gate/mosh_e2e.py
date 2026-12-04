@@ -1378,6 +1378,14 @@ def sc_find_stay_put(r: Run):
         b.hook("session_answer", peer=a.peer_id, stay="true")
         r.check("B is staying put", b.hook("session_state").get("being_found") is True, b.hook("session_state"))
         r.check("A sees B staying put", wait(lambda: any("is staying put" in t for t in a.texts()), 90, 3), a.texts()[:20])
+        # 1.7.7: over the internet too, B's position keeps coming during the search (was once per 5 minutes).
+        def b_fix_at():
+            return a.hook("mosh_state", peer=b.peer_id).get("location_at") or 0
+        first = b_fix_at(); seen = {first}
+        def two_newer():
+            seen.add(b_fix_at())
+            return len([t for t in seen if t and t > first]) >= 2
+        r.check("A gets B's position again and again over the internet", wait(two_newer, 90, 3), sorted(seen))
         a.sh("input keyevent 4"); time.sleep(2)
         r.check("A leaving Find frees B", wait(lambda: b.hook("session_state").get("being_found") is False, 90, 3), b.hook("session_state"))
     finally:

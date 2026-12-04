@@ -72,7 +72,7 @@ object MoshFindSession {
         val s = book.accept(from) ?: return
         NotificationManagerCompat.from(context).cancel(askId(from))
         MoshRuntime.sender.send(FindSession(s.sessionId, FindSession.ACCEPTED, System.currentTimeMillis()), from)
-        MoshRuntime.myLocation.value?.let { MoshRuntime.sender.send(it, from) }
+        MoshRuntime.myLocation.value?.let { MoshRuntime.sender.send(it, from, search = true) }
         notifyStaying(context, from)
         pace()
     }

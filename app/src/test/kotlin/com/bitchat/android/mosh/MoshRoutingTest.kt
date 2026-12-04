@@ -126,4 +126,23 @@ class MoshRoutingTest {
         assertEquals(MoshRoute.MESH, h.sender.send(help, "f", meshOnly = true))
         assertTrue(h.nostrSent.isEmpty())
     }
+
+    // 1.7.7: a search (stay put, or finding a friend) needs positions every few seconds, not every 5 minutes.
+    @Test
+    fun search_locations_go_every_10_s_over_the_internet() {
+        val h = Harness(now = 1_000_000)
+        assertEquals(MoshRoute.NOSTR, h.sender.send(loc, "f", search = true))
+        h.now += 5_000
+        assertEquals(MoshRoute.RATE_LIMITED, h.sender.send(loc, "f", search = true))
+        h.now += 5_000
+        assertEquals(MoshRoute.NOSTR, h.sender.send(loc, "f", search = true))
+    }
+
+    @Test
+    fun outside_a_search_the_5_minute_cap_stays() {
+        val h = Harness(now = 1_000_000)
+        assertEquals(MoshRoute.NOSTR, h.sender.send(loc, "f"))
+        h.now += 60_000
+        assertEquals(MoshRoute.RATE_LIMITED, h.sender.send(loc, "f"))
+    }
 }
