@@ -52,8 +52,10 @@ android {
         buildConfigField("String", "SENTRY_DSN", "\"${(project.findProperty("sentryDsn") as String?) ?: ""}\"")
         // Google Play build (buildType "play"): no self-updates; Play installs updates.
         buildConfigField("boolean", "PLAY_STORE", "false")
-        // The field-test build installs next to the real app, so its app-only permission needs its own name.
-        val forceFinish = if (fieldTest) "com.bitchat.android.fieldtest.permission.FORCE_FINISH" else "com.bitchat.android.permission.FORCE_FINISH"
+        // The app-only permission is named after MoshGrid's own id (it was bitchat's, which Android could show, and
+        // which another app signed by someone else could already own, blocking the install). The field-test build
+        // installs next to the real app, so it gets its own name.
+        val forceFinish = "com.moshgrid.android" + (if (fieldTest) ".fieldtest" else "") + ".permission.FORCE_FINISH"
         manifestPlaceholders["forceFinishPermission"] = forceFinish
         buildConfigField("String", "FORCE_FINISH_PERMISSION", "\"$forceFinish\"")
         // MoshGrid announcements: the maker's Nostr public key (hex). Empty turns announcements off.

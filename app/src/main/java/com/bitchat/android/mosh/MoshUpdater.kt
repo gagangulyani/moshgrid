@@ -213,6 +213,10 @@ object MoshUpdater {
             val pi = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
+                // Without a label, install and Play Protect prompts can show the raw app id instead of "MoshGrid".
+                setAppLabel(context.applicationInfo.loadLabel(context.packageManager))
+                runCatching { setAppIcon(androidx.core.content.ContextCompat.getDrawable(context, context.applicationInfo.icon)
+                    ?.let { androidx.core.graphics.drawable.DrawableCompat.wrap(it).let { d -> android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888).also { b -> d.setBounds(0, 0, 192, 192); d.draw(android.graphics.Canvas(b)) } } }) }
                 if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
             val id = pi.createSession(params)
