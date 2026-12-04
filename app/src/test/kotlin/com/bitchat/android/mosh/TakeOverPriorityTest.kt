@@ -32,4 +32,12 @@ class TakeOverPriorityTest {
         assertTrue(TakeOver.replaces(showing = TakeOver.KIND_FLASH, incoming = TakeOver.KIND_RING))
         assertTrue(TakeOver.replaces(showing = null, incoming = TakeOver.KIND_FLASH))
     }
+
+    // 1.7.7: "a friend is looking for you" rings like a call, same place as a light-up ask.
+    @Test fun `a stay-put ask rings like a light-up ask and never covers an Alert`() {
+        assertTrue(TakeOver.replaces(showing = null, incoming = TakeOver.KIND_SEEK))
+        assertTrue(TakeOver.replaces(showing = TakeOver.KIND_RING, incoming = TakeOver.KIND_SEEK))
+        assertFalse(TakeOver.replaces(showing = TakeOver.KIND_HELP, incoming = TakeOver.KIND_SEEK))
+        assertTrue(TakeOver.replaces(showing = TakeOver.KIND_SEEK, incoming = TakeOver.KIND_HELP))
+    }
 }

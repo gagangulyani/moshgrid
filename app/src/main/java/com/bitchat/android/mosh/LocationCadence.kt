@@ -11,8 +11,9 @@ class LocationCadence(private val motionSensor: Boolean, startedAtMs: Long = Lon
 
     @Synchronized fun onMotion(atMs: Long) { lastMotionMs = atMs }
 
-    @Synchronized fun intervalMs(nowMs: Long, helpOn: Boolean, beingFound: Boolean): Long = when {
-        beingFound -> SEARCH_MS
+    /** [findOpen]: Find is on screen, so walking toward a friend must move me on the compass straight away. */
+    @Synchronized fun intervalMs(nowMs: Long, helpOn: Boolean, beingFound: Boolean, findOpen: Boolean = false): Long = when {
+        beingFound || findOpen -> SEARCH_MS
         helpOn || !motionSensor -> MOVING_MS
         nowMs - lastMotionMs < MOVING_WINDOW_MS -> MOVING_MS
         else -> STILL_MS

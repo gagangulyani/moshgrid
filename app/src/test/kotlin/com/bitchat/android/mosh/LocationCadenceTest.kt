@@ -36,4 +36,8 @@ class LocationCadenceTest {
         val fresh = LocationCadence(motionSensor = true, startedAtMs = 0)
         assertEquals(LocationCadence.MOVING_MS, fresh.intervalMs(60_000, false, false))
     }
+
+    @Test fun `Find on screen asks every few seconds, so walking toward a friend moves me on the compass`() {
+        assertEquals(LocationCadence.SEARCH_MS, c.intervalMs(10 * 60_000, helpOn = false, beingFound = false, findOpen = true))
+    }
 }

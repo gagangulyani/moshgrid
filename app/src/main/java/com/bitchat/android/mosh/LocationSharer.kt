@@ -38,7 +38,7 @@ class LocationSharer(private val context: Context) : LocationListener {
 
     private fun wantedIntervalMs(): Long = cadence.intervalMs(System.currentTimeMillis(),
         helpOn = MoshRuntime.isInitialised && MoshRuntime.help.activeAlertId != null,
-        beingFound = System.currentTimeMillis() < fastUntilMs)
+        beingFound = System.currentTimeMillis() < fastUntilMs, findOpen = findOpenCount > 0)
 
     /** Re-asks Android at the right pace when it changed (moving, still, Help, a friend finding me). */
     @SuppressLint("MissingPermission")
@@ -154,6 +154,14 @@ class LocationSharer(private val context: Context) : LocationListener {
             private set
 
         fun beFoundUntil(untilMs: Long) { fastUntilMs = untilMs; instance?.retune() }
+
+        @Volatile private var findOpenCount = 0
+
+        /** The Find page is on screen (or not): fixes every few seconds while it is, so I move on the compass. */
+        @Synchronized fun findOpen(open: Boolean) {
+            findOpenCount = (findOpenCount + if (open) 1 else -1).coerceAtLeast(0)
+            instance?.retune()
+        }
 
         /** My Help went on or off: change pace now, not at the next minute's tick. */
         fun retuneNow() { instance?.retune() }

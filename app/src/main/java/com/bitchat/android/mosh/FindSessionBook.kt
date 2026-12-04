@@ -32,6 +32,12 @@ class FindSessionBook(private val clock: () -> Long) {
 
     @Synchronized fun decline(from: String): FindSession? = asks.remove(from)
 
+    /** The id of [from]'s ask still waiting for my answer (the ringing screen shows only then), or null. */
+    @Synchronized fun pendingAsk(from: String): String? = asks[from]?.takeIf { RingBook.isFresh(it.atMs, clock()) }?.sessionId
+
+    /** I'm staying put for [from] right now. */
+    @Synchronized fun isFindingMe(from: String): Boolean { expire(); return from in active }
+
     /** Found or stop from the seeker. True when it ended a search I was staying put for. */
     @Synchronized fun onEnd(from: String, sessionId: String): Boolean {
         add(ended, "$from/$sessionId")

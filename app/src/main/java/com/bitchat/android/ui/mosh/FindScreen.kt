@@ -157,6 +157,20 @@ fun FindScreen(
 ) {
     val context = LocalContext.current
     val venues = remember { loadVenues(context) }
+    // While Find is on screen the screen doesn't sleep (user, 1.7.7): finding someone means looking at the phone.
+    val screen = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(screen) { screen.keepScreenOn = true; onDispose { screen.keepScreenOn = false } }
+    // While Find is on screen (not in the background), fixes every few seconds: walking toward a friend moves me.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        var open = false
+        fun set(on: Boolean) { if (on != open) { open = on; com.bitchat.android.mosh.LocationSharer.findOpen(on) } }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            set(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); set(false) }
+    }
     val me by MoshRuntime.myLocation.collectAsState()
     val locations by MoshRuntime.store.locations.collectAsState()
     val meeting by MoshRuntime.store.meetingPoint.collectAsState()
@@ -1089,6 +1103,7 @@ private fun FindingView(
     val stale = !place && target != null && now - target.takenAtMs > 600_000
     val g = if (me != null && target != null) guidance(me, target) else null
     val dist = when (g) { is Guidance.Arrow -> g.distanceM; Guidance.CloseLookAround -> 0.0; null -> null }
+    val rough = (g as? Guidance.Arrow)?.rough == true
     val close = g == Guidance.CloseLookAround || (dist != null && dist <= 20)
     // Inside GPS error the arrow can't know a direction: switch to Bluetooth signal guidance (friends only).
     val signal = rememberCloseRangeReading(peerID)
@@ -1114,9 +1129,9 @@ private fun FindingView(
     }
     val sessions by com.bitchat.android.mosh.MoshFindSession.mine.collectAsState()
     val stayLine = peerID?.let { sessions[it] }?.let { m -> when (m.state) {
-        com.bitchat.android.mosh.FindSessionBook.Mine.STAYING -> "$name is staying put. Their location updates every few seconds."
-        com.bitchat.android.mosh.FindSessionBook.Mine.NOT_NOW -> "$name can't stay put right now. Their location still updates as they move."
-        else -> "Asked $name to stay where they are."
+        com.bitchat.android.mosh.FindSessionBook.Mine.STAYING -> "$name is staying put"
+        com.bitchat.android.mosh.FindSessionBook.Mine.NOT_NOW -> "$name can't stay put"
+        else -> "Asked $name to stay put"
     } }
     if (peerID != null) DisposableEffect(peerID) { onDispose {
         com.bitchat.android.mosh.MoshFlash.stopAsking(peerID)
@@ -1141,8 +1156,15 @@ private fun FindingView(
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
         // Stay put (1.7.5): shown on every view, close up and before their first location too.
-        stayLine?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) }
+        // Stay put (1.7.5): a small chip under the title (1.7.7: the full sentence pushed the page around).
+        stayLine?.let {
+            Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.clip(MoshShapes.Pill).background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 12.dp, vertical = 4.dp))
+            }
+        }
         when {
             closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() }, modifier = Modifier.weight(1f))
             !locationOn -> CentreCard("Your location is off",
@@ -1167,8 +1189,8 @@ private fun FindingView(
                 // Centred in the space above the buttons; scrolls when it doesn't fit.
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    DotArrow(if (close) null else rel, color, dim = stale, side = arrowSize,
-                        description = if (close) "Close by" else "Arrow pointing ${directionWords(rel)}, ${metres(dist ?: 0.0)}")
+                    DotArrow(if (close) null else rel, color, dim = stale || rough, side = arrowSize,
+                        description = if (close) "Close by" else "Arrow pointing ${if (rough) "roughly " else ""}${directionWords(rel)}, ${metres(dist ?: 0.0)}")
                     Spacer(Modifier.height(12.dp))
                     if (g == Guidance.CloseLookAround) {
                         Text("Close", fontSize = 88.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 88.sp)
@@ -1177,6 +1199,8 @@ private fun FindingView(
                         when {
                             stale -> "Last known direction"
                             close -> "Right around you"
+                            rough && heading != null -> "Roughly ${directionWords(rel)}"
+                            rough -> "Roughly to the ${compassWords(bearing)}"
                             heading != null -> directionWords(rel).replaceFirstChar { it.uppercase() }
                             else -> "To the ${compassWords(bearing)}"
                         },

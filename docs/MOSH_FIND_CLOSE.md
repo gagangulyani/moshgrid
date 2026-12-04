@@ -115,8 +115,10 @@ usual Find.
 
 - Opening the Finding page on a friend sends start (once per search). Leaving it sends stop, or found
   after "Found <name>".
-- The friend gets a notification "<name> is coming to find you" with Stay here / Not now (asks older than
-  2 minutes do nothing). Stay here: an ongoing "Staying put for <name>" notification with Stop; their
+- The friend's phone rings like a call (1.7.7), full screen: "<name> is coming to find you" with Stay here /
+  Not now (asks older than 2 minutes do nothing; rings off in Settings, or the seeker silenced for the hour, gives
+  a normal notification). Stay here opens MoshGrid on the seeker, screen kept on. Opening Find on a friend who
+  is finding me (I'm staying put for them) doesn't ask them back. Stay here: an ongoing "Staying put for <name>" notification with Stop; their
   phone asks Android for a fix every 4 s (`LocationCadence.SEARCH_MS`) and sends each one to that seeker
   straight away, until found, stop, or 15 minutes (`FindSessionBook.MAX_MS`).
 - The seeker's own fixes also come every 4 s while the Finding page is open (at most 15 minutes).

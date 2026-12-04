@@ -16,8 +16,22 @@ class FindLogicTest {
 
     @Test
     fun accuracy_worse_than_distance_is_close_look_around() {
-        // about 20 m apart, accuracies 15 + 10
-        assertEquals(Guidance.CloseLookAround, guidance(at(0.0, 0.0, 15f), at(0.00018, 0.0, 10f)))
+        // about 15 m apart, accuracies 15 + 10
+        assertEquals(Guidance.CloseLookAround, guidance(at(0.0, 0.0, 15f), at(0.000135, 0.0, 10f)))
+    }
+
+    @Test
+    fun beyond_20_m_a_rough_arrow_stays_even_inside_gps_error() {
+        // about 50 m apart, accuracies 30 + 30 (a crowd): the arrow stays, marked rough, instead of vanishing.
+        val g = guidance(at(0.0, 0.0, 30f), at(0.00045, 0.0, 30f))
+        assertTrue(g is Guidance.Arrow)
+        assertTrue((g as Guidance.Arrow).rough)
+        assertEquals(0.0, g.bearingDeg, 0.5)
+    }
+
+    @Test
+    fun accurate_fixes_give_a_sure_arrow() {
+        assertFalse((guidance(at(0.0, 0.0), at(0.0009, 0.0)) as Guidance.Arrow).rough)
     }
 
     @Test

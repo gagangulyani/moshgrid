@@ -16,16 +16,24 @@ fun bearingDeg(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double): 
 }
 
 sealed interface Guidance {
-    data class Arrow(val bearingDeg: Double, val distanceM: Double) : Guidance
+    /** [rough]: GPS error is as big as the distance, so the direction may be off; shown dimmed, not hidden. */
+    data class Arrow(val bearingDeg: Double, val distanceM: Double, val rough: Boolean = false) : Guidance
     object CloseLookAround : Guidance
 }
 
-/** When GPS error is as big as the distance, an arrow would spin, so say "close, look around". */
+/**
+ * Within [CLOSE_LOOK_AROUND_M] and inside GPS error an arrow would spin, so say "close, look around". Further
+ * away a rough arrow stays: in a crowd both fixes are often 30 m off, and hiding the arrow for anyone within
+ * 60 m took the direction away exactly when walking to a friend (two phones nearby share most of the error).
+ */
 fun guidance(me: LocationUpdate, target: LocationUpdate): Guidance {
     val d = distanceM(me.lat, me.lon, target.lat, target.lon)
-    if (me.accuracyM + target.accuracyM >= d) return Guidance.CloseLookAround
-    return Guidance.Arrow(bearingDeg(me.lat, me.lon, target.lat, target.lon), d)
+    val insideError = me.accuracyM + target.accuracyM >= d
+    if (insideError && d <= CLOSE_LOOK_AROUND_M) return Guidance.CloseLookAround
+    return Guidance.Arrow(bearingDeg(me.lat, me.lon, target.lat, target.lon), d, rough = insideError)
 }
+
+const val CLOSE_LOOK_AROUND_M = 20.0
 
 /** Words for a direction relative to where the phone points (0 = straight ahead). */
 fun directionWords(relativeDeg: Double): String {

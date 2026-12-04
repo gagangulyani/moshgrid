@@ -70,4 +70,22 @@ class FindSessionBookTest {
         val id = book.startMine(jo)
         assertEquals(id, book.startMine(jo))
     }
+
+    // 1.7.7: the ringing "Jo is looking for you" screen stays only while the ask waits for an answer.
+    @Test fun `an ask is pending until answered, ended or old`() {
+        book.onAsk(jo, s(FindSession.START))
+        assertEquals("s1", book.pendingAsk(jo))
+        book.decline(jo)
+        assertNull(book.pendingAsk(jo))
+        book.onAsk(jo, s(FindSession.START, id = "s2"))
+        now += RingBook.FRESH_MS + 1
+        assertNull(book.pendingAsk(jo))
+    }
+
+    @Test fun `a seeker I'm staying put for is not someone I need to ask back`() {
+        book.onAsk(jo, s(FindSession.START))
+        assertFalse(book.isFindingMe(jo))
+        book.accept(jo)
+        assertTrue(book.isFindingMe(jo))
+    }
 }

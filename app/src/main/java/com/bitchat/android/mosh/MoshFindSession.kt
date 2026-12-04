@@ -31,6 +31,8 @@ object MoshFindSession {
     /** The Finding page opened on [peer]: ask them to stay put (once per search) and speed up my own fixes. */
     @Synchronized fun startSeeking(peer: String) {
         if (!MoshRuntime.isInitialised || MoshRuntime.friends.status(peer) != FriendStatus.FRIEND) return
+        // They're finding me and I'm staying put: opening Find on them (from "Staying put") mustn't ask them back.
+        if (book.isFindingMe(peer)) { publish(); return }
         val known = book.mine(peer) != null
         val id = book.startMine(peer)
         if (!known) MoshRuntime.sender.send(FindSession(id, FindSession.START, System.currentTimeMillis()), peer)
@@ -91,6 +93,12 @@ object MoshFindSession {
         pace()
     }
 
+    /** [from]'s ask still waiting for my answer, for the ringing screen. */
+    fun pendingAsk(from: String): String? = book.pendingAsk(from)
+
+    /** I'm staying put for [from] right now. */
+    fun isFindingMe(from: String): Boolean = book.isFindingMe(from)
+
     /** Friends finding me right now (each fix goes to them straight away). */
     fun seekers(): List<String> = book.seekers()
 
@@ -128,24 +136,47 @@ object MoshFindSession {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
+    /**
+     * 1.7.7: rings like a call (user: "give them a ringing that a friend is looking for you"), full screen with
+     * Stay here / Not now. Same rules as a light-up ask: rings off, or this friend silenced, gives a quiet one.
+     */
     private fun notifyAsk(context: Context, from: String) {
         val name = nameOf(from)
         val id = askId(from)
-        val n = NotificationCompat.Builder(context, ensureChannel(context))
+        val loud = MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
+        val n = NotificationCompat.Builder(context, if (loud) ensureCallChannel(context) else ensureChannel(context))
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$name is coming to find you")
             .setContentText("Stay where you are? $name gets your location every few seconds until they find you.")
             .setStyle(NotificationCompat.BigTextStyle().bigText("Stay where you are? $name gets your location every few seconds until they find you, for 15 minutes at most."))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setContentIntent(openFind(context, from, id))
+            .setPriority(if (loud) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+            .setCategory(if (loud) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+            .setContentIntent(if (loud) TakeOver.pending(context, TakeOver.KIND_SEEK, from, id) else openFind(context, from, id))
             .setAutoCancel(true)
             .setTimeoutAfter(RingBook.FRESH_MS)
             .addAction(NotificationCompat.Action(0, "Stay here", action(context, from, ACTION_STAY, id)))
             .addAction(NotificationCompat.Action(0, "Not now", action(context, from, ACTION_NOT_NOW, id + 1)))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .apply { if (loud) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_SEEK, from, id), true) }
             .build()
-        try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "session_notify_blocked") }
+        if (loud) n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
+        try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "session_notify_blocked"); return }
+        if (loud) TakeOver.maybeOpen(context, TakeOver.KIND_SEEK, from)
+    }
+
+    /** Ringtone channel, like Ring's and the light-up ask's; bypasses Do Not Disturb only with that access. */
+    private fun ensureCallChannel(context: Context): String {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return CALL_CHANNEL_ID
+        if (nm.getNotificationChannel(CALL_CHANNEL_ID) == null) {
+            nm.createNotificationChannel(NotificationChannel(CALL_CHANNEL_ID, "Friends coming to find you (rings)", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Rings like a call when a friend opens Find on you and asks you to stay where you are"
+                setBypassDnd(true)
+                enableVibration(true)
+                setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+            })
+        }
+        return CALL_CHANNEL_ID
     }
 
     private fun notifyStaying(context: Context, from: String) {
@@ -179,6 +210,7 @@ object MoshFindSession {
     const val ACTION_NOT_NOW = "com.moshgrid.session.NOT_NOW"
     const val ACTION_STOP = "com.moshgrid.session.STOP"
     private const val CHANNEL_ID = "mosh_find_session"
+    private const val CALL_CHANNEL_ID = "mosh_find_session_call"
     private const val ASK_BASE = 0x5E5000
     private const val STAY_BASE = 0x5E6000
 }

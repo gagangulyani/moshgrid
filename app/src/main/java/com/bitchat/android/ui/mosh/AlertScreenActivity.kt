@@ -99,6 +99,7 @@ class AlertScreenActivity : ComponentActivity() {
                     TakeOver.KIND_RING -> RingScreen()
                     TakeOver.KIND_HELP -> if (peer != null) HelpScreen(peer) else finish()
                     TakeOver.KIND_FLASH -> if (peer != null) FlashScreen(peer) else finish()
+                    TakeOver.KIND_SEEK -> if (peer != null) SeekScreen(peer) else finish()
                     else -> finish()
                 }
             }
@@ -157,6 +158,29 @@ class AlertScreenActivity : ComponentActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
             QuietButton("Not now") { com.bitchat.android.mosh.MoshFlash.decline(this@AlertScreenActivity, peer); finish() }
+        }
+    }
+
+    /**
+     * A friend opened Find on me (1.7.7): rings like a call. Stay here sends my location every few seconds and
+     * opens MoshGrid on them, screen kept on, so I can see them coming.
+     */
+    @Composable
+    private fun SeekScreen(peer: String) {
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1_000); now = System.currentTimeMillis() } }
+        val ask = remember(now) { com.bitchat.android.mosh.MoshFindSession.pendingAsk(peer) }
+        if (ask == null) { LaunchedEffect(Unit) { finish() }; return }
+        val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
+        Screen(tone = MoshColors.Acid, kicker = "Looking for you", title = "$name is coming to find you",
+            line = "Stay where you are? $name gets your location every few seconds until they find you.") {
+            BigButton("Stay here", MoshColors.Acid) {
+                com.bitchat.android.mosh.MoshFindSession.accept(this@AlertScreenActivity, peer)
+                openApp(Intent(this@AlertScreenActivity, MainActivity::class.java)
+                    .putExtra(com.bitchat.android.mosh.HelpNotifier.EXTRA_OPEN_FIND, peer)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+            QuietButton("Not now") { com.bitchat.android.mosh.MoshFindSession.decline(this@AlertScreenActivity, peer); finish() }
         }
     }
 
