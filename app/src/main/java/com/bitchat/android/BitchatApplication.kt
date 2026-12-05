@@ -12,6 +12,11 @@ class BitchatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
+        // The crash screen's own process: none of MoshGrid's start-up, so a crash there can't repeat here.
+        if (com.bitchat.android.mosh.monitor.CrashCatcher.isCrashProcess()) return
+        // First, so a crash anywhere in start-up below is kept and shown (1.7.10).
+        com.bitchat.android.mosh.monitor.CrashCatcher.install(this, BuildConfig.VERSION_NAME)
+
         // MoshGrid runtime (friends, state, sending) and opt-in monitoring. Favorites must exist
         // first; MoshRuntime reads them lazily, so init order only matters for Monitoring.
         try {

@@ -151,7 +151,14 @@ class MainActivity : OrientationAwareActivity() {
                 null
             )
         }
-        
+
+        // MoshGrid crashed since it was last open (1.7.10): show what went wrong, with Copy, instead.
+        if (savedInstanceState == null && com.bitchat.android.mosh.monitor.CrashCatcher.shouldShow(this)) {
+            runCatching { com.bitchat.android.mosh.monitor.CrashCatcher.openReport(this) }
+            finish()
+            return
+        }
+
         // Check if this is a quit request from the notification
         if (intent.getBooleanExtra("ACTION_QUIT_APP", false)) {
             android.util.Log.d("MainActivity", "Quit request received in onCreate, finishing activity")
