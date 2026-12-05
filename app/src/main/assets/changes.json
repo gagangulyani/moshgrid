@@ -4,7 +4,7 @@
    "version": "1.7.11",
    "date": "2026-12-05",
    "highlights": [
-    "Fixes MoshGrid closing as soon as it opens, on some phones after updating to 1.7.9"
+    "Fixes MoshGrid closing as soon as it opens on some phones"
    ],
    "details": [
     "On some phones MoshGrid closed straight away every time it was opened. When a step of starting up failed, Chats went on to read groups that were never loaded. Now Chats opens anyway, and a saved groups list with a damaged part keeps everything that is still whole.",
