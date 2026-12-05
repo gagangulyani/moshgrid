@@ -71,13 +71,16 @@ class CrashCatcherTest {
     }
 
     @Test
-    fun a_start_up_failure_is_kept_until_a_start_up_goes_fine() {
+    fun a_start_up_failure_is_kept_until_the_next_start_up() {
         val dir = tmp.root
         assertNull(CrashCatcher.readStartup(dir))
         CrashCatcher.noteStartup(dir, CrashCatcher.report("1.7.11", 37, "main", crash(), 0L))
         val note = CrashCatcher.readStartup(dir)!!
         assertTrue(note.contains("java.lang.IllegalStateException"))
         assertFalse(note.contains("alice"))
+        // The first failure of a start-up stays: what fails after it often only follows from it.
+        CrashCatcher.noteStartup(dir, "a later failure")
+        assertEquals(note, CrashCatcher.readStartup(dir))
         CrashCatcher.noteStartup(dir, null)
         assertNull(CrashCatcher.readStartup(dir))
     }

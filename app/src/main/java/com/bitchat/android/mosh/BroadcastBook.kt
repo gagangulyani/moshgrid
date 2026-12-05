@@ -2,7 +2,13 @@ package com.bitchat.android.mosh
 
 import android.content.SharedPreferences
 import com.bitchat.android.model.DeliveryStatus
-import com.google.gson.Gson
+import com.bitchat.android.mosh.SavedJson.dict
+import com.bitchat.android.mosh.SavedJson.list
+import com.bitchat.android.mosh.SavedJson.long
+import com.bitchat.android.mosh.SavedJson.obj
+import com.bitchat.android.mosh.SavedJson.pick
+import com.bitchat.android.mosh.SavedJson.str
+import com.google.gson.JsonObject
 
 /**
  * My sent broadcasts, for the history on the Broadcast screen: the text, when, and each friend's message ID
@@ -11,9 +17,6 @@ import com.google.gson.Gson
 class BroadcastBook(private val prefs: SharedPreferences, private val clock: () -> Long) {
     data class Broadcast(val text: String, val sentAtMs: Long, val ids: Map<String, String>)
 
-    private class Stored(val items: List<Broadcast>? = null)
-
-    private val gson = Gson()
     /** Read from prefs once; afterwards changed only through [add] and [wipe]. */
     private var cache: List<Broadcast>? = null
 
@@ -21,19 +24,14 @@ class BroadcastBook(private val prefs: SharedPreferences, private val clock: () 
     fun add(text: String, ids: Map<String, String>) {
         val next = (recent() + Broadcast(text, clock(), ids)).takeLast(MAX)
         cache = next
-        prefs.edit().putString(KEY, gson.toJson(Stored(next))).apply()
+        prefs.edit().putString(KEY, encode(next)).apply()
     }
 
     /** Oldest first, newest last. A damaged or missing store reads as empty. */
     @Synchronized
     fun recent(): List<Broadcast> = cache ?: load().also { cache = it }
 
-    @Suppress("SENSELESS_COMPARISON")
-    private fun load(): List<Broadcast> = runCatching {
-        prefs.getString(KEY, null)?.let { gson.fromJson(it, Stored::class.java)?.items }
-            // Gson leaves missing fields null; drop anything incomplete.
-            ?.filter { it != null && it.text != null && it.ids != null }
-    }.getOrNull() ?: emptyList()
+    private fun load(): List<Broadcast> = runCatching { decode(prefs.getString(KEY, null)) }.getOrNull() ?: emptyList()
 
     /** Panic wipe. */
     @Synchronized
@@ -42,6 +40,22 @@ class BroadcastBook(private val prefs: SharedPreferences, private val clock: () 
     companion object {
         const val MAX = 50
         private const val KEY = "broadcasts_v1"
+
+        /** Fixed names, not reflection (1.7.11, see [SavedJson]): release builds read the old form back empty. */
+        internal fun encode(items: List<Broadcast>): String = JsonObject().apply {
+            add("items", SavedJson.array(items.map { b ->
+                JsonObject().apply {
+                    addProperty("text", b.text); addProperty("sentAtMs", b.sentAtMs)
+                    add("ids", JsonObject().apply { b.ids.forEach { (k, v) -> addProperty(k, v) } })
+                }
+            }))
+        }.toString()
+
+        /** A damaged or missing store reads as empty; anything incomplete is dropped. */
+        internal fun decode(json: String?): List<Broadcast> = SavedJson.parse(json).obj()?.pick("items", "a").list { e ->
+            val o = e.obj() ?: return@list null
+            Broadcast(o.pick("text", "a").str() ?: return@list null, o.pick("sentAtMs", "b").long() ?: 0L, o.pick("ids", "c").dict { it.str() })
+        }
     }
 }
 

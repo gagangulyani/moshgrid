@@ -61,7 +61,7 @@ object CrashCatcher {
     }
 
     /**
-     * Start-up caught [e] and carried on ([e] null: start-up went fine). Kept for this start only, like a crash:
+     * Start-up caught [e] and carried on ([e] null: a new start-up begins). Kept for this start only, like a crash:
      * exception types and stack frames, never messages.
      */
     fun noteStartup(context: Context, versionName: String, e: Throwable?) {
@@ -90,9 +90,11 @@ object CrashCatcher {
 
     internal fun read(dir: File): String? = File(dir, FILE_NAME).takeIf { it.exists() }?.readText()
 
+    /** [text] null starts a new start-up (the old note goes). The first failure of a start-up is kept: later ones often follow from it. */
     internal fun noteStartup(dir: File, text: String?) {
         val f = File(dir, STARTUP_NAME)
         if (text == null) { f.delete(); return }
+        if (f.exists()) return
         dir.mkdirs()
         f.writeText(text)
     }

@@ -4,11 +4,13 @@
    "version": "1.7.11",
    "date": "2026-12-05",
    "highlights": [
-    "Fixes MoshGrid closing as soon as it opens on some phones"
+    "Fixes MoshGrid closing as soon as it opens once you are in a group",
+    "Groups and sent broadcasts are still there after MoshGrid restarts"
    ],
    "details": [
-    "On some phones MoshGrid closed straight away every time it was opened. When a step of starting up failed, Chats went on to read groups that were never loaded. Now Chats opens anyway, and a saved groups list with a damaged part keeps everything that is still whole.",
-    "If something fails while MoshGrid starts, the crash screen now shows that too, so it is quicker to fix."
+    "Once a group had been saved on the phone, MoshGrid closed straight away every time it was opened. The downloaded app could not read its own saved groups back, starting up stopped there, and Chats then read groups that were never loaded. Saved groups are now written and read in a form every build reads the same way, and groups saved by 1.7.10 or older are read too, so yours come back.",
+    "Sent broadcasts were forgotten whenever MoshGrid restarted, for the same reason. They are kept now.",
+    "One part of starting up failing no longer stops the parts after it. If something does fail, the crash screen shows it under \"Earlier, at start-up\"."
    ]
   },
   {

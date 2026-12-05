@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.bitchat.android.noise.NoisePeerIdentity
 import com.bitchat.android.services.ContactIdentityResolver
-import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,12 +18,12 @@ import java.util.UUID
  * receiving, receipts and retries. Rules live in [GroupStore]; the wire format in docs/MOSH_GROUPS.md.
  */
 object MoshGroups {
-    private const val PREFS_KEY = "groups_v1"
     /** Undelivered messages are retried over Bluetooth for this long. */
     private const val RETRY_FOR_MS = 12 * 60 * 60 * 1000L
 
     @Volatile private var app: Context? = null
     @Volatile private var myNostrHex: String? = null
+    @Volatile private var groupPrefs: PrefsGroups? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Sends a payload to one member: (payload, peerID, member, internet allowed) -> (mesh accepted, internet accepted). */
@@ -45,54 +44,50 @@ object MoshGroups {
 
     fun init(context: Context, securePrefs: SharedPreferences) {
         if (app != null) return
-        val gson = Gson()
         // The store first, then "initialised": a failure in between can't leave groups half set up.
-        store = GroupStore(myKeyHex = { myKeyHex() }, persistence = object : GroupPersistence {
-            // A saved file that can't be read, whole or in part, must never stop MoshGrid from opening.
-            override fun load(): GroupSnapshot? = runCatching {
-                securePrefs.getString(PREFS_KEY, null)?.let { sanitise(gson.fromJson(it, GroupSnapshot::class.java)) }
-            }.onFailure { MoshMonitor.failed("groups_load_failed", it) }.getOrNull()
-            override fun save(s: GroupSnapshot) { securePrefs.edit().putString(PREFS_KEY, gson.toJson(s)).apply() }
-        })
+        val saved = PrefsGroups(securePrefs)
+        store = GroupStore(myKeyHex = { myKeyHex() }, persistence = saved)
+        groupPrefs = saved
         app = context.applicationContext
         MoshInbox.groupMember = { peer -> memberByPeer(peer) != null }
         scope.launch { myNostrHex = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context.applicationContext)?.publicKeyHex }
     }
 
     /**
-     * Gson leaves anything missing from the file null, even where Kotlin says it can't be. Drop what is missing a
-     * required part instead of copying it: copying a null into a non-null field throws, which used to stop start-up.
+     * Saved groups in [prefs] (1.7.11): written by [GroupSnapshotCodec] under [KEY]. Groups saved by 1.7.10 or older
+     * ([OLD_KEY]) are read once and kept until the first save in the new form has gone in; if they can't be read at
+     * all they are left alone, never overwritten. Reading never throws: a saved file must not stop MoshGrid opening.
      */
-    @Suppress("SENSELESS_COMPARISON")
-    internal fun sanitise(s: GroupSnapshot?): GroupSnapshot? {
-        if (s == null) return null
-        return GroupSnapshot(
-            groups = (s.groups ?: emptyList()).filter { it != null && validRoster(it.roster) }.map { g ->
-                Group(
-                    roster = g.roster.copy(members = g.roster.members.filter { validMember(it) }),
-                    left = (g.left ?: emptySet()).filterNotNull().toSet(),
-                    closed = g.closed,
-                    messages = (g.messages ?: emptyList()).filter { validMessage(it) }
-                        .map { it.copy(status = (it.status ?: emptyMap()).filter { (k, v) -> k != null && v != null && v.state != null }) },
-                    muted = g.muted,
-                )
-            },
-            orphans = (s.orphans ?: emptyList()).filter { it != null && it.first != null && validOrphan(it.second) },
-        )
+    internal class PrefsGroups(private val prefs: SharedPreferences) : GroupPersistence {
+        @Volatile private var keepOld = false
+
+        override fun load(): GroupSnapshot? = runCatching {
+            prefs.getString(KEY, null)?.let { saved -> GroupSnapshotCodec.decode(saved)?.let { return@runCatching it } }
+            val old = prefs.getString(OLD_KEY, null) ?: return@runCatching null
+            GroupSnapshotCodec.decode(old).also {
+                // Not read, or something is there and nothing came out of it: keep it, in case a later version can.
+                if (it == null || (it.groups.isEmpty() && it.orphans.isEmpty() && old.length > EMPTY_MAX)) {
+                    keepOld = true; MoshMonitor.failed("groups_load_failed")
+                }
+            }
+        }.onFailure { keepOld = true; MoshMonitor.failed("groups_load_failed", it) }.getOrNull()
+
+        override fun save(s: GroupSnapshot) {
+            val e = prefs.edit().putString(KEY, GroupSnapshotCodec.encode(s))
+            if (!keepOld) e.remove(OLD_KEY)
+            e.apply()
+        }
+
+        /** Panic wipe: nothing of the groups stays, readable or not. */
+        fun wipe() { keepOld = false; prefs.edit().remove(KEY).remove(OLD_KEY).commit() }
+
+        companion object {
+            const val KEY = "groups_v2"
+            const val OLD_KEY = "groups_v1"
+            /** Longer than an empty saved file ({"a":[],"b":[]}, or with the full names). */
+            const val EMPTY_MAX = 32
+        }
     }
-
-    @Suppress("SENSELESS_COMPARISON")
-    private fun validRoster(r: GroupRoster?): Boolean = r != null && r.groupId != null && r.name != null &&
-        r.creatorKeyHex != null && r.members != null
-
-    @Suppress("SENSELESS_COMPARISON")
-    private fun validMember(m: GroupMember?): Boolean = m != null && m.noiseKeyHex != null && m.nostrPubHex != null && m.name != null
-
-    @Suppress("SENSELESS_COMPARISON")
-    private fun validMessage(m: StoredGroupMessage?): Boolean = m != null && m.id != null && m.fromKeyHex != null && m.text != null
-
-    @Suppress("SENSELESS_COMPARISON")
-    private fun validOrphan(m: GroupMessage?): Boolean = m != null && m.groupId != null && m.messageId != null && m.text != null
 
     fun myKeyHex(): String? = com.bitchat.android.services.VerificationService.myNoiseKeyHex()
 
@@ -226,7 +221,7 @@ object MoshGroups {
         }
     }
 
-    fun wipe() { if (isInitialised) store.wipe() }
+    fun wipe() { if (isInitialised) { store.wipe(); groupPrefs?.wipe() } }
 
     private fun sendRoster(r: GroupRoster, to: List<GroupMember>) {
         val me = myKeyHex()

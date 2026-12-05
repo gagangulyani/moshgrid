@@ -23,15 +23,16 @@ interface ReceivedHelpPersistence {
 
 /** SharedPreferences storage for our own Help. */
 class PrefsHelpOutbox(private val prefs: SharedPreferences) : HelpOutboxPersistence {
-    override fun load(): HelpOutbox? {
-        if (!prefs.contains(K_NOTE)) return null
-        return HelpOutbox(
+    /** Unreadable data loads as nothing (1.7.11): this runs the first time Help is touched, and must not throw there. */
+    override fun load(): HelpOutbox? = runCatching {
+        if (!prefs.contains(K_NOTE)) return@runCatching null
+        HelpOutbox(
             alertId = prefs.getString(K_ID, null),
             note = prefs.getString(K_NOTE, "") ?: "",
             cancelledId = prefs.getString(K_CANCELLED, null),
             cancelledAtMs = prefs.getLong(K_CANCELLED_AT, 0L),
         )
-    }
+    }.onFailure { MoshMonitor.failed("help_out_load_failed", it) }.getOrNull()
 
     override fun save(o: HelpOutbox?) {
         val e = prefs.edit()

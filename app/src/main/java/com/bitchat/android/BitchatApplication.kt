@@ -19,13 +19,14 @@ class BitchatApplication : Application() {
 
         // MoshGrid runtime (friends, state, sending) and opt-in monitoring. Favorites must exist
         // first; MoshRuntime reads them lazily, so init order only matters for Monitoring.
+        // A new start-up: what failed in the last one is no longer current.
+        com.bitchat.android.mosh.monitor.CrashCatcher.noteStartup(this, BuildConfig.VERSION_NAME, null)
         try {
             com.bitchat.android.mosh.MoshMonitor.init(this)
             com.bitchat.android.mosh.MoshRuntime.init(this)
             com.bitchat.android.mosh.monitor.Monitoring.init(this, com.bitchat.android.mosh.MoshRuntime.prefs)
             com.bitchat.android.mosh.MoshStartup.onAppStart(this)
             com.bitchat.android.mosh.MoshUpdater.watchUse()
-            com.bitchat.android.mosh.monitor.CrashCatcher.noteStartup(this, BuildConfig.VERSION_NAME, null)
         } catch (e: Exception) {
             android.util.Log.e("MoshGrid", "MoshGrid init failed: ${e.javaClass.simpleName}")
             // Kept for the crash screen (1.7.11): a start-up failure like this one is what made Chats crash in 1.7.9.

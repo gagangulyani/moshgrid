@@ -26,4 +26,18 @@ class AnnouncementHistoryTest {
         assertTrue(AnnouncementHistory.decode("not json").isEmpty())
         assertTrue(AnnouncementHistory.decode(null).isEmpty())
     }
+
+    /** Release builds up to 1.7.10 wrote fields under letters (R8); they must still be read. */
+    @Test
+    fun history_saved_by_an_older_release_build_is_read_and_damaged_entries_are_dropped() {
+        val json = """[{"a":"n-1","b":"Gates open at 6","c":"https://moshgrid.vercel.app/x","d":100},{"a":"n-2","b":"No link","d":90},{"a":"","b":"x"},{"b":"no id"},3,null]"""
+        assertEquals(
+            listOf(Announcements.Announcement("n-1", "Gates open at 6", "https://moshgrid.vercel.app/x", 100), Announcements.Announcement("n-2", "No link", null, 90)),
+            AnnouncementHistory.decode(json))
+    }
+
+    @Test
+    fun what_is_saved_uses_fixed_names() {
+        assertEquals("""[{"id":"n-1","text":"hi","atSec":5}]""", AnnouncementHistory.encode(listOf(Announcements.Announcement("n-1", "hi", null, 5))))
+    }
 }

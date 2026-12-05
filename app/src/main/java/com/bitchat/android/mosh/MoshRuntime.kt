@@ -55,8 +55,11 @@ object MoshRuntime {
         FriendStateStore.sharedPersistence = PrefsReceivedHelp(helpPrefs)
         FriendStateStore.sharedSnapshot = PrefsFriendSnapshot(helpPrefs)
         helpOutbox = PrefsHelpOutbox(helpPrefs)
-        val identity = SecureIdentityStateManager(app)
-        friends = DefaultFriendRegistry.fromApp { identity.getVerifiedFingerprints() }
+        broadcasts = BroadcastBook(helpPrefs, System::currentTimeMillis)
+        // Opened on first use and never fatal: if the phone's key store fails, friends read as unverified
+        // for now instead of start-up stopping here with everything below unset (1.7.11).
+        val identity by lazy { runCatching { SecureIdentityStateManager(app) }.onFailure { MoshMonitor.failed("identity_open_failed", it) }.getOrNull() }
+        friends = DefaultFriendRegistry.fromApp { runCatching { identity?.getVerifiedFingerprints() }.getOrNull() ?: emptySet() }
         sender = MoshSender(
             clock = System::currentTimeMillis,
             sendMesh = { p, to -> prefs.bluetooth && MeshServiceHolder.getUnifiedOrCreate(app).sendMoshPayload(p, to) },
@@ -70,14 +73,13 @@ object MoshRuntime {
             },
             internetOnline = { com.bitchat.android.nostr.NostrRelayManager.getInstance(app).isConnected.value },
         )
-        // Network side effects only: a failure here must not stop the rest of start-up (1.7.11).
-        runCatching { MoshNetworkGate.apply(app, prefs) }.onFailure { MoshMonitor.failed("network_apply_failed", it) }
+        // From here every step stands alone (1.7.11): one that fails is noted for the crash screen and the rest
+        // still run. Before, the first failure skipped everything after it, and screens then read what was never set.
+        step(app, "network") { MoshNetworkGate.apply(app, prefs) }
         MoshInbox.friends = friends
-        MoshGroups.init(app, helpPrefs)
-        broadcasts = BroadcastBook(helpPrefs, System::currentTimeMillis)
-        ProfilePhotos.init(helpPrefs)
-        MoshInvites.init(helpPrefs)
-        MoshInvites.watchPending(app, helpPrefs)
+        step(app, "groups") { MoshGroups.init(app, helpPrefs) }
+        step(app, "photos") { ProfilePhotos.init(helpPrefs) }
+        step(app, "invites") { MoshInvites.init(helpPrefs); MoshInvites.watchPending(app, helpPrefs) }
         val heal = FriendHeal(object : FriendHeal.Store {
             override fun removedAt(key: String): Long? = helpPrefs.getLong("mosh_removed_me_$key", -1L).takeIf { it >= 0 }
             override fun setRemovedAt(key: String, atMs: Long) { helpPrefs.edit().putLong("mosh_removed_me_$key", atMs).apply() }
@@ -121,6 +123,14 @@ object MoshRuntime {
                 HelpNotifier.onChange(app, from, change, store.activeHelp.value[from])
                 onReceived?.invoke(app, from, p)
             }
+        }
+    }
+
+    /** One part of start-up: a failure is recorded (for the crash screen and, after a yes, a report) and start-up goes on. */
+    private inline fun step(app: Context, name: String, block: () -> Unit) {
+        try { block() } catch (e: Exception) {
+            com.bitchat.android.mosh.monitor.CrashCatcher.noteStartup(app, com.bitchat.android.BuildConfig.VERSION_NAME, e)
+            MoshMonitor.failed("init_${name}_failed", e)
         }
     }
 

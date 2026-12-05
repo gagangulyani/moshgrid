@@ -123,4 +123,18 @@ class BroadcastBookTest {
         // Saving keeps only who is unticked now.
         assertEquals(setOf("b"), broadcastUnticked(listOf("a", "b", "c"), picked = setOf("a", "c")))
     }
+
+    /** Release builds up to 1.7.10 wrote fields under letters (R8); they must still be read. */
+    @Test
+    fun broadcasts_saved_by_an_older_release_build_are_read() {
+        val p = prefs()
+        p.edit().putString("broadcasts_v1", """{"a":[{"a":"Meet at the sound desk","b":42,"c":{"peer-a":"id-1"}},{"b":1},7]}""").commit()
+        assertEquals(listOf(BroadcastBook.Broadcast("Meet at the sound desk", 42L, mapOf("peer-a" to "id-1"))), BroadcastBook(p) { 99L }.recent())
+    }
+
+    @Test
+    fun what_is_saved_uses_fixed_names() {
+        val json = BroadcastBook.encode(listOf(BroadcastBook.Broadcast("hi", 1L, mapOf("peer-a" to "id-1"))))
+        assertEquals("""{"items":[{"text":"hi","sentAtMs":1,"ids":{"peer-a":"id-1"}}]}""", json)
+    }
 }
