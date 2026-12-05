@@ -117,6 +117,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- The crash screen (1.7.10): its own process, so whatever crashed MoshGrid can't crash it too. -->
+        <activity
+            android:name=".mosh.monitor.CrashReportActivity"
+            android:exported="false"
+            android:label="MoshGrid stopped"
+            android:process=":crash"
+            android:taskAffinity="${applicationId}.crash"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.DeviceDefault" />
         <activity
             android:name=".ui.GeohashPickerActivity"
             android:exported="false"
