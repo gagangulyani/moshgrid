@@ -50,7 +50,11 @@ object MoshGroups {
         groupPrefs = saved
         app = context.applicationContext
         MoshInbox.groupMember = { peer -> memberByPeer(peer) != null }
-        scope.launch { myNostrHex = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context.applicationContext)?.publicKeyHex }
+        // Never fatal (1.7.11): a failure here is off the main thread, where nothing else would catch it.
+        scope.launch {
+            runCatching { myNostrHex = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context.applicationContext)?.publicKeyHex }
+                .onFailure { MoshMonitor.failed("groups_identity_failed", it) }
+        }
     }
 
     /**
