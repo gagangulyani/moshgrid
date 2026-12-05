@@ -1,6 +1,17 @@
 {
  "versions": [
   {
+   "version": "1.7.10",
+   "date": "2026-12-05",
+   "highlights": [
+    "If MoshGrid crashes, it shows where it broke, with a Copy button"
+   ],
+   "details": [
+    "When MoshGrid crashes, a simple screen now shows where in its own code it broke, straight away or the next time you open it (within a day). Tap Copy to send it to whoever looks after MoshGrid, no computer needed.",
+    "It works with crash reports off and sends nothing by itself. It has no messages, names, friends or places in it, and Erase everything on this phone deletes it."
+   ]
+  },
+  {
    "version": "1.7.9",
    "date": "2026-12-05",
    "highlights": [
