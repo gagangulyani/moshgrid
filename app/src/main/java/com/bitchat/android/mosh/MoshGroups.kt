@@ -30,7 +30,11 @@ object MoshGroups {
     /** Sends a payload to one member: (payload, peerID, member, internet allowed) -> (mesh accepted, internet accepted). */
     @Volatile internal var transport: ((MoshPayload, String, GroupMember, Boolean) -> Pair<Boolean, Boolean>)? = null
 
-    lateinit var store: GroupStore
+    /**
+     * Never unset (1.7.11): an empty store, in memory only, until [init] replaces it. Before, a failure anywhere in
+     * start-up before [init] left this lateinit unset, and Chats crashed on every open from then on.
+     */
+    @Volatile var store: GroupStore = GroupStore(myKeyHex = { null })
         private set
 
     /** The group whose chat is on screen: its messages are read as they arrive. */
@@ -41,27 +45,54 @@ object MoshGroups {
 
     fun init(context: Context, securePrefs: SharedPreferences) {
         if (app != null) return
-        app = context.applicationContext
         val gson = Gson()
+        // The store first, then "initialised": a failure in between can't leave groups half set up.
         store = GroupStore(myKeyHex = { myKeyHex() }, persistence = object : GroupPersistence {
+            // A saved file that can't be read, whole or in part, must never stop MoshGrid from opening.
             override fun load(): GroupSnapshot? = runCatching {
-                securePrefs.getString(PREFS_KEY, null)?.let { gson.fromJson(it, GroupSnapshot::class.java) }
-            }.onFailure { MoshMonitor.failed("groups_load_failed", it) }.getOrNull()?.let { sanitise(it) }
+                securePrefs.getString(PREFS_KEY, null)?.let { sanitise(gson.fromJson(it, GroupSnapshot::class.java)) }
+            }.onFailure { MoshMonitor.failed("groups_load_failed", it) }.getOrNull()
             override fun save(s: GroupSnapshot) { securePrefs.edit().putString(PREFS_KEY, gson.toJson(s)).apply() }
         })
+        app = context.applicationContext
         MoshInbox.groupMember = { peer -> memberByPeer(peer) != null }
         scope.launch { myNostrHex = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context.applicationContext)?.publicKeyHex }
     }
 
-    /** Gson fills missing lists and maps with null; make an older or damaged file safe to use. */
+    /**
+     * Gson leaves anything missing from the file null, even where Kotlin says it can't be. Drop what is missing a
+     * required part instead of copying it: copying a null into a non-null field throws, which used to stop start-up.
+     */
     @Suppress("SENSELESS_COMPARISON")
-    private fun sanitise(s: GroupSnapshot): GroupSnapshot = GroupSnapshot(
-        groups = (s.groups ?: emptyList()).filter { it != null && it.roster != null }.map { g ->
-            g.copy(left = g.left ?: emptySet(), messages = (g.messages ?: emptyList()).filter { it != null }
-                .map { it.copy(status = it.status ?: emptyMap()) })
-        },
-        orphans = (s.orphans ?: emptyList()).filter { it != null && it.first != null && it.second != null },
-    )
+    internal fun sanitise(s: GroupSnapshot?): GroupSnapshot? {
+        if (s == null) return null
+        return GroupSnapshot(
+            groups = (s.groups ?: emptyList()).filter { it != null && validRoster(it.roster) }.map { g ->
+                Group(
+                    roster = g.roster.copy(members = g.roster.members.filter { validMember(it) }),
+                    left = (g.left ?: emptySet()).filterNotNull().toSet(),
+                    closed = g.closed,
+                    messages = (g.messages ?: emptyList()).filter { validMessage(it) }
+                        .map { it.copy(status = (it.status ?: emptyMap()).filter { (k, v) -> k != null && v != null && v.state != null }) },
+                    muted = g.muted,
+                )
+            },
+            orphans = (s.orphans ?: emptyList()).filter { it != null && it.first != null && validOrphan(it.second) },
+        )
+    }
+
+    @Suppress("SENSELESS_COMPARISON")
+    private fun validRoster(r: GroupRoster?): Boolean = r != null && r.groupId != null && r.name != null &&
+        r.creatorKeyHex != null && r.members != null
+
+    @Suppress("SENSELESS_COMPARISON")
+    private fun validMember(m: GroupMember?): Boolean = m != null && m.noiseKeyHex != null && m.nostrPubHex != null && m.name != null
+
+    @Suppress("SENSELESS_COMPARISON")
+    private fun validMessage(m: StoredGroupMessage?): Boolean = m != null && m.id != null && m.fromKeyHex != null && m.text != null
+
+    @Suppress("SENSELESS_COMPARISON")
+    private fun validOrphan(m: GroupMessage?): Boolean = m != null && m.groupId != null && m.messageId != null && m.text != null
 
     fun myKeyHex(): String? = com.bitchat.android.services.VerificationService.myNoiseKeyHex()
 

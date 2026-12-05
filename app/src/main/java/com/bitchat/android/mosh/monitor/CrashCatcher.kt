@@ -20,6 +20,8 @@ object CrashCatcher {
     const val PROCESS_SUFFIX = ":crash"
     const val FILE_NAME = "last_crash.txt"
     const val SEEN_NAME = "last_crash.seen"
+    /** What failed during this start-up without crashing (1.7.11): shown with a crash, since it is often the cause. */
+    const val STARTUP_NAME = "startup_failure.txt"
     /** An older crash doesn't take over the screen on open. */
     const val SHOW_FOR_MS = 24 * 60 * 60_000L
     const val MAX_FRAMES = 40
@@ -53,11 +55,25 @@ object CrashCatcher {
     /** A crash not shown yet, from the last [SHOW_FOR_MS]: MainActivity opens the crash screen instead. */
     fun shouldShow(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean = shouldShow(dir(context), nowMs)
 
-    fun read(context: Context): String? = read(dir(context))
+    /** The crash, and below it what failed earlier in the same start-up, if anything did. */
+    fun read(context: Context): String? = read(dir(context))?.let { crash ->
+        readStartup(dir(context))?.let { crash + "\nEarlier, at start-up:\n" + it } ?: crash
+    }
+
+    /**
+     * Start-up caught [e] and carried on ([e] null: start-up went fine). Kept for this start only, like a crash:
+     * exception types and stack frames, never messages.
+     */
+    fun noteStartup(context: Context, versionName: String, e: Throwable?) {
+        runCatching {
+            val text = e?.let { report(versionName, Build.VERSION.SDK_INT, Thread.currentThread().name, it, System.currentTimeMillis()) }
+            noteStartup(dir(context), text)
+        }
+    }
 
     fun markSeen(context: Context) { runCatching { markSeen(dir(context)) } }
 
-    fun clear(context: Context) { runCatching { File(dir(context), FILE_NAME).delete(); File(dir(context), SEEN_NAME).delete() } }
+    fun clear(context: Context) { runCatching { listOf(FILE_NAME, SEEN_NAME, STARTUP_NAME).forEach { File(dir(context), it).delete() } } }
 
     fun openReport(context: Context) {
         context.startActivity(Intent(context, CrashReportActivity::class.java)
@@ -73,6 +89,15 @@ object CrashCatcher {
     }
 
     internal fun read(dir: File): String? = File(dir, FILE_NAME).takeIf { it.exists() }?.readText()
+
+    internal fun noteStartup(dir: File, text: String?) {
+        val f = File(dir, STARTUP_NAME)
+        if (text == null) { f.delete(); return }
+        dir.mkdirs()
+        f.writeText(text)
+    }
+
+    internal fun readStartup(dir: File): String? = File(dir, STARTUP_NAME).takeIf { it.exists() }?.readText()
 
     internal fun markSeen(dir: File) { if (File(dir, FILE_NAME).exists()) File(dir, SEEN_NAME).writeText("") }
 

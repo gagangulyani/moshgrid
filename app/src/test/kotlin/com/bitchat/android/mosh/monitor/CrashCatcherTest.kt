@@ -69,4 +69,16 @@ class CrashCatcherTest {
         val now = f.lastModified() + CrashCatcher.SHOW_FOR_MS + 1
         assertFalse(CrashCatcher.shouldShow(dir, now))
     }
+
+    @Test
+    fun a_start_up_failure_is_kept_until_a_start_up_goes_fine() {
+        val dir = tmp.root
+        assertNull(CrashCatcher.readStartup(dir))
+        CrashCatcher.noteStartup(dir, CrashCatcher.report("1.7.11", 37, "main", crash(), 0L))
+        val note = CrashCatcher.readStartup(dir)!!
+        assertTrue(note.contains("java.lang.IllegalStateException"))
+        assertFalse(note.contains("alice"))
+        CrashCatcher.noteStartup(dir, null)
+        assertNull(CrashCatcher.readStartup(dir))
+    }
 }

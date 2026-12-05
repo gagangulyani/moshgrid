@@ -25,8 +25,12 @@ class BitchatApplication : Application() {
             com.bitchat.android.mosh.monitor.Monitoring.init(this, com.bitchat.android.mosh.MoshRuntime.prefs)
             com.bitchat.android.mosh.MoshStartup.onAppStart(this)
             com.bitchat.android.mosh.MoshUpdater.watchUse()
+            com.bitchat.android.mosh.monitor.CrashCatcher.noteStartup(this, BuildConfig.VERSION_NAME, null)
         } catch (e: Exception) {
             android.util.Log.e("MoshGrid", "MoshGrid init failed: ${e.javaClass.simpleName}")
+            // Kept for the crash screen (1.7.11): a start-up failure like this one is what made Chats crash in 1.7.9.
+            com.bitchat.android.mosh.monitor.CrashCatcher.noteStartup(this, BuildConfig.VERSION_NAME, e)
+            com.bitchat.android.mosh.MoshMonitor.failed("moshgrid_init_failed", e)
         }
 
         // Start the single process-wide power policy before transport components are constructed.

@@ -70,7 +70,8 @@ object MoshRuntime {
             },
             internetOnline = { com.bitchat.android.nostr.NostrRelayManager.getInstance(app).isConnected.value },
         )
-        MoshNetworkGate.apply(app, prefs)
+        // Network side effects only: a failure here must not stop the rest of start-up (1.7.11).
+        runCatching { MoshNetworkGate.apply(app, prefs) }.onFailure { MoshMonitor.failed("network_apply_failed", it) }
         MoshInbox.friends = friends
         MoshGroups.init(app, helpPrefs)
         broadcasts = BroadcastBook(helpPrefs, System::currentTimeMillis)
