@@ -176,7 +176,7 @@ fun NewGroupScreen(myName: String, onBack: () -> Unit, onCreated: (String) -> Un
 
 /** A group's chat. Your messages show WhatsApp-style ticks; tap one to see who has it and who read it. */
 @Composable
-fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, onFind: (String) -> Unit = {}, onAddPeople: () -> Unit = onInfo) {
+fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, onCompass: () -> Unit = {}, onAddPeople: () -> Unit = onInfo) {
     val groups by MoshGroups.store.groups.collectAsState()
     val g = groups.firstOrNull { it.id == groupId }
     DisposableEffect(groupId) {
@@ -193,7 +193,6 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     var info by remember { mutableStateOf<StoredGroupMessage?>(null) }
     var draft by remember(groupId) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
-    var findPeople by remember { mutableStateOf(false) }
     var ringSheet by remember { mutableStateOf(false) }
     // 1.6: long-press actions on a message, and the message being replied to.
     var longFor by remember { mutableStateOf<Pair<StoredGroupMessage, String>?>(null) }
@@ -232,7 +231,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
             if (!g.closed && com.bitchat.android.mosh.MoshRuntime.help.activeAlertId == null) IconButton(onClick = { ringSheet = true }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.NotificationsActive, contentDescription = "Ring ${g.roster.name}")
             }
-            if (!g.closed) IconButton(onClick = { findPeople = true }, modifier = Modifier.size(48.dp)) {
+            if (!g.closed) IconButton(onClick = onCompass, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Outlined.Explore, contentDescription = "Find people in this group")
             }
             Box {
@@ -243,7 +242,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     @Composable fun item(label: String, color: Color? = null, go: () -> Unit) = androidx.compose.material3.DropdownMenuItem(
                         text = { Text(label, color = color ?: cs.onSurface) }, onClick = { menu = false; go() })
                     item("Group info", go = onInfo)
-                    if (!g.closed) item("Find people") { findPeople = true }
+                    if (!g.closed) item("Find people", go = onCompass)
                     if (!g.closed && g.roster.creatorKeyHex == me) item("Add people", go = onAddPeople)
                     item(if (g.muted) "Unmute notifications" else "Mute notifications") { MoshGroups.store.setMuted(groupId, !g.muted) }
                     item("Clear chat") { confirm = "clear" }
@@ -318,7 +317,6 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         }
     }
     info?.let { m -> ReceiptSheet(g, g.messages.firstOrNull { it.id == m.id && it.fromKeyHex == m.fromKeyHex } ?: m) { info = null } }
-    if (findPeople) FindPeopleSheet(g, me, onFind = { findPeople = false; onFind(it) }) { findPeople = false }
     confirm?.let { what ->
         val kind = if (g.closed) com.bitchat.android.mosh.ChatRemovalCopy.Kind.LEFT_GROUP else com.bitchat.android.mosh.ChatRemovalCopy.Kind.GROUP
         val (title, body, ok) = when (what) {
@@ -351,52 +349,6 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
-    }
-}
-
-/** Everyone in the group with how far away they are; Find for friends (only friends share their location). */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FindPeopleSheet(g: Group, me: String?, onFind: (String) -> Unit, onDismiss: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val friends = remember { MoshRuntime.friends.friends() }
-    val locations by MoshRuntime.store.locations.collectAsState()
-    val my by MoshRuntime.myLocation.collectAsState()
-    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Find people", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Only friends who added you share where they are.", fontSize = 14.sp, color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp))
-            g.roster.members.filter { it.noiseKeyHex != me && it.noiseKeyHex !in g.left }.forEach { m ->
-                val f = friends.firstOrNull { it.noiseKeyHex == m.noiseKeyHex && it.status == FriendStatus.FRIEND }
-                val l = f?.let { locations[it.peerID] }
-                val line = when {
-                    f == null -> "Not your friend, so no location"
-                    l == null -> "No location yet"
-                    else -> {
-                        val mins = ((System.currentTimeMillis() - l.takenAtMs).coerceAtLeast(0) / 60_000)
-                        val age = if (mins < 1) "just now" else "$mins min ago"
-                        my?.let { me2 ->
-                            val d = com.bitchat.android.mosh.distanceM(me2.lat, me2.lon, l.lat, l.lon)
-                            (if (d < 1000) "${d.toInt()} m" else "%.1f km".format(d / 1000)) + " away · $age"
-                        } ?: "Location from $age"
-                    }
-                }
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MoshAvatar(m.name, m.noiseKeyHex, 44.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(m.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(line, fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1)
-                    }
-                    if (f != null && l != null) Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.primary.copy(alpha = 0.16f))
-                        .clickable { onFind(f.peerID) }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                        Text("Find", color = cs.primary, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
     }
 }
 

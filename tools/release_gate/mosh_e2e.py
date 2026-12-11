@@ -1718,6 +1718,37 @@ def sc_group_ring(r: Run):
     a.sh("input keyevent 4")
 
 
+def sc_group_compass(r: Run):
+    """1.8 W7.1: the group's Find icon opens one compass for the whole group (not a list); a member opens
+    their Finding page and Back returns to the group compass, then to the chat."""
+    a, b = r.a, r.b
+    for p in (a, b):
+        p.sh("true")
+        run_adb(p.serial, ["emu", "geo", "fix", "0.25", "0.5"])  # synthetic point (lon, lat)
+    b.hook("mosh_me", n="5", e="5")
+    wait(lambda: a.state_of(b).get("location_at"), 120, 10)
+    a.launch(); a.tab("Chats"); time.sleep(1.5)
+    if not a.tap("E2Egang"):
+        r.check("group E2Egang exists (group_both_ways first)", False)
+        return
+    time.sleep(2)
+    r.check("group header has Find people", a.tap("Find people in this group"))
+    time.sleep(2)
+    tx = a.texts()
+    r.check("a compass opens, titled with the group", "E2Egang" in tx and any(t.endswith("on the compass") for t in tx), tx[:16])
+    r.check("no member list sheet", "Only friends who added you share where they are." not in tx)
+    # On the compass the label is "B · 40 m"; listed under it, "B · not sharing" / "B · last seen ...".
+    r.check("B is on the compass or listed under it", any(t.startswith(f"{b.name} · ") for t in tx), tx[:20])
+    r.check("tapping B opens B's Finding page", a.tap(f"{b.name} · ", starts=True))
+    time.sleep(2)
+    r.check("Finding page for B", wait(lambda: f"Finding {b.name}" in a.texts(), 10, 2), a.texts()[:10])
+    a.sh("input keyevent 4"); time.sleep(1.5)
+    r.check("Back returns to the group compass", any(t.endswith("on the compass") for t in a.texts()), a.texts()[:10])
+    a.sh("input keyevent 4"); time.sleep(1.5)
+    r.check("Back again returns to the group chat", not any(t.endswith("on the compass") for t in a.texts()) and "E2Egang" in a.texts())
+    a.sh("input keyevent 4")
+
+
 def sc_help_list(r: Run):
     """1.6: two friends need help at once: the banner says so and opens a list with both, each with Find."""
     a = r.a
@@ -2293,6 +2324,7 @@ SCENARIOS = {
     "short_invite_link": sc_short_invite_link,
     "message_long_press": sc_message_long_press,
     "group_ring": sc_group_ring,
+    "group_compass": sc_group_compass,
     "help_list": sc_help_list,
     "announcement": sc_announcement,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
@@ -2411,12 +2443,12 @@ AREAS = [
                                             "send_again_no_duplicate", "clear_and_delete_chat"]),
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "message_status", "receiver_offline"]),
-    (("Group",), ["group_both_ways", "group_ring"]),
+    (("Group",), ["group_both_ways", "group_ring", "group_compass"]),
     (("HiddenChats", "ConversationListPreferences", "HomeScreens"), ["clear_and_delete_chat", "chat_long_press"]),
     (("BubbleColors",), ["chat_formatting", "messages_both_ways", "group_both_ways", "photo_over_internet"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
-     ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find"]),
+     ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find", "group_compass"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),

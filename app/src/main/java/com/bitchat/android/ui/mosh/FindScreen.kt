@@ -157,20 +157,7 @@ fun FindScreen(
 ) {
     val context = LocalContext.current
     val venues = remember { loadVenues(context) }
-    // While Find is on screen the screen doesn't sleep (user, 1.7.7): finding someone means looking at the phone.
-    val screen = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(screen) { screen.keepScreenOn = true; onDispose { screen.keepScreenOn = false } }
-    // While Find is on screen (not in the background), fixes every few seconds: walking toward a friend moves me.
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        var open = false
-        fun set(on: Boolean) { if (on != open) { open = on; com.bitchat.android.mosh.LocationSharer.findOpen(on) } }
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
-            set(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); set(false) }
-    }
+    FindOnScreen()
     val me by MoshRuntime.myLocation.collectAsState()
     val locations by MoshRuntime.store.locations.collectAsState()
     val meeting by MoshRuntime.store.meetingPoint.collectAsState()
@@ -358,6 +345,95 @@ fun FindScreen(
     }
 }
 
+/** While Find (or a group's compass) is on screen: the screen doesn't sleep, and my fixes come fast. */
+@Composable
+private fun FindOnScreen() {
+    // The screen doesn't sleep (user, 1.7.7): finding someone means looking at the phone.
+    val screen = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(screen) { screen.keepScreenOn = true; onDispose { screen.keepScreenOn = false } }
+    // While on screen (not in the background), fixes every few seconds: walking toward a friend moves me.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        var open = false
+        fun set(on: Boolean) { if (on != open) { open = on; com.bitchat.android.mosh.LocationSharer.findOpen(on) } }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            set(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); set(false) }
+    }
+}
+
+/**
+ * A group's compass (W7.1): everyone in the group who shares a location on one compass, the rest
+ * listed under it with why. Tap someone for their Finding page; Back returns here.
+ */
+@Composable
+fun GroupCompassScreen(groupId: String, onBack: () -> Unit, onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val groups by com.bitchat.android.mosh.MoshGroups.store.groups.collectAsState()
+    val g = groups.firstOrNull { it.id == groupId }
+    var selected by remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler { if (selected != null) selected = null else onBack() }
+    if (g == null) { LaunchedEffect(Unit) { onBack() }; return }
+    FindOnScreen()
+    val me by MoshRuntime.myLocation.collectAsState()
+    val locations by MoshRuntime.store.locations.collectAsState()
+    val meeting by MoshRuntime.store.meetingPoint.collectAsState()
+    var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var locationOn by remember { mutableStateOf(locationUsable(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            friends = MoshRuntime.friends.friends(); locationOn = locationUsable(context)
+            delay(3_000); now = System.currentTimeMillis()
+        }
+    }
+    val turnOnLocation = rememberTurnOnLocation { locationOn = locationUsable(context) }
+    val split = com.bitchat.android.mosh.GroupCompass.split(g, com.bitchat.android.mosh.MoshGroups.myKeyHex(), friends, locations, now)
+    val mp = meeting
+    if (selected == MEETING && mp != null) {
+        FindingView("Meeting point", me, LocationUpdate(mp.lat, mp.lon, 0f, mp.setAtMs, 0), now, MoshColors.Acid,
+            locationOn, turnOnLocation, place = true, onMessage = null) { selected = null }
+        return
+    }
+    val target = friends.firstOrNull { it.peerID == selected }
+    if (target != null) {
+        FindingView("Finding ${target.displayName}", me, locations[target.peerID], now, avatarColor(target.peerID),
+            locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) },
+            peerID = target.peerID) { selected = null }
+        return
+    }
+    val nextToYou = rememberNextToYou(split.onCompass.map { it.peerID } + split.off.mapNotNull { it.peerID })
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            Column(Modifier.weight(1f)) {
+                Text(g.roster.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(split.countLine, fontSize = 14.sp, color = soft)
+            }
+        }
+        CompassView(split.onCompass, locations, me, meeting, now, locationOn, turnOnLocation, onAddFriend = {}, nextToYou,
+            groupOff = {
+                if (split.off.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(top = 12.dp, start = 12.dp, end = 12.dp)) {
+                    Text("Not on the compass (${split.off.size})", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = soft)
+                    split.off.forEach { o ->
+                        val line = o.name + " · " + com.bitchat.android.mosh.GroupCompass.offLine(o, now, o.peerID in nextToYou)
+                        // Friends open their Finding page (it asks them to share); others can't be found.
+                        val row = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        Box(o.peerID?.let { p -> row.clickable(role = Role.Button, onClickLabel = "Find ${o.name}") { selected = p } } ?: row,
+                            contentAlignment = Alignment.CenterStart) {
+                            Text(line, fontSize = 14.sp, color = soft, maxLines = 1)
+                        }
+                    }
+                }
+            }) { selected = it }
+    }
+}
+
 /** Location permission given and location switched on. */
 private fun locationUsable(context: Context): Boolean {
     val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -456,7 +532,9 @@ private data class Blip(val id: String, val name: String, val color: Color, val 
 @Composable
 private fun CompassView(
     friends: List<Friend>, locations: Map<String, LocationUpdate>, me: LocationUpdate?, meeting: MeetingPoint?, now: Long,
-    locationOn: Boolean, turnOnLocation: () -> Unit, onAddFriend: () -> Unit, nextToYou: Set<String>, onPick: (String) -> Unit,
+    locationOn: Boolean, turnOnLocation: () -> Unit, onAddFriend: () -> Unit, nextToYou: Set<String>,
+    /** A group's compass: its own "not on the compass" list replaces the line, and an empty compass still shows. */
+    groupOff: (@Composable () -> Unit)? = null, onPick: (String) -> Unit,
 ) {
     val mates = friends.filter { it.status == FriendStatus.FRIEND }
     when {
@@ -465,7 +543,7 @@ private fun CompassView(
                 "Turn on location", turnOnLocation, Modifier.fillMaxSize())
             return
         }
-        friends.isEmpty() && meeting == null -> {
+        friends.isEmpty() && meeting == null && groupOff == null -> {
             CentreCard("Nobody to find yet", "Friends appear here once you've added each other.", "Add a friend", onAddFriend,
                 Modifier.fillMaxSize())
             return
@@ -493,8 +571,8 @@ private fun CompassView(
     val closeIds = located.filter { (f, l) -> f.peerID in nextToYou || f.peerID in btClose || f.peerID in closeDirections ||
         (now - l.takenAtMs <= 600_000 && guidance(my, l) == Guidance.CloseLookAround) }.map { it.first.peerID }
     val blips = located.map { (f, l) ->
-        Blip(f.peerID, f.displayName, avatarColor(f.peerID), distanceM(my.lat, my.lon, l.lat, l.lon),
-            com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, l.lat, l.lon), stale = now - l.takenAtMs > 600_000, place = false,
+        val dot = com.bitchat.android.mosh.compassDot(my, l, now)
+        Blip(f.peerID, f.displayName, avatarColor(f.peerID), dot.distanceM, dot.bearingDeg, stale = dot.stale, place = false,
             closeSlot = closeIds.indexOf(f.peerID).takeIf { it >= 0 }, closeSlots = closeIds.size, nextToYou = f.peerID in nextToYou,
             closeDirectionDeg = closeDirections[f.peerID])
     } + listOfNotNull(meeting?.let {
@@ -526,7 +604,8 @@ private fun CompassView(
             Text("Compass unsure: move your phone in a figure of 8.", fontSize = 14.sp, color = amberText(),
                 textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
-        if (off.isNotEmpty()) {
+        if (groupOff != null) groupOff()
+        else if (off.isNotEmpty()) {
             Text("Not on the compass: ${off.joinToString(", ")}", fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }

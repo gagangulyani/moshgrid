@@ -101,6 +101,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // Groups: the open chat, its info page, and the new-group page.
     var groupOpen by remember { mutableStateOf<String?>(null) }
     var groupInfo by remember { mutableStateOf(false) }
+    var groupCompass by remember { mutableStateOf(false) }
+    LaunchedEffect(groupOpen) { groupCompass = false }
     var newGroup by remember { mutableStateOf(false) }
     LaunchedEffect(openGroup) { if (openGroup != null) { groupOpen = openGroup.first; groupInfo = false; page = null } }
     var showHelp by remember { mutableStateOf(false) }
@@ -236,8 +238,11 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             groupOpen != null && groupInfo -> GroupInfoScreen(groupOpen!!, onBack = { groupInfo = false },
                 onFind = { peer -> groupInfo = false; groupOpen = null; goFind(peer, false) },
                 onDeleted = { groupInfo = false; groupOpen = null })
+            // The group's compass (W7.1); Back returns to the group chat.
+            groupOpen != null && groupCompass -> GroupCompassScreen(groupOpen!!, onBack = { groupCompass = false },
+                onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) })
             groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupInfo = true },
-                onFind = { peer -> groupOpen = null; goFind(peer, false) })
+                onCompass = { groupCompass = true })
             page == Page.FRIEND_CODE -> MoshPage("Add a friend", { page = null }) {
                 FriendCodePage(chatViewModel, codeScan, onWhatShared = { whatFrom = Page.FRIEND_CODE; page = Page.WHAT_SHARED },
                     onSocials = { page = Page.SOCIALS })
