@@ -1,8 +1,21 @@
 package com.bitchat.android.util
 
+private val HEX_CHARS = charArrayOf(
+    '0', '1', '2', '3', '4', '5', '6', '7',
+    '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'
+)
+
 /**
- * Extension function to convert a ByteArray to a hexadecimal string.
+ * Extension function to convert a ByteArray to a lowercase hexadecimal string
+ * without per-byte Formatter allocations.
  */
 fun ByteArray.toHexString(): String {
-    return this.joinToString("") { "%02x".format(it) }
+    val out = CharArray(size * 2)
+    var j = 0
+    for (b in this) {
+        val v = b.toInt() and 0xFF
+        out[j++] = HEX_CHARS[v ushr 4]
+        out[j++] = HEX_CHARS[v and 0x0F]
+    }
+    return String(out)
 }
