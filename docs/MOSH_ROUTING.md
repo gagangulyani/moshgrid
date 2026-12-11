@@ -15,7 +15,7 @@ Three paths (`RoutePath`): Wi-Fi Aware, Bluetooth, internet (Nostr relay).
 4. Wi-Fi Aware, if ready but stale
 5. Bluetooth, if ready but stale
 
-Nothing in the list: the message waits in the outbox (see Queue).
+Nothing in the list: the message waits in the outbox (see One outbox).
 
 - **Ready**: connected, with a Noise session on that link.
 - **Fresh**: heard from within `FRESH_MS` = 75 s, inclusive (an age of exactly 75 000 ms is fresh).
@@ -34,49 +34,64 @@ Nothing in the list: the message waits in the outbox (see Queue).
   Aware only: fresh Wi-Fi Aware, then Bluetooth if ready (however long ago it was heard), then
   Wi-Fi Aware if ready.
 
-## Fallback race
+## One outbox: retries until confirmed
 
-Every sent message is watched (`DeliveryWatch`) until the friend's phone confirms it
-(the first Delivered or Read).
+Every 1:1 text message I send goes into one outbox (`Outbox`, kept by `MessageRouter`) and stays
+there, under its own message ID, until the friend's phone confirms it (the first Delivered or Read)
+or 24 hours pass (`Outbox.TTL_MS`). Photos, voice and files are not in it (see Not covered).
 
-- Confirm window: 6 s after a nearby send (`NEARBY_CONFIRM_MS`), 12 s after an internet send
-  (`INTERNET_CONFIRM_MS`). The check runs on the outbox tick every 2 s, so in practice 6–8 s and 12–14 s.
-- No confirmation in time: the same message, **same message ID**, goes out once on the best path
-  not yet tried. **One copy per path**, at most three copies in all.
-- Next untried path not usable right now (no relay, no friend nearby): the message stays watched and
-  is re-checked every tick. It does not give up while a path is still untried.
-- **Give up** only when all three paths (Wi-Fi Aware, Bluetooth and internet) have been tried, or after
-  `WATCH_TTL_MS` = 10 minutes, whichever is first.
-  So a message that went over Bluetooth and then the internet is not given up: it stays watched,
-  re-checked every tick with no re-send, until the 10 minutes run out, and it gets one Wi-Fi Aware
-  try if that path appears in the meantime. Likewise a friend with no Nostr key never gets an
-  internet try, so their message is watched the full 10 minutes.
-  Giving up only stops the re-sends: the message stays "Sent" and turns "Not confirmed" at
-  10 minutes, as before.
-- At most `WATCH_MAX` = 500 messages are watched; the oldest is dropped first. The watch holds the
-  message text in memory so it can re-send it, never longer than 10 minutes.
-- Timers use the monotonic clock (`SystemClock.elapsedRealtime`), so a clock change cannot fire or
-  stall them. No per-message timers: everything runs on the one outbox tick.
+- **Never left the phone** (no path): tried on every outbox tick (2 s), and whenever peers change or
+  a session comes up, so it goes as soon as a path appears.
+- **Left the phone, no receipt**: tried again after the confirm window, 6 s after a nearby send
+  (`NEARBY_CONFIRM_MS`), 12 s after an internet send (`INTERNET_CONFIRM_MS`); then backing off
+  15 s, 30 s, 60 s, 120 s, 240 s, then every 5 minutes (`BACKOFF_MS`). It never gives up before 24 h.
+- **Same message ID on every try.** Each try takes the best path (`PathChooser.order`, as it is now)
+  not yet tried in this round; once every usable path was tried, a new round starts, so a later try
+  may use a path again. A path the transport refuses on the spot falls through to the next one.
+- **Try sooner** (`Outbox.trigger`): a friend newly in the mesh peer list or a Noise session coming
+  up (that friend's messages), the internet turning healthy again (relay reconnected, network
+  validated, our relay answering again: `InternetHealth.healthy()`), or a new network (`onAvailable`,
+  `InternetHealth.networkChanges`) (everyone's). The next try is pulled forward to no sooner than
+  5 s after the last send (`TRIGGER_GAP_MS`) and starts a fresh round, best path first.
+- **24 h passed**: the message leaves the outbox and turns **Failed** ("Not sent"). Counter
+  `dm_expired` (was `dm_gave_up`).
+- A message already Delivered or Read in the stored chat (for example confirmed before a restart)
+  is dropped from the outbox instead of being sent again.
+- At most 100 messages per friend and 500 in all; the oldest is dropped first and turns Failed.
+- **Send again** (status panel) puts the same message, same ID, back in the outbox, due at once with
+  a fresh 24 h. It never makes a new message, so the friend can't get it twice. A confirmed message
+  is left alone.
+- **Saved across restarts**: the outbox (message ID, chat, text, name, times, number of sends) is
+  kept in the app's encrypted preferences (`SecureOutboxStore`, key `dm_outbox_v1`, `OutboxRecord`
+  with fixed `@SerializedName` names). After a restart every saved message is due at once. The
+  router starts with the mesh service, so this does not wait for the chat screen.
+  Panic wipe and "Erase everything" delete it. Deleting a chat, or a message "for me", stops its tries.
+- Timers use the wall clock (the outbox outlives a reboot). `Outbox.extendDeadlines` is the hook
+  for "Turn off": time spent off does not count against the 24 h.
+- Counters (names only, no IDs): `dm_sent_<path>` per copy, `dm_delivered_10s|30s|2m|late`
+  (time from the first send to the receipt), `dm_expired`.
 
 ## Receiver: duplicates
 
-The race can deliver the same message twice (say, Bluetooth was slow and the internet copy also
-arrived). The receiver keeps one: `AppStateStore` drops any private message whose ID it has already
-seen. The sender's ticks follow the first receipt.
+Retries can deliver the same message more than once (say, Bluetooth was slow and the internet copy
+also arrived). The receiver keeps one: `AppStateStore` drops any private message whose ID it has
+already seen. The sender's ticks follow the first receipt.
+
+A copy that arrives after the receiver deleted the chat does not bring it back: the deleted IDs stay
+in `AppStateStore`'s seen IDs, and the conversation database keeps them as tombstones
+(`deleted_private_messages`), which refuse the ID after a restart too. Over Bluetooth every copy is
+acked; over the internet a copy refused this way is acked once, so the sender's outbox stops.
 
 ## Status
 
 - Handed to the relay: marked **Sent** at once, since no mesh receipt will come. This never
   downgrades a message already Delivered or Read.
 
-## Queue and handshakes
+## Handshakes
 
-- No path at all: the message joins that friend's outbox (at most 100, oldest dropped; expires
-  after 24 hours). Each tick, and whenever peers change or a session comes up, the outbox is flushed
-  on the best path, which then starts the race as above.
-- Friend in range but no Noise session yet: the router starts a handshake and retries it with
-  backoff 5 s, 15 s, 30 s, 60 s (then every 60 s). A new queued message or the friend reappearing
-  retries at once; an established session clears the backoff.
+- Friend in range but no Noise session yet, with messages in the outbox: the router starts a
+  handshake and retries it with backoff 5 s, 15 s, 30 s, 60 s (then every 60 s). A new message or
+  the friend reappearing retries at once; an established session clears the backoff.
 
 ## Network page
 
@@ -95,5 +110,5 @@ Each friend shows the path a message would take now: "nearby (Wi-Fi Aware)", "ne
 - **Group chats** keep their own routing (`GroupStore`).
 - **Photos and voice over the internet** are not part of the race; media keeps its own rules
   (`MOSH_MEDIA.md`).
-- **Restart mid-race**: the watch lives in memory. A message caught mid-race when the app restarts
-  is not re-sent on another path; it stays "Sent" and turns "Not confirmed" at 10 minutes, as today.
+- **Internet acks sent only once per message ID**: if the receiver's one internet ack is lost and
+  no Bluetooth link appears, the sender keeps retrying (at most every 5 minutes) until 24 h.

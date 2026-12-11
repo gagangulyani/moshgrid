@@ -42,3 +42,5 @@
 # MoshGrid: venues.json is read by Gson into these classes; keep them and their fields.
 -keep class com.bitchat.android.mosh.Venue { <fields>; <init>(...); }
 -keep class com.bitchat.android.mosh.VenueRegistry$VenueFile { <fields>; <init>(...); }
+# MoshGrid 1.8: the saved outbox of unconfirmed messages (Gson, explicit @SerializedName names).
+-keep class com.bitchat.android.services.OutboxRecord { <fields>; <init>(...); }

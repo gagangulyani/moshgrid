@@ -40,6 +40,12 @@ object InternetHealth {
 
     fun onNetworkLost() { validated = false }
 
+    /** Bumped when a network becomes available (back from a dead zone, Wi-Fi to mobile data); the outbox retries. */
+    @Volatile var networkChanges: Int = 0
+        private set
+
+    fun onNetworkAvailable() { networkChanges++ }
+
     /** Relay OK round trip for a gift wrap. Shown on the Network page only; never gates sending. */
     fun onRelayOk(rttMs: Long) = synchronized(rtts) {
         rtts.addLast(rttMs)

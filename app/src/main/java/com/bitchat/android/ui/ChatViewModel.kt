@@ -1139,10 +1139,31 @@ class ChatViewModel(
     fun blockFriend(peerID: String) { privateChatManager.blockPeer(peerID, mesh) }
 
     /** MoshGrid Chats long-press: delete this chat's messages on this phone (stored copy too). */
-    fun deleteChat(peerID: String) { messageManager.clearPrivateMessages(peerID) }
+    fun deleteChat(peerID: String) {
+        // Unconfirmed messages in it stop being retried too.
+        runCatching { com.bitchat.android.services.MessageRouter.tryGetInstance()?.forgetConversation(peerID) }
+        messageManager.clearPrivateMessages(peerID)
+    }
 
     /** MoshGrid 1.6: "Delete for me" on a long-pressed message. Only this phone; the other phone keeps it. */
-    fun deleteMessageForMe(messageID: String) { messageManager.removeMessageById(messageID) }
+    fun deleteMessageForMe(messageID: String) {
+        runCatching { com.bitchat.android.services.MessageRouter.tryGetInstance()?.forget(setOf(messageID)) }
+        messageManager.removeMessageById(messageID)
+    }
+
+    /**
+     * MoshGrid 1.8 "Send again": the same message (same id) goes through the outbox again. Never a new
+     * message, so the friend can't get it twice.
+     */
+    fun sendAgain(peerID: String, message: BitchatMessage) {
+        if (message.type != com.bitchat.android.model.BitchatMessageType.Message) return
+        val canonical = ContactDirectory.canonicalConversationId(peerID)
+        if (message.deliveryStatus is com.bitchat.android.model.DeliveryStatus.Failed) {
+            messageManager.updateMessageDeliveryStatus(message.id, com.bitchat.android.model.DeliveryStatus.Sending)
+        }
+        com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh)
+            .sendAgain(message.id, canonical, message.content, nicknameForPeer(canonical) ?: "")
+    }
 
     /** MoshGrid Chats long-press: mark this chat as read without opening it. */
     fun markChatRead(peerID: String) { messageManager.clearPrivateUnreadMessages(peerID) }
@@ -1605,7 +1626,9 @@ class ChatViewModel(
             wipeComplete = false
         }
         try {
-            com.bitchat.android.services.MessageRouter.tryGetInstance()?.clearAll()
+            // The outbox keeps unsent message text on disk: wipe it even if no router was created.
+            if (com.bitchat.android.services.MessageRouter.tryGetInstance()?.clearAll() == false) wipeComplete = false
+            if (!com.bitchat.android.services.SecureOutboxStore.wipe(getApplication())) wipeComplete = false
         } catch (_: Exception) {
             wipeComplete = false
         }

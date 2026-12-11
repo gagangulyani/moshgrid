@@ -263,6 +263,8 @@ class MeshForegroundService : Service() {
             android.util.Log.d("MeshForegroundService", "Ensuring mesh service is started")
             val service = MeshServiceHolder.getUnifiedOrCreate(applicationContext)
             service.startServices()
+            // Unconfirmed messages saved before a restart are retried without waiting for the chat screen.
+            runCatching { com.bitchat.android.services.MessageRouter.getInstance(applicationContext, service) }
             // MoshGrid battery rule: rest Wi-Fi Aware while Bluetooth is on and sees no MoshGrid phone.
             com.bitchat.android.wifiaware.WifiAwareController.watchBluetooth(service.nearbyMoshPhones) {
                 val adapterOn = runCatching {

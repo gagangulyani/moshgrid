@@ -41,9 +41,19 @@ class MessageRouterTest {
     private lateinit var mesh: MeshService
     private lateinit var router: MessageRouter
     private var fakeTime = 1_000_000L
-    private var monoTime = 50_000L
     private val expired = mutableListOf<String>()
     private val nostrSends = mutableListOf<List<String>>()
+    private val disk = MemoryOutboxStore()
+    private var healthy = false
+    private var networkChanges = 0
+
+    /** The saved outbox, in memory: survives [MessageRouter.resetForTesting] like the real file survives a restart. */
+    class MemoryOutboxStore : OutboxStore {
+        var records: List<OutboxRecord> = emptyList()
+        override fun load() = records
+        override fun save(records: List<OutboxRecord>) { this.records = records }
+        override fun clear(): Boolean { records = emptyList(); return true }
+    }
 
     @Before
     fun setup() {
@@ -63,27 +73,36 @@ class MessageRouterTest {
 
         MessageRouter.disableSchedulerForTesting = true
         MessageRouter.resetForTesting()
+        MessageRouter.storeFactory = { disk }
+        disk.records = emptyList()
         AppStateStore.resumePrivateConversationsAfterPanic()
         AppStateStore.clear()
         fakeTime = 1_000_000L
         expired.clear()
-
-        router = MessageRouter.getInstance(context, mesh)
-        router.clock = { fakeTime }
-        router.onMessageExpired = { expired.add(it) }
-        // Default links mirror the mock: Bluetooth is ready when connected with a session.
-        router.linkSnapshot = { peer, _ -> snapshot(bleReady = peer != null && mockReady(peer)) }
+        healthy = false
+        networkChanges = 0
         whenever(mesh.sendPrivateMessageVia(any(), any(), any(), any(), any())).thenReturn(true)
-        monoTime = 50_000L
-        router.watchClock = { monoTime }
         nostrSends.clear()
-        router.nostrSend = { content, to, nickname, id -> nostrSends += listOf(content, to, nickname, id) }
+        router = newRouter()
+    }
+
+    private fun newRouter(): MessageRouter {
+        val r = MessageRouter.getInstance(RuntimeEnvironment.getApplication(), mesh)
+        r.clock = { fakeTime }
+        r.onMessageExpired = { expired.add(it) }
+        // Default links mirror the mock: Bluetooth is ready when connected with a session.
+        r.linkSnapshot = { peer, _ -> snapshot(bleReady = peer != null && mockReady(peer)) }
+        r.nostrSend = { content, to, nickname, id -> nostrSends += listOf(content, to, nickname, id) }
+        r.internetHealthy = { healthy }
+        r.networkChanges = { networkChanges }
+        return r
     }
 
     @After
     fun tearDown() {
         MessageRouter.resetForTesting()
         MessageRouter.disableSchedulerForTesting = false
+        MessageRouter.storeFactory = { ctx -> SecureOutboxStore { SecureIdentityStateManager(ctx) } }
         ContactDirectory.identityManagerProvider = { SecureIdentityStateManager(it) }
         MessageStatusTimes.clear()
         AppStateStore.clear()
@@ -213,7 +232,7 @@ class MessageRouterTest {
 
         assertEquals(MessageRouter.RouteResult.MESH, result)
         verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-ble")
-        assertEquals(1, router.watch.size)
+        assertEquals(1, router.outbox.size)
         assertTrue(nostrSends.isEmpty())
     }
 
@@ -224,11 +243,11 @@ class MessageRouterTest {
         router.sendPrivate("hi", peerID, "peer", "msg-race")
 
         links = snapshot(bleReady = true, bleSeenAgoMs = 200_000L, internet = true)
-        monoTime += DeliveryWatch.NEARBY_CONFIRM_MS - 1
+        fakeTime += Outbox.NEARBY_CONFIRM_MS - 1
         router.tickOutbox()
         assertTrue(nostrSends.isEmpty())
 
-        monoTime += 1
+        fakeTime += 1
         router.tickOutbox()
         assertEquals(1, nostrSends.size)
         assertEquals("hi", nostrSends[0][0])
@@ -238,30 +257,32 @@ class MessageRouterTest {
     }
 
     @Test
-    fun `no second internet copy`() {
+    fun `retries never give up before 24 h, same id, backing off`() {
         var links = snapshot(bleReady = true)
         router.linkSnapshot = { _, _ -> links }
-        val start = monoTime
-        router.sendPrivate("hi", peerID, "peer", "msg-once")
+        val start = fakeTime
+        router.sendPrivate("hi", peerID, "peer", "msg-retry")
 
         links = snapshot(bleReady = false, internet = true)
-        monoTime = start + 6_000
-        router.tickOutbox()
-        assertEquals(1, nostrSends.size)
+        val sendTimes = mutableListOf<Long>()
+        var at = start
+        while (at < start + 20 * 60_000L) {
+            at += 1_000L
+            fakeTime = at
+            val before = nostrSends.size
+            router.tickOutbox()
+            if (nostrSends.size > before) sendTimes += (at - start) / 1_000
+        }
+        // 6 s confirm window, then 15 s, 30 s, 60 s, 120 s, 240 s, then every 5 min.
+        assertEquals(listOf(6L, 21L, 51L, 111L, 231L, 471L, 771L, 1071L), sendTimes)
+        assertTrue(nostrSends.all { it[3] == "msg-retry" })
+        assertEquals(1, router.outbox.size)
 
-        monoTime = start + 12_000
+        fakeTime = start + Outbox.TTL_MS
         router.tickOutbox()
-        monoTime = start + 30_000
-        router.tickOutbox()
-
-        assertEquals(1, nostrSends.size)
-        verify(mesh, times(1)).sendPrivateMessageVia(any(), any(), any(), any(), any())
-
-        // Wi-Fi was never tried, so the entry waits; WATCH_TTL_MS after the last copy ends it.
-        monoTime = start + 6_000 + DeliveryWatch.WATCH_TTL_MS + 1
-        router.tickOutbox()
-        assertEquals(1, nostrSends.size)
-        assertEquals(0, router.watch.size)
+        assertEquals(0, router.outbox.size)
+        assertEquals(listOf("msg-retry"), expired)
+        assertTrue(disk.records.isEmpty())
     }
 
     @Test
@@ -270,37 +291,39 @@ class MessageRouterTest {
         router.linkSnapshot = { _, _ -> links }
         router.sendPrivate("hi", peerID, "peer", "msg-confirmed")
 
-        monoTime += 3_000
+        fakeTime += 3_000
         MessageStatusTimes.record("msg-confirmed", DeliveryStatus.Delivered("peer", Date(fakeTime)), fakeTime)
         links = snapshot(bleReady = false, internet = true)
-        monoTime += 3_000
+        fakeTime += 3_000
         router.tickOutbox()
 
         assertTrue(nostrSends.isEmpty())
-        assertEquals(0, router.watch.size)
+        assertEquals(0, router.outbox.size)
 
         MessageRouter.resetForTesting()
         assertNull(MessageStatusTimes.onConfirmed)
     }
 
     @Test
-    fun `internet off never falls back`() {
+    fun `internet off never falls back, and the message expires after 24 h`() {
         var links = snapshot(bleReady = true)
         router.linkSnapshot = { _, _ -> links }
-        val start = monoTime
+        val start = fakeTime
         router.sendPrivate("hi", peerID, "peer", "msg-offline")
 
         links = snapshot(bleReady = false, internet = true).copy(internetAllowed = false)
-        for (at in listOf(6_000L, 12_000L, 30_000L)) {
-            monoTime = start + at
+        for (at in listOf(6_000L, 12_000L, 30_000L, 3_600_000L)) {
+            fakeTime = start + at
             router.tickOutbox()
         }
-
         assertTrue(nostrSends.isEmpty())
-        monoTime = start + DeliveryWatch.WATCH_TTL_MS + 1
+        assertEquals(1, router.outbox.size)
+
+        fakeTime = start + Outbox.TTL_MS
         router.tickOutbox()
         assertTrue(nostrSends.isEmpty())
-        assertEquals(0, router.watch.size)
+        assertEquals(0, router.outbox.size)
+        assertEquals(listOf("msg-offline"), expired)
     }
 
     @Test
@@ -313,24 +336,26 @@ class MessageRouterTest {
         assertEquals(MessageRouter.RouteResult.MESH, result)
         verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.WIFI_AWARE, "hi", peerID, "peer", "msg-wifi")
         verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-wifi")
-        monoTime += DeliveryWatch.NEARBY_CONFIRM_MS
-        assertEquals(setOf(RoutePath.BLUETOOTH), router.watch.overdue().single().tried)
+        // Bluetooth carried it, so the next try starts with what is left: Wi-Fi Aware.
+        assertEquals(listOf(RoutePath.WIFI_AWARE), router.outbox.candidates("msg-wifi", listOf(RoutePath.WIFI_AWARE, RoutePath.BLUETOOTH)))
     }
 
     @Test
-    fun `queued message enters the watch when flushed`() {
+    fun `queued message waits in the same outbox and is sent when flushed`() {
         peerOffline()
         var links = snapshot(bleReady = false)
         router.linkSnapshot = { _, _ -> links }
         assertEquals(MessageRouter.RouteResult.QUEUED, router.sendPrivate("hi", peerID, "peer", "msg-queued"))
-        assertEquals(0, router.watch.size)
+        assertEquals(1, router.outbox.size)
 
         peerReady()
         links = snapshot(bleReady = true)
         router.flushOutboxFor(peerID)
 
         verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-queued")
-        assertEquals(1, router.watch.size)
+        // Still kept until the friend's phone confirms it.
+        assertEquals(1, router.outbox.size)
+        assertTrue(router.outbox.due().isEmpty())
     }
 
     @Test
@@ -362,21 +387,21 @@ class MessageRouterTest {
     fun `overdue copy waits for the internet instead of giving up`() {
         var links = snapshot(bleReady = true)
         router.linkSnapshot = { _, _ -> links }
-        val start = monoTime
+        val start = fakeTime
         router.sendPrivate("hi", peerID, "peer", "msg-wait")
 
         links = snapshot(bleReady = false).copy(internetAllowed = true, nostrReachable = true)
         for (at in listOf(6_000L, 8_000L, 10_000L)) {
-            monoTime = start + at
+            fakeTime = start + at
             router.tickOutbox()
         }
         assertTrue(nostrSends.isEmpty())
-        assertEquals(1, router.watch.size)
+        assertEquals(1, router.outbox.size)
 
         links = snapshot(bleReady = false, internet = true)
-        monoTime = start + 12_000
+        fakeTime = start + 12_000
         router.tickOutbox()
-        monoTime = start + 14_000
+        fakeTime = start + 14_000
         router.tickOutbox()
 
         assertEquals(1, nostrSends.size)
@@ -385,22 +410,22 @@ class MessageRouterTest {
     }
 
     @Test
-    fun `gives up once every path was tried`() {
+    fun `after every path was tried, a later retry starts again with the best path`() {
         router.linkSnapshot = { _, _ -> snapshot(bleReady = true, wifiReady = true, internet = true) }
-        val start = monoTime
+        val start = fakeTime
         router.sendPrivate("hi", peerID, "peer", "msg-all")
 
-        monoTime = start + 6_000
+        fakeTime = start + 6_000
         router.tickOutbox() // Bluetooth copy
-        monoTime = start + 12_000
+        fakeTime = start + 21_000
         router.tickOutbox() // internet copy
-        monoTime = start + 24_000
-        router.tickOutbox() // nothing left
+        fakeTime = start + 51_000
+        router.tickOutbox() // new round: Wi-Fi Aware again
 
-        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.WIFI_AWARE, "hi", peerID, "peer", "msg-all")
+        verify(mesh, times(2)).sendPrivateMessageVia(RoutePath.WIFI_AWARE, "hi", peerID, "peer", "msg-all")
         verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-all")
         assertEquals(1, nostrSends.size)
-        assertEquals(0, router.watch.size)
+        assertEquals(1, router.outbox.size)
     }
 
     @Test
@@ -418,19 +443,141 @@ class MessageRouterTest {
     }
 
     @Test
-    fun `internet re-send does not downgrade a delivered message`() {
-        val delivered = DeliveryStatus.Delivered("peer", Date(1))
-        AppStateStore.addPrivateMessage(peerID, storedMessage("msg-delivered", delivered))
+    fun `a message already delivered is not sent again`() {
+        AppStateStore.addPrivateMessage(peerID, storedMessage("msg-delivered", DeliveryStatus.Sending))
         var links = snapshot(bleReady = true)
         router.linkSnapshot = { _, _ -> links }
         router.sendPrivate("hi", peerID, "peer", "msg-delivered")
 
+        // The receipt was stored without reaching the router (say, before a restart).
+        MessageStatusTimes.onConfirmed = null
+        AppStateStore.updatePrivateMessageStatus("msg-delivered", DeliveryStatus.Delivered("peer", Date(1)))
         links = snapshot(bleReady = false, internet = true)
-        monoTime += DeliveryWatch.NEARBY_CONFIRM_MS
+        fakeTime += Outbox.NEARBY_CONFIRM_MS
         router.tickOutbox()
 
-        assertEquals(1, nostrSends.size)
-        assertEquals(delivered, statusOf("msg-delivered"))
+        assertTrue(nostrSends.isEmpty())
+        assertEquals(0, router.outbox.size)
+    }
+
+    @Test
+    fun `a friend heard again pulls the next try forward`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true) }
+        val start = fakeTime
+        router.sendPrivate("hi", peerID, "peer", "msg-heard")
+        fakeTime = start + 6_000
+        router.tickOutbox() // second copy; the next waits 15 s
+        verify(mesh, times(2)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-heard")
+
+        fakeTime = start + 12_000
+        router.onPeersUpdated(listOf(peerID))
+        verify(mesh, times(3)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-heard")
+
+        // Already in the list: a peer-list change alone does not resend.
+        fakeTime = start + 18_000
+        router.onPeersUpdated(listOf(peerID))
+        verify(mesh, times(3)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-heard")
+    }
+
+    @Test
+    fun `the internet coming back pulls the next try forward`() {
+        var links = snapshot(bleReady = false, internet = true)
+        router.linkSnapshot = { _, _ -> links }
+        val start = fakeTime
+        router.sendPrivate("hi", peerID, "peer", "msg-relay")
+        fakeTime = start + 12_000
+        router.tickOutbox() // second copy; the next waits 15 s
+        assertEquals(2, nostrSends.size)
+
+        healthy = true
+        fakeTime = start + 18_000
+        router.tickOutbox()
+        assertEquals(3, nostrSends.size)
+    }
+
+    @Test
+    fun `a network change pulls the next try forward`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = false, internet = true) }
+        val start = fakeTime
+        router.sendPrivate("hi", peerID, "peer", "msg-net")
+        fakeTime = start + 12_000
+        router.tickOutbox()
+        assertEquals(2, nostrSends.size)
+
+        networkChanges++
+        fakeTime = start + 18_000
+        router.tickOutbox()
+        assertEquals(3, nostrSends.size)
+    }
+
+    @Test
+    fun `send again re-sends the same message, never a new one`() {
+        AppStateStore.addPrivateMessage(peerID, storedMessage("msg-again", DeliveryStatus.Failed("synthetic")))
+        peerOffline()
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = false) }
+        router.sendPrivate("hi", peerID, "peer", "msg-again")
+        fakeTime += Outbox.TTL_MS
+        router.tickOutbox()
+        assertEquals(listOf("msg-again"), expired)
+
+        peerReady()
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true) }
+        assertEquals(MessageRouter.RouteResult.MESH, router.sendAgain("msg-again", peerID, "hi", "peer"))
+        assertEquals(MessageRouter.RouteResult.MESH, router.sendAgain("msg-again", peerID, "hi", "peer"))
+
+        verify(mesh, times(2)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-again")
+        verify(mesh, never()).sendPrivateMessageVia(any(), any(), any(), any(), org.mockito.kotlin.argThat<String> { this != "msg-again" })
+        assertEquals(listOf("msg-again"), AppStateStore.privateMessages.value.values.flatten().map { it.id })
+        assertEquals(1, router.outbox.size)
+
+        // Confirmed: Send again does nothing.
+        MessageStatusTimes.record("msg-again", DeliveryStatus.Delivered("peer", Date(fakeTime)), fakeTime)
+        assertEquals(MessageRouter.RouteResult.DROPPED, router.sendAgain("msg-again", peerID, "hi", "peer"))
+        verify(mesh, times(2)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-again")
+    }
+
+    @Test
+    fun `send again on a failed message shows it as sending`() {
+        AppStateStore.addPrivateMessage(peerID, storedMessage("msg-failed", DeliveryStatus.Failed("synthetic")))
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = false) }
+        assertEquals(MessageRouter.RouteResult.QUEUED, router.sendAgain("msg-failed", peerID, "hi", "peer"))
+        assertEquals(DeliveryStatus.Sending, statusOf("msg-failed"))
+    }
+
+    @Test
+    fun `the outbox survives a restart`() {
+        peerOffline()
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = false) }
+        router.sendPrivate("see you at the bar", peerID, "Jo", "msg-restart")
+        assertEquals(listOf("msg-restart"), disk.records.map { it.id })
+
+        MessageRouter.resetForTesting()
+        router = newRouter()
+        assertEquals(1, router.outbox.size)
+        peerReady()
+        router.onSessionEstablished(peerID)
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "see you at the bar", peerID, "Jo", "msg-restart")
+    }
+
+    @Test
+    fun `panic wipe empties the saved outbox`() {
+        peerOffline()
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = false) }
+        router.sendPrivate("hi", peerID, "peer", "msg-wipe")
+        assertTrue(router.clearAll())
+        assertEquals(0, router.outbox.size)
+        assertTrue(disk.records.isEmpty())
+    }
+
+    @Test
+    fun `deleting the chat stops its retries`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true) }
+        router.sendPrivate("hi", peerID, "peer", "msg-del")
+        router.forgetConversation(peerID)
+        fakeTime += 60_000
+        router.tickOutbox()
+        verify(mesh, times(1)).sendPrivateMessageVia(any(), any(), any(), any(), any())
+        assertTrue(disk.records.isEmpty())
     }
 
     private fun storedMessage(id: String, status: DeliveryStatus) = BitchatMessage(

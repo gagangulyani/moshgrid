@@ -18,6 +18,7 @@ SAVED = [
     "com.bitchat.android.mosh.GroupSnapshot", "com.bitchat.android.mosh.Group", "com.bitchat.android.mosh.GroupRoster",
     "com.bitchat.android.mosh.GroupMember", "com.bitchat.android.mosh.GroupMessage", "com.bitchat.android.mosh.StoredGroupMessage",
     "com.bitchat.android.mosh.MemberStatus",
+    "com.bitchat.android.services.OutboxRecord",  # saved outbox (1.8.0)
     "kotlin.Pair",  # GroupSnapshot.orphans is a list of pairs
 ]
 PREFIXES = ["com.bitchat.android.mosh.BroadcastBook",

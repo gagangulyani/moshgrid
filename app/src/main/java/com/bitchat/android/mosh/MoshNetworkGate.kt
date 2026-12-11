@@ -33,7 +33,10 @@ object MoshNetworkGate {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
         watching = runCatching {
             cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: android.net.Network) = relays.onNetworkAvailable()
+                override fun onAvailable(network: android.net.Network) {
+                    com.bitchat.android.services.InternetHealth.onNetworkAvailable()
+                    relays.onNetworkAvailable()
+                }
                 override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) =
                     com.bitchat.android.services.InternetHealth.onNetworkValidated(
                         caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)

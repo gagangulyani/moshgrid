@@ -1,7 +1,6 @@
 package com.bitchat.android.services
 
 import android.content.Context
-import android.os.SystemClock
 import android.util.Log
 import com.bitchat.android.favorites.FavoriteControlMessage
 import com.bitchat.android.mesh.MeshService
@@ -17,6 +16,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.bitchat.android.identity.SecureIdentityStateManager
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -34,13 +34,6 @@ class MessageRouter private constructor(
         DROPPED
     }
 
-    private data class QueuedMessage(
-        val content: String,
-        val nickname: String,
-        val messageID: String,
-        val enqueuedAtMs: Long
-    )
-
     private data class ConversationRetry(
         val handshakeAttempts: Int,
         val nextHandshakeAttemptAtMs: Long
@@ -49,21 +42,19 @@ class MessageRouter private constructor(
     companion object {
         private const val TAG = "MessageRouter"
         private const val OUTBOX_TICK_MS = AppConstants.Router.OUTBOX_TICK_MS
-        private const val OUTBOX_MESSAGE_TTL_MS = AppConstants.Router.OUTBOX_MESSAGE_TTL_MS
-        private const val OUTBOX_MAX_PER_PEER = AppConstants.Router.OUTBOX_MAX_PER_PEER
         private val HANDSHAKE_RETRY_BACKOFF_MS = AppConstants.Router.HANDSHAKE_RETRY_BACKOFF_MS
 
         @Volatile private var INSTANCE: MessageRouter? = null
         internal var disableSchedulerForTesting = false
+        /** Where the outbox is saved; tests swap in their own before [getInstance]. */
+        internal var storeFactory: (Context) -> OutboxStore = { ctx -> SecureOutboxStore { SecureIdentityStateManager(ctx) } }
         fun tryGetInstance(): MessageRouter? = INSTANCE
         fun getInstance(context: Context, mesh: MeshService): MessageRouter {
             val instance = INSTANCE ?: synchronized(this) {
                 INSTANCE ?: run {
                     val nostr = NostrTransport.getInstance(context)
                     MessageRouter(context.applicationContext, mesh, nostr).also { instance ->
-                        MessageStatusTimes.onConfirmed = { id ->
-                            instance.watch.confirmed(id)?.let { ms -> com.bitchat.android.mosh.monitor.Counters.shared.inc(DeliveryWatch.bucket(ms)) }
-                        }
+                        MessageStatusTimes.onConfirmed = { id -> instance.onConfirmed(id) }
                         // Register for favorites changes to flush outbox
                         try {
                             com.bitchat.android.favorites.FavoritesPersistenceService.shared.addListener(instance.favoriteListener)
@@ -87,23 +78,30 @@ class MessageRouter private constructor(
         }
     }
 
-    // Outbox: conversationID -> queued messages, oldest first
-    private val outbox = ConcurrentHashMap<String, MutableList<QueuedMessage>>()
-
-    // Per-conversation handshake retry state for queued messages
+    // Per-conversation handshake retry state for messages in the outbox
     private val retryState = ConcurrentHashMap<String, ConversationRetry>()
 
     private val schedulerScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var schedulerJob: kotlinx.coroutines.Job? = null
 
-    // Injectable clock for tests
+    // Injectable clock for tests. Wall time: the outbox is saved across restarts.
     internal var clock: () -> Long = { System.currentTimeMillis() }
 
-    // Monotonic clock for the delivery watch (receipt deadlines), injectable for tests
-    internal var watchClock: () -> Long = SystemClock::elapsedRealtime
+    // My 1:1 text messages not yet confirmed by the friend's phone (one outbox, see Outbox)
+    internal val outbox = Outbox { clock() }
+    private val store: OutboxStore = storeFactory(context)
 
-    // Sent private messages still waiting for a delivered/read receipt
-    internal val watch = DeliveryWatch { watchClock() }
+    // Internet signals that a path may have opened; injectable for tests
+    internal var internetHealthy: () -> Boolean = InternetHealth::healthy
+    internal var networkChanges: () -> Int = InternetHealth::networkChanges
+    private var lastInternetHealthy = false
+    private var lastNetworkChanges = 0
+
+    // Mesh peers in the last peer list, so only a friend newly heard pulls retries forward
+    private var knownPeers: Set<String> = emptySet()
+
+    // Stored status of one of my messages (null when not in memory); injectable for tests
+    internal var storedStatus: (String) -> DeliveryStatus? = { id -> AppStateStore.privateMessageStatuses(setOf(id))[id] }
 
     // Links to one friend: (mesh peer ID or null, Nostr target) -> snapshot
     internal var linkSnapshot: (String?, String) -> LinkSnapshot = { meshPeerID, nostrTarget ->
@@ -117,14 +115,40 @@ class MessageRouter private constructor(
     var onMessageExpired: ((String) -> Unit)? = null
 
     init {
+        runCatching { outbox.restore(store.load()) }.onFailure { Log.w(TAG, "Outbox could not be loaded: ${it.message}") }
         startOutboxScheduler()
     }
 
-    fun clearAll() {
+    /** Panic wipe: forget every unconfirmed message, in memory and on disk. */
+    fun clearAll(): Boolean {
         outbox.clear()
         retryState.clear()
         Log.d(TAG, "Cleared all MessageRouter outbox messages and retry state")
+        return store.clear()
     }
+
+    private fun persist() {
+        try { store.save(outbox.records()) } catch (e: Exception) { Log.w(TAG, "Outbox could not be saved: ${e.message}") }
+    }
+
+    /** The friend's phone has [messageID] (first Delivered or Read): stop retrying it. */
+    internal fun onConfirmed(messageID: String) {
+        val before = outbox.size
+        val ms = outbox.confirmed(messageID)
+        ms?.let { com.bitchat.android.mosh.monitor.Counters.shared.inc(Outbox.bucket(it)) }
+        if (outbox.size != before) persist()
+    }
+
+    /** Stop retrying these messages (deleted on this phone). */
+    fun forget(messageIDs: Set<String>) { outbox.forget(messageIDs); persist() }
+
+    /** Stop retrying everything to this chat (the chat was deleted on this phone). */
+    fun forgetConversation(peerID: String) {
+        outbox.forgetConversation(ContactDirectory.canonicalConversationId(peerID)); persist()
+    }
+
+    /** Hook for "Turn off MoshGrid": time spent off does not count against a message's 24 h. */
+    fun extendDeadlines(offMs: Long) { outbox.extendDeadlines(offMs); persist() }
 
     // Listener for favorites changes to flush outbox when npub mapping appears/changes
     private val favoriteListener = object: com.bitchat.android.favorites.FavoritesChangeListener {
@@ -154,47 +178,84 @@ class MessageRouter private constructor(
             return RouteResult.DROPPED
         }
 
-        val hasMesh = meshTarget?.let { isConnected(mesh, it) } == true
-        return when (sendOnBestPath(content, recipientNickname, messageID, conversationID, meshTarget, nostrTarget)) {
-            RoutePath.WIFI_AWARE, RoutePath.BLUETOOTH -> RouteResult.MESH
-            RoutePath.INTERNET -> RouteResult.NOSTR
-            null -> {
-                Log.d(TAG, "Queued PM for ${conversationID.take(16)}… (no path) msg_id=${messageID.take(8)}…")
-                enqueue(conversationID, QueuedMessage(content, recipientNickname, messageID, clock()))
-                if (hasMesh) meshTarget?.let { kickHandshake(conversationID, it, immediate = true) }
-                RouteResult.QUEUED
-            }
+        return synchronized(this) {
+            outbox.add(messageID, conversationID, content, recipientNickname).forEach(::expire)
+            persist()
+            routeNow(messageID, conversationID, meshTarget, nostrTarget)
         }
     }
 
     /**
-     * Hands a private message to the best path not yet [tried] (nearby first, then internet),
-     * falling through any path whose transport refuses it right now, and watches it for a receipt.
-     * Returns the path that took it, or null when none could.
+     * "Send again" on one of my messages: the same message, same id, through the outbox (never a new
+     * message). Due at once, with a fresh 24 h. A message already confirmed is left alone.
      */
-    private fun sendOnBestPath(
-        content: String,
-        nickname: String,
-        messageID: String,
-        conversationID: String,
-        meshTarget: String?,
-        nostrTarget: String,
-        tried: Set<RoutePath> = emptySet()
-    ): RoutePath? {
-        val path = PathChooser.order(linkSnapshot(meshTarget, nostrTarget))
-            .filterNot { it in tried }
-            .firstOrNull { path ->
-                when (path) {
-                    RoutePath.INTERNET -> { nostrSend(content, nostrTarget, nickname, messageID); true }
-                    else -> meshTarget != null && mesh.sendPrivateMessageVia(path, content, meshTarget, nickname, messageID)
-                }
-            } ?: return null
-        watch.sent(messageID, conversationID, path, content, nickname)
+    fun sendAgain(messageID: String, toPeerID: String, content: String, recipientNickname: String): RouteResult {
+        val resolution = ContactDirectory.resolve(toPeerID)
+        val conversationID = resolution.conversationID
+        val meshTarget = resolution.meshPeerID ?: toPeerID.takeIf { ContactIdentityResolver.isMeshPeerId(it) }
+        val nostrTarget = resolution.noiseKeyHex ?: toPeerID
+        return synchronized(this) {
+            if (!outbox.resend(messageID, conversationID, content, recipientNickname)) return RouteResult.DROPPED
+            if (storedStatus(messageID) is DeliveryStatus.Failed) {
+                AppStateStore.updatePrivateMessageStatus(messageID, DeliveryStatus.Sending)
+            }
+            persist()
+            routeNow(messageID, conversationID, meshTarget, nostrTarget)
+        }
+    }
+
+    private fun routeNow(messageID: String, conversationID: String, meshTarget: String?, nostrTarget: String): RouteResult =
+        when (attempt(messageID, conversationID, meshTarget, nostrTarget)) {
+            RoutePath.WIFI_AWARE, RoutePath.BLUETOOTH -> RouteResult.MESH
+            RoutePath.INTERNET -> RouteResult.NOSTR
+            null -> {
+                Log.d(TAG, "Queued PM for ${conversationID.take(16)}… (no path) msg_id=${messageID.take(8)}…")
+                if (meshTarget != null && isConnected(mesh, meshTarget)) kickHandshake(conversationID, meshTarget, immediate = true)
+                RouteResult.QUEUED
+            }
+        }
+
+    /**
+     * Hands one outbox message to the best path not yet tried in this round (nearby first, then
+     * internet, see [Outbox.candidates]), falling through any path whose transport refuses it right
+     * now. Same message id every time. Returns the path that took it, or null when none could.
+     */
+    @Synchronized
+    private fun attempt(messageID: String, conversationID: String, meshTarget: String?, nostrTarget: String): RoutePath? {
+        val candidates = outbox.candidates(messageID, PathChooser.order(linkSnapshot(meshTarget, nostrTarget)))
+        if (candidates.isEmpty()) return null
+        val status = storedStatus(messageID)
+        if (status is DeliveryStatus.Delivered || status is DeliveryStatus.Read || status is DeliveryStatus.PartiallyDelivered) {
+            // Confirmed while this phone wasn't listening (e.g. before a restart): nothing to send.
+            onConfirmed(messageID)
+            return null
+        }
+        val pending = outbox.due().firstOrNull { it.id == messageID } ?: return null
+        val path = candidates.firstOrNull { path ->
+            when (path) {
+                RoutePath.INTERNET -> { nostrSend(pending.content, nostrTarget, pending.nickname, messageID); true }
+                else -> meshTarget != null && mesh.sendPrivateMessageVia(path, pending.content, meshTarget, pending.nickname, messageID)
+            }
+        } ?: return null
+        outbox.sent(messageID, path)
+        if (pending.sends == 0) persist()
         com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_sent_" + path.name.lowercase())
         // Handed to the relay: no mesh ack will move it off "Sending". Never downgrades Delivered/Read.
         if (path == RoutePath.INTERNET) AppStateStore.updatePrivateMessageStatus(messageID, DeliveryStatus.Sent)
-        Log.d(TAG, "Routed PM via $path msg_id=${messageID.take(8)}…")
+        Log.d(TAG, "Routed PM via $path msg_id=${messageID.take(8)}… (copy ${pending.sends + 1})")
         return path
+    }
+
+    /** Sends every due outbox message of one conversation (or all when null). */
+    @Synchronized
+    private fun sendDue(conversationID: String?) {
+        outbox.due()
+            .filter { conversationID == null || it.conversationId.equals(conversationID, ignoreCase = true) }
+            .forEach { due ->
+                val resolution = ContactDirectory.resolve(due.conversationId)
+                val meshTarget = resolution.meshPeerID ?: due.conversationId.takeIf { ContactIdentityResolver.isMeshPeerId(it) }
+                attempt(due.id, due.conversationId, meshTarget, resolution.noiseKeyHex ?: due.conversationId)
+            }
     }
 
     fun sendReadReceipt(receipt: ReadReceipt, toPeerID: String) {
@@ -240,50 +301,18 @@ class MessageRouter private constructor(
         }
     }
 
-    // Flush any queued messages for a specific peerID.
-    // All outbox mutations happen under the router monitor so a concurrent enqueue cannot
-    // be lost between the empty check and the map removal.
+    /** A path to [peerID] may have opened: retry its waiting messages soon and send what is due now. */
     @Synchronized
     fun flushOutboxFor(peerID: String) {
         val conversationID = ContactDirectory.canonicalConversationId(peerID)
-        val queued = outbox[conversationID] ?: outbox[peerID] ?: return
-        if (queued.isEmpty()) return
-        Log.d(TAG, "Flushing outbox for ${conversationID.take(16)}… count=${queued.size}")
-        val resolution = ContactDirectory.resolve(conversationID)
-        val meshTarget = resolution.meshPeerID
-        val nostrTarget = resolution.noiseKeyHex ?: conversationID
-        val iterator = queued.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (sendOnBestPath(entry.content, entry.nickname, entry.messageID, conversationID, meshTarget, nostrTarget) != null) {
-                iterator.remove()
-            }
-        }
-        if (queued.isEmpty()) {
-            outbox.remove(conversationID, queued)
-            outbox.remove(peerID, queued)
-            retryState.remove(conversationID)
-            retryState.remove(peerID)
-        }
+        outbox.trigger(conversationID)
+        sendDue(conversationID)
     }
 
-    // Flush everything (rarely used)
-    fun flushAllOutbox() {
-        outbox.keys.toList().forEach { flushOutboxFor(it) }
-    }
-
-    @Synchronized
-    private fun enqueue(conversationID: String, entry: QueuedMessage) {
-        val queue = outbox.getOrPut(conversationID) { mutableListOf() }
-        queue.add(entry)
-        while (queue.size > OUTBOX_MAX_PER_PEER) {
-            val evicted = queue.removeAt(0)
-            Log.w(TAG, "Outbox full for ${conversationID.take(16)}…; evicting oldest msg_id=${evicted.messageID.take(8)}…")
-            notifyExpired(evicted.messageID)
-        }
-    }
-
-    private fun notifyExpired(messageID: String) {
+    /** Gave up on [messageID] (24 h passed, or dropped to make room): show it as not sent. */
+    private fun expire(messageID: String) {
+        Log.w(TAG, "Outbox gave up on msg_id=${messageID.take(8)}…")
+        try { AppStateStore.updatePrivateMessageStatus(messageID, DeliveryStatus.Failed("Message expired before delivery")) } catch (_: Exception) { }
         try { onMessageExpired?.invoke(messageID) } catch (_: Exception) { }
     }
 
@@ -336,58 +365,36 @@ class MessageRouter private constructor(
     internal val isSchedulerRunning: Boolean get() = schedulerJob?.isActive == true
 
     /**
-     * One scheduler pass over the outbox: expire old entries, flush what can be sent,
-     * and re-initiate handshakes (with backoff) for peers that are connected but have
-     * no established session yet. Then the fallback race: a sent message with no receipt
-     * inside its window goes out once more, same ID, on the next untried path that is usable now.
+     * One scheduler pass over the outbox: give up on messages past 24 h, pull retries forward when
+     * the internet came back or the network changed, send what is due (same id, best path now),
+     * and re-initiate handshakes (with backoff) for friends in range with no session yet.
      */
     @Synchronized
-    internal fun tickOutbox(nowMs: Long = clock()) {
-        outbox.keys.toList().forEach { conversationID ->
-            expireOldEntries(conversationID, nowMs)
-            val queued = outbox[conversationID] ?: return@forEach
-            if (queued.isEmpty()) return@forEach
-
-            val resolution = ContactDirectory.resolve(conversationID)
-            val meshTarget = resolution.meshPeerID
-
-            if (PathChooser.order(linkSnapshot(meshTarget, resolution.noiseKeyHex ?: conversationID)).isNotEmpty()) {
-                flushOutboxFor(conversationID)
-                if (outbox[conversationID].isNullOrEmpty()) return@forEach
+    internal fun tickOutbox() {
+        val expired = outbox.takeExpired()
+        if (expired.isNotEmpty()) {
+            expired.forEach {
+                com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_expired")
+                expire(it.id)
             }
-            // Still queued. Peer visible but no session: retry the handshake with backoff.
-            if (meshTarget != null && isConnected(mesh, meshTarget) && !isReady(mesh, meshTarget)) {
+            persist()
+        }
+        val healthy = internetHealthy()
+        val changes = networkChanges()
+        if ((healthy && !lastInternetHealthy) || changes != lastNetworkChanges) outbox.trigger(null)
+        lastInternetHealthy = healthy
+        lastNetworkChanges = changes
+
+        sendDue(null)
+
+        val waiting = outbox.conversations()
+        retryState.keys.removeAll { key -> waiting.none { it.equals(key, ignoreCase = true) } }
+        waiting.forEach { conversationID ->
+            val meshTarget = ContactDirectory.resolve(conversationID).meshPeerID ?: return@forEach
+            // Friend in range but no session: retry the handshake with backoff.
+            if (isConnected(mesh, meshTarget) && !isReady(mesh, meshTarget)) {
                 kickHandshake(conversationID, meshTarget, immediate = false)
             }
-        }
-        watch.overdue().forEach { due ->
-            val resolution = ContactDirectory.resolve(due.peerId)
-            val meshTarget = resolution.meshPeerID ?: due.peerId.takeIf { ContactIdentityResolver.isMeshPeerId(it) }
-            val nostrTarget = resolution.noiseKeyHex ?: due.peerId
-            val path = sendOnBestPath(due.content, due.recipientNickname, due.messageId, due.peerId, meshTarget, nostrTarget, due.tried)
-            // Every path tried: give up. Otherwise wait for an untried path; WATCH_TTL_MS ends the wait.
-            if (path == null && due.tried.containsAll(RoutePath.entries)) {
-                Log.d(TAG, "No receipt on any path; giving up msg_id=${due.messageId.take(8)}…")
-                com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_gave_up")
-                watch.giveUp(due.messageId)
-            }
-        }
-    }
-
-    private fun expireOldEntries(conversationID: String, nowMs: Long) {
-        val queued = outbox[conversationID] ?: return
-        val iterator = queued.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (nowMs - entry.enqueuedAtMs > OUTBOX_MESSAGE_TTL_MS) {
-                Log.w(TAG, "Expiring queued PM for ${conversationID.take(16)}… msg_id=${entry.messageID.take(8)}…")
-                iterator.remove()
-                notifyExpired(entry.messageID)
-            }
-        }
-        if (queued.isEmpty()) {
-            outbox.remove(conversationID, queued)
-            retryState.remove(conversationID)
         }
     }
 
@@ -426,17 +433,17 @@ class MessageRouter private constructor(
         }
     }
 
-    // Called when mesh peer list changes; attempt to flush any matching outbox entries
+    // Called when mesh peer list changes. Messages never sent go now if they can; a friend newly
+    // heard also pulls their waiting (sent, unconfirmed) messages forward.
     fun onPeersUpdated(peers: List<String>) {
+        val fresh = synchronized(this) { (peers.toSet() - knownPeers).also { knownPeers = peers.toSet() } }
         peers.forEach { pid ->
-            kickHandshakeIfPending(pid)
-            flushOutboxFor(pid)
             val noiseHex = try {
                 mesh.getPeerInfo(pid)?.noisePublicKey?.let { ContactIdentityResolver.noiseKeyHex(it) }
             } catch (_: Exception) { null }
-            noiseHex?.let {
-                kickHandshakeIfPending(it)
-                flushOutboxFor(it)
+            listOfNotNull(pid, noiseHex).forEach { id ->
+                kickHandshakeIfPending(id)
+                if (pid in fresh) flushOutboxFor(id) else sendDue(ContactDirectory.canonicalConversationId(id))
             }
         }
     }
@@ -467,13 +474,12 @@ class MessageRouter private constructor(
     @Synchronized
     private fun kickHandshakeIfPending(peerID: String) {
         val conversationID = ContactDirectory.canonicalConversationId(peerID)
-        val queued = outbox[conversationID] ?: outbox[peerID] ?: return
-        if (queued.isEmpty()) return
+        if (outbox.conversations().none { it.equals(conversationID, ignoreCase = true) }) return
         val resolution = ContactDirectory.resolve(conversationID)
         val meshTarget = resolution.meshPeerID ?: return
         if (isReady(mesh, meshTarget)) return
         if (!isConnected(mesh, meshTarget)) return
-        Log.d(TAG, "Peer ${meshTarget.take(8)}… reappeared with ${queued.size} queued PM(s); re-initiating handshake")
+        Log.d(TAG, "Peer ${meshTarget.take(8)}… reappeared with unconfirmed PM(s); re-initiating handshake")
         kickHandshake(conversationID, meshTarget, immediate = true)
     }
 }
