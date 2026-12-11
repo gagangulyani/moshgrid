@@ -1207,6 +1207,19 @@ private fun BubbleTextMessageLayout(
                 }
             }
         }
+        // MoshGrid 1.8: a friend's 1:1 message that reached this phone more than 10 minutes after it was sent.
+        if (!isSelf && message.isPrivate && message.sender != "system") {
+            val sentAt = message.timestamp.time
+            val receivedAt = com.bitchat.android.services.PrivateMessageArrivalOrder.receivedAtOf(message.id)
+            if (com.bitchat.android.mosh.arrivedLate(sentAt, receivedAt)) {
+                Text(
+                    text = com.bitchat.android.mosh.arrivedLateText(sentAt) { timeFormatter.format(java.util.Date(it)) },
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, start = 4.dp),
+                )
+            }
+        }
         com.bitchat.android.mosh.statusLineText(statusLine)?.let { text ->
             Text(
                 text = text,

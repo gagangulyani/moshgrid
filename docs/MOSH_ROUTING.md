@@ -69,6 +69,10 @@ or 24 hours pass (`Outbox.TTL_MS`). Photos, voice and files are not in it (see N
   message). Red only for a Failed message (24 h passed, dropped for room, or refused on the spot): a
   red "!" outside the bubble and "Not sent · Tap to try again". No pop-up; long-press > Message info
   shows the times.
+- **Receiver**: a 1:1 message that reached this phone more than 10 minutes after it was sent shows
+  "sent 22:31 · arrived late" under it. "Sent" is the time on the copy that arrived (packet
+  timestamp or Nostr rumor time, both set per copy), so a copy re-sent from the outbox carries its
+  re-send time; the receive time is the app's own (`received_at`). No wire change.
 - **Saved across restarts**: the outbox (message ID, chat, text, name, times, number of sends) is
   kept in the app's encrypted preferences (`SecureOutboxStore`, key `dm_outbox_v1`, `OutboxRecord`
   with fixed `@SerializedName` names). After a restart every saved message is due at once. The
