@@ -2514,7 +2514,7 @@ AREAS = [
     (("Group",), ["group_both_ways", "group_ring", "group_compass"]),
     (("HiddenChats", "ConversationListPreferences", "HomeScreens"), ["clear_and_delete_chat", "chat_long_press"]),
     (("BubbleColors",), ["chat_formatting", "messages_both_ways", "group_both_ways", "photo_over_internet"]),
-    (("OfflineMaps", "SavedMapPairs", "OpenFreeMapHttp", "OfflineMapMath"), ["offline_light_map"]),
+    (("OfflineMaps", "SavedMapPairs", "OpenFreeMapHttp", "OfflineMapMath", "CitySave"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
      ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find", "group_compass"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),

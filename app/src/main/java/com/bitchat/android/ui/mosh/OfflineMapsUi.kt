@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +43,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.bitchat.android.mosh.CitySave
 import com.bitchat.android.mosh.GeoBox
 import com.bitchat.android.mosh.contains
 import com.bitchat.android.mosh.sizeKm
@@ -56,6 +58,8 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -72,6 +76,7 @@ fun OfflineMapsScreen() {
     var box by remember { mutableStateOf<GeoBox?>(null) }
     var failed by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
+    var pickingCity by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<SavedMap?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     // A tap counter rides along so tapping the same map again still moves there.
@@ -102,14 +107,26 @@ fun OfflineMapsScreen() {
         Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val canSave = internet && box?.let { OfflineMapMath.fits(it) } == true
-            if (canSave) FindPill("Save this area") { naming = true }
+            if (internet) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (canSave) FindPill("Save this area") { naming = true }
+                FindPill("Save a city") { pickingCity = true }
+            }
             Text(if (internet) "Move and zoom the map to the place you need, then save it. Saving tells OpenFreeMap your internet address and the area; the map then stays on this phone and works with no signal."
                 else "Saved maps work with Internet off. Turn it on in Network to save more.",
                 fontSize = 13.sp, color = cs.onSurfaceVariant)
             error?.let { Text(it, fontSize = 14.sp, color = MoshColors.Red) }
             if (maps.isEmpty()) Text("No saved maps yet.", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            val nextParts = CitySave.nextParts(maps)
             maps.forEach { m ->
-                SavedMapRow(m, onOpen = { goTo = m.box to ((goTo?.second ?: 0) + 1) }, onResume = { OfflineMaps.resume(m.id) }.takeIf { internet },
+                val next = nextParts[m.id]
+                val part = m.part
+                SavedMapRow(m,
+                    onNextPart = if (next != null && part != null && internet) ({
+                        error = null
+                        if (OfflineMaps.savePart(context, m.name, part.area, next) { error = it }) goTo = part.area to ((goTo?.second ?: 0) + 1)
+                        else error = "Couldn't save this part."
+                    }) else null,
+                    nextLabel = if (next != null && part != null) "Save part $next of ${part.of}" else "", onOpen = { goTo = m.box to ((goTo?.second ?: 0) + 1) }, onResume = { OfflineMaps.resume(m.id) }.takeIf { internet },
                     onUpdate = { error = null; if (!OfflineMaps.saveAgain(context, m.id) { error = it }) error = "Couldn't save this map again." }
                         .takeIf { internet },
                     onDelete = { deleting = m })
@@ -135,6 +152,18 @@ fun OfflineMapsScreen() {
             dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
         )
     }
+    if (pickingCity) {
+        CityDialog(
+            center = box?.let { (it.south + it.north) / 2 to (it.west + it.east) / 2 },
+            onShow = { goTo = it to ((goTo?.second ?: 0) + 1) },
+            onDismiss = { pickingCity = false },
+            onSave = { name, area ->
+                pickingCity = false
+                error = null
+                if (!OfflineMaps.savePart(context, name, area, 1) { error = it }) error = "That city is too big to save."
+            },
+        )
+    }
     deleting?.let { m ->
         AlertDialog(
             onDismissRequest = { deleting = null },
@@ -147,12 +176,15 @@ fun OfflineMapsScreen() {
 }
 
 @Composable
-private fun SavedMapRow(m: SavedMap, onOpen: () -> Unit, onResume: (() -> Unit)?, onUpdate: (() -> Unit)?, onDelete: () -> Unit) {
+private fun SavedMapRow(m: SavedMap, onNextPart: (() -> Unit)?, nextLabel: String, onOpen: () -> Unit, onResume: (() -> Unit)?,
+                        onUpdate: (() -> Unit)?, onDelete: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).clickable(onClick = onOpen)
         .padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(m.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            val part = m.part
+            Text(if (part != null && part.of > 1) "${m.name} · part ${part.index} of ${part.of}" else m.name,
+                fontSize = 16.sp, fontWeight = FontWeight.Bold)
             val size = mb(m.bytes)
             Text(when {
                 // Saved before 1.8: OpenFreeMap's weekly data switch can leave it blank offline.
@@ -162,6 +194,8 @@ private fun SavedMapRow(m: SavedMap, onOpen: () -> Unit, onResume: (() -> Unit)?
                 m.downloading -> "Saving… ${m.percent}% · $size"
                 else -> "Stopped at ${m.percent}%"
             }, fontSize = 13.sp, color = cs.onSurfaceVariant)
+            // Each part is its own download, started by a tap (OpenFreeMap's terms).
+            if (onNextPart != null) TextButton(onClick = onNextPart) { Text(nextLabel) }
         }
         if (m.needsUpdate && !m.downloading && onUpdate != null) TextButton(onClick = onUpdate) { Text("Update") }
         else if (m.percent != null && !m.downloading && !m.atSizeLimit && onResume != null) TextButton(onClick = onResume) { Text("Continue") }
@@ -169,6 +203,82 @@ private fun SavedMapRow(m: SavedMap, onOpen: () -> Unit, onResume: (() -> Unit)?
             Icon(Icons.Outlined.Delete, contentDescription = "Delete ${m.name}")
         }
     }
+}
+
+/**
+ * Pick a city from the bundled list (nearest to the map first) or "Around me", see its size, then save it:
+ * one download, or part 1 of several (W7.3). [onShow] moves the map to the chosen area.
+ */
+@Composable
+private fun CityDialog(center: Pair<Double, Double>?, onShow: (GeoBox) -> Unit, onDismiss: () -> Unit, onSave: (String, GeoBox) -> Unit) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val cities by produceState(emptyList<CitySave.City>()) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { CitySave.parseCities(context.assets.open("world_cities.geojson").bufferedReader().use { it.readText() }) }
+                .getOrDefault(emptyList())
+        }
+    }
+    val me = MoshRuntime.myLocation.value
+    var query by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf<Pair<String, GeoBox>?>(null) }
+    fun choose(name: String, area: GeoBox) { chosen = name to area; onShow(area) }
+
+    val pick = chosen
+    if (pick == null) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Save a city") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedTextField(value = query, onValueChange = { query = it.take(40) }, label = { Text("Search cities") }, singleLine = true)
+                    if (me != null && query.isBlank()) {
+                        Text("Around me", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CitySave.AROUND_ME_KM.forEach { km ->
+                                TextButton(onClick = { choose("Around me, $km km", CitySave.boxAround(me.lat, me.lon, km.toDouble())) }) { Text("$km km") }
+                            }
+                        }
+                    }
+                    val list = if (query.isBlank()) (center ?: me?.let { it.lat to it.lon })?.let { (lat, lon) -> CitySave.nearest(cities, lat, lon, 5) }.orEmpty()
+                        else CitySave.search(cities, query).take(8)
+                    if (query.isBlank() && list.isNotEmpty()) Text("Near the map", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                    list.forEach { c ->
+                        Text(c.name, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clickable { choose(c.name, CitySave.cityArea(c)) }.padding(vertical = 12.dp))
+                    }
+                    if (query.isNotBlank() && list.isEmpty())
+                        Text("No city by that name here. Move the map there and use Save this area.", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+        return
+    }
+    val (name, area) = pick
+    val parts = CitySave.parts(area)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save $name?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (parts == null) Text("Too big to save here. Pick a smaller distance.")
+                else {
+                    val (w, h) = area.sizeKm()
+                    Text("Area about %s × %s km · about %s".format(km(w), km(h), mb(parts.sumOf { CitySave.estimateBytes(it) })))
+                    if (parts.size > 1) Text("Saved in ${parts.size} parts, one download each (OpenFreeMap's rule). " +
+                        "When part 1 is done, tap Save part 2 of ${parts.size} in the list.")
+                }
+            }
+        },
+        confirmButton = {
+            if (parts != null) TextButton(onClick = { onSave(name, area) }) {
+                Text(if (parts.size > 1) "Save part 1 of ${parts.size}" else "Save city")
+            }
+        },
+        dismissButton = { TextButton(onClick = { chosen = null }) { Text("Back") } },
+    )
 }
 
 /** The street map, reporting the area in view when it stops moving. */

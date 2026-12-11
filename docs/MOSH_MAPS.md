@@ -54,11 +54,31 @@ Move and zoom to the area, then tap "Save this area".
 - **Storage.** Maps sit in MapLibre's database in the app's private storage. Panic wipe resets
   that database, which removes saved maps and the map cache.
 
+## Saving a city (1.8)
+
+"Save a city" next to "Save this area" opens a picker: a search over the bundled place list
+(`assets/world_cities.geojson`, Natural Earth populated places, public domain; the globe uses the
+same file), the five places nearest the map, and, with a GPS fix, "Around me" 5 / 10 / 25 km.
+Picking one moves the map there and shows its size and "about N MB" before anything downloads.
+
+- **City box.** A square around the place, 6 km each way for a town up to 25 km (a 50 km square)
+  for the biggest cities (`CitySave.radiusKm`, by population). Far north, where tiles are small,
+  the box shrinks until it fits in 6 parts.
+- **Parts.** OpenFreeMap allows 3,000 tiles and 50 MB per download, each started by the user.
+  `CitySave.parts` splits the area into the fewest equal grid cells of at most 666 tiles (z0-14),
+  estimated at 60 KB a tile = 40 MB, leaving room under the 50 MB stop. Each part is its own saved
+  map labelled `part` / `parts` / `area` (the whole city) in its region metadata
+  (`SavedMapPairs`), listed as "London · part 1 of 3". When a part is done (or stopped at 50 MB)
+  its row offers "Save part 2 of 3"; nothing starts without that tap. Deleting a part offers it
+  again from the part before. Example (test, synthetic box): 25 km each way at latitude 51.5 is
+  1,583 tiles (about 95 MB), saved as 3 parts of 576, 595 and 586 tiles.
+- **No Wi-Fi-only rule.** Saves run on any network the phone has; the size is shown first.
+
 ## OpenFreeMap's terms
 
 https://openfreemap.org/tos/ (updated 2026-11-24): each offline download at most 3,000 tiles and
 50 MB, at most 4 parallel requests, a User-Agent naming the app, each started by the user.
-MoshGrid: 1,500 tiles and 50 MB per map (above); MapLibre's client is capped at 4 requests at a
+MoshGrid: 1,500 tiles and 50 MB per map, 666 tiles per city part (above); MapLibre's client is capped at 4 requests at a
 time for all map traffic, live viewing included (MapLibre's default was 20); every request's
 User-Agent starts with `MoshGrid/<version>`. Saves and updates start from a tap; only a save the
 user started and that was cut off continues by itself.
@@ -72,5 +92,6 @@ With the Internet switch off, MoshGrid calls `MapLibre.setConnected(false)`. Map
 no network requests and reads only saved maps and its cache.
 
 Code: `mosh/OfflineMaps.kt`, `mosh/OfflineMapMath.kt` (tested in `OfflineMapMathTest`, `MapChoiceTest`),
+`mosh/CitySave.kt` (`CitySaveTest`),
 `mosh/OpenFreeMapHttp.kt` (`OpenFreeMapHttpTest`),
 `ui/mosh/OfflineMapsUi.kt`, and `VenueMap` in `ui/mosh/FindScreen.kt`.

@@ -98,13 +98,13 @@ object OfflineMaps {
     }
 
     /** Starts saving [box] as [name]. False if it is too big or broken (the UI checks first). */
-    fun save(context: Context, name: String, box: GeoBox, onError: (String) -> Unit): Boolean {
+    fun save(context: Context, name: String, box: GeoBox, part: SavedMapPairs.Part? = null, onError: (String) -> Unit): Boolean {
         if (!OfflineMapMath.fits(box)) return false
         val bounds = LatLngBounds.from(box.north, box.east, box.south, box.west)
         val density = context.resources.displayMetrics.density.coerceIn(1f, 3f)
         val def = OfflineTilePyramidRegionDefinition(STREET_STYLE, bounds,
             OfflineMapMath.MIN_ZOOM.toDouble(), OfflineMapMath.MAX_ZOOM.toDouble(), density)
-        val meta = SavedMapPairs.encode(name.take(40), System.currentTimeMillis())
+        val meta = SavedMapPairs.encode(name.take(40), System.currentTimeMillis(), part = part)
         OfflineManager.getInstance(context.applicationContext).createOfflineRegion(def, meta, object : OfflineManager.CreateOfflineRegionCallback {
             override fun onCreate(offlineRegion: OfflineRegion) {
                 track(offlineRegion, downloading = true)
@@ -117,6 +117,16 @@ object OfflineMaps {
             }
         })
         return true
+    }
+
+    /**
+     * Starts part [index] (from 1) of a city or "Around me" [area] split by [CitySave.parts]: one user-started
+     * download within OpenFreeMap's caps. False if the area can't be split or there is no such part.
+     */
+    fun savePart(context: Context, name: String, area: GeoBox, index: Int, onError: (String) -> Unit): Boolean {
+        val parts = CitySave.parts(area) ?: return false
+        val box = parts.getOrNull(index - 1) ?: return false
+        return save(context, name, box, SavedMapPairs.Part(index, parts.size, area).takeIf { parts.size > 1 }, onError)
     }
 
     /** Continue a map that stopped part way (the app was closed, or signal dropped). Not past 50 MB. */
@@ -135,7 +145,7 @@ object OfflineMaps {
      */
     fun saveAgain(context: Context, id: Long, onError: (String) -> Unit): Boolean {
         val old = info[id] ?: return false
-        if (!save(context, old.name, old.box, onError)) return false
+        if (!save(context, old.name, old.box, old.part, onError)) return false
         delete(context, id)
         return true
     }
@@ -224,7 +234,7 @@ object OfflineMaps {
         val box = GeoBox(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast)
         regions[r.id] = r
         info[r.id] = SavedMap(r.id, label?.name.orEmpty().ifBlank { "Saved map" }, label?.at ?: 0L,
-            box, 0L, if (downloading) 0 else null, downloading, latest = label?.latest ?: true)
+            box, 0L, if (downloading) 0 else null, downloading, latest = label?.latest ?: true, part = label?.part)
         r.setObserver(object : OfflineRegion.OfflineRegionObserver {
             override fun onStatusChanged(status: OfflineRegionStatus) = update(r.id, status)
             override fun onError(error: OfflineRegionError) { app?.let { MoshMonitor.event(it, MapChoice.errorEvent(error.reason)) } }
