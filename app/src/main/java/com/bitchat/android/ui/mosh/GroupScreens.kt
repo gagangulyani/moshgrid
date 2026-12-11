@@ -436,7 +436,7 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
     // My name in this app, so @mentions of me stand out in groups too.
     val myName = remember { com.bitchat.android.mosh.MoshInvites.myName(context) }
     val cs = MaterialTheme.colorScheme
-    val bg = if (mine) androidx.compose.ui.graphics.lerp(cs.background, cs.primary, 0.16f) else cs.surface
+    val bg = com.bitchat.android.ui.theme.BubbleColors.of(cs, mine)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom) {
         if (from != null) {
@@ -476,7 +476,7 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
                 style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp),
             )
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(hhmm(m.sentAtMs), fontSize = 11.sp, color = cs.onSurfaceVariant)
+                Text(hhmm(m.sentAtMs), fontSize = 11.sp, color = com.bitchat.android.ui.theme.BubbleColors.time(cs))
                 if (mine) Ticks(overallDelivery(m.status))
             }
         }

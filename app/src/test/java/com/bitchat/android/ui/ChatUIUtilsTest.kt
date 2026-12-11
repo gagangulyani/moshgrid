@@ -104,6 +104,12 @@ class ChatUIUtilsTest {
         )
     }
 
+    @Test
+    fun `text message metadata uses the colour it is given (bubbles pass a readable one)`() {
+        val time = formatTextMessageMetadata(message("hello"), timeFormatter, color = Color(0xFF9E9E9E))
+        assertEquals(listOf(Color(0xFF9E9E9E)), time.spanStyles.map { it.item.color })
+    }
+
     // MARK: - Body with inline trailing timestamp
 
     @Test

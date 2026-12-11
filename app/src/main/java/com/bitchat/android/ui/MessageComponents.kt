@@ -1191,7 +1191,8 @@ private fun BubbleTextMessageLayout(
                                         .graphicsLayer { alpha = if (metaPlan != null) 1f else 0f },
                                 ) {
                                     Text(
-                                        text = formatTextMessageMetadata(message, timeFormatter),
+                                        text = formatTextMessageMetadata(message, timeFormatter,
+                                            color = com.bitchat.android.ui.theme.BubbleColors.time(MaterialTheme.colorScheme)),
                                         fontFamily = BitchatFontFamily,
                                     )
                                     // MoshGrid: WhatsApp-style ticks right after the time, inside the bubble.
@@ -1237,16 +1238,10 @@ private fun BubbleTextMessageLayout(
 /** MoshGrid bubble: 18dp round corners, no border. */
 internal val MoshBubbleShape = RoundedCornerShape(18.dp)
 
-/** Yours: a soft acid tint over the background. Theirs: the surface tile colour. */
+/** Yours: the lime container. Theirs: grey that shows on the page (see [com.bitchat.android.ui.theme.BubbleColors]). */
 @Composable
-internal fun moshBubbleColor(isSelf: Boolean): Color {
-    val colorScheme = MaterialTheme.colorScheme
-    return if (isSelf) {
-        androidx.compose.ui.graphics.lerp(colorScheme.background, colorScheme.primary, 0.16f)
-    } else {
-        colorScheme.surface
-    }
-}
+internal fun moshBubbleColor(isSelf: Boolean): Color =
+    com.bitchat.android.ui.theme.BubbleColors.of(MaterialTheme.colorScheme, isSelf)
 
 private data class BubbleMetaPlan(
     val widthPx: Float,

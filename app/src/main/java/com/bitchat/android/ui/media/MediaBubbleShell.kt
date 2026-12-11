@@ -123,7 +123,8 @@ fun MediaBubbleShell(
                     modifier = Modifier.align(Alignment.End),
                 ) {
                     Text(
-                        text = formatTextMessageMetadata(message, timeFormatter),
+                        text = formatTextMessageMetadata(message, timeFormatter,
+                            color = com.bitchat.android.ui.theme.BubbleColors.time(androidx.compose.material3.MaterialTheme.colorScheme)),
                         fontFamily = BitchatFontFamily,
                     )
                 }
