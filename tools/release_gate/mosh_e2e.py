@@ -1719,6 +1719,31 @@ def sc_find_one_ring(r: Run):
         _internet_only(r, False)
 
 
+def sc_find_ring_again(r: Run):
+    """1.8 (W3.4): on the Finding page "Ring again" shows a minute after the search started; it starts a new search
+    (new id) and B is asked again. Not offered again inside the next minute."""
+    a, b = r.a, r.b
+    try:
+        r.check("A opens Find on B", open_find_on(a, b))
+        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
+        first = a.hook("session_state", peer=b.peer_id).get("session", "")
+        r.check("A has a search", bool(first))
+        r.check("no Ring again in the first minute", "Ring again" not in a.texts(), a.texts()[-8:])
+        time.sleep(62)
+        r.check("Ring again shows after a minute", wait(lambda: "Ring again" in a.texts(), 10, 1), a.texts()[-8:])
+        a.tap("Ring again"); time.sleep(2)
+        second = a.hook("session_state", peer=b.peer_id).get("session", "")
+        r.check("it is a new search", bool(second) and second != first, (first, second))
+        r.check("B is asked again, for the new search", wait(lambda: b.hook("session_state", peer=a.peer_id).get("pending_ask") == second, 90, 3),
+                b.hook("session_state", peer=a.peer_id))
+        r.check("not offered again right away", "Ring again" not in a.texts(), a.texts()[-8:])
+    finally:
+        if "Stop finding" in a.texts():
+            a.tap("Stop finding"); time.sleep(2)
+        else:
+            a.sh("input keyevent 4"); time.sleep(2)
+
+
 def sc_message_long_press(r: Run):
     """1.6: long-press a message: Reply quotes it, Copy, Delete for me removes it from this phone only.
     1.8: on my own text message the row is "Delete", which then offers Delete for everyone and Delete for me."""
@@ -2276,6 +2301,64 @@ def sc_delete_for_everyone(r: Run):
             and b.hook("dm_deleted", msg_id=msg_id).get("deleted") is True)
 
 
+def sc_deleted_reply_quote(r: Run):
+    """1.8: B replied to A's message, then A deletes it for everyone. B's reply keeps its own text but its quote
+    reads "Deleted message", never the deleted text; same on A."""
+    a, b = r.a, r.b
+    tok = run_token()
+    text, answer = f"e2eqdel{tok}", f"e2eqans{tok}"
+    open_chat(a, b)
+    a.tap("Message"); a.type_text(text); time.sleep(0.5); a.tap("Send")
+    r.check("B gets A's message", wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 120))
+    # B's reply, as the reply bar writes it: the quote line, then the answer.
+    b.hook("dm_send_routed", peer=a.peer_id, content=f"\u21a9 {a.name}: {text}\n{answer}", msg_id=f"E2E-QREPLY-{tok}")
+    r.check("A gets B's reply", wait(lambda: a.hook("dm_has", contains=answer).get("has") is True, 120))
+    r.check("long-press opens the actions", wait(lambda: a.long_press(text, contains=True), 15))
+    wait(lambda: "Delete" in a.texts(), 10)
+    a.tap("Delete"); time.sleep(1)
+    a.tap("Delete for everyone"); time.sleep(1)
+    a.tap("Delete for everyone", last=True); time.sleep(2)
+    tx = a.texts()
+    r.check("A: the reply quotes Deleted message, not the text", has_text(tx, answer) and has_text(tx, "Deleted message")
+            and not any(text in t for t in tx), tx[-12:])
+    a.sh("input keyevent 4")
+    msg_id = a.hook("dm_has", contains=answer).get("msg_id", "")
+    def b_sees():
+        t = chat_texts(b, a)
+        return t if has_text(t, answer) and has_text(t, "Deleted message") and not any(text in x for x in t) else None
+    r.check("B: the reply quotes Deleted message, not the text", wait(b_sees, 120, 10), chat_texts(b, a)[-12:])
+    b.sh("input keyevent 4")
+
+
+def sc_group_tap_no_popup(r: Run):
+    """1.8: like 1:1, tapping my own group message opens nothing; long-press > Message info still lists who has it."""
+    a, b = r.a, r.b
+    name, tok = "E2Etap", run_token()
+    text = f"e2egtap{tok}"
+
+    def open_group():
+        a.launch(); a.tab("Chats"); time.sleep(1)
+        return a.tap(name, starts=True) and (time.sleep(2) or True)
+
+    if not group_of(a, b, name):
+        a.launch(); a.tab("Chats"); a.tap("More options"); a.tap("New group"); time.sleep(1.5)
+        a.tap("Group name"); a.type_text(name); a.sh("input keyevent 4"); time.sleep(1)
+        a.tap(b.name); a.tap("Make group")
+        r.check("A has the group", wait(lambda: group_of(a, b, name), 15))
+        a.sh("input keyevent 4"); time.sleep(1)
+    r.check("A opens the group", open_group())
+    a.tap("Message"); a.type_text(text); time.sleep(1); a.tap("Send"); time.sleep(2)
+    a.sh("input keyevent 4"); time.sleep(0.5)  # keyboard
+    before = a.texts()
+    a.tap(text); time.sleep(1.5)
+    after = a.texts()
+    r.check("a tap opens no sheet", not any(t in after for t in ("Message info", "Delivered", "Read by", "Waiting")) or after == before,
+            after[-10:])
+    r.check("long-press offers Message info", a.long_press(text) and wait(lambda: "Message info" in a.texts(), 10), a.texts()[-10:])
+    a.sh("input keyevent 4"); time.sleep(1)
+    a.sh("input keyevent 4")
+
+
 def sc_delete_before_message(r: Run):
     """1.8 (W5.3): the delete gets to B before its message (debug hook: A deletes an id B never had, then the message
     with that id goes). B remembers the id and drops the message when it comes, acking it; nothing shows."""
@@ -2569,6 +2652,9 @@ SCENARIOS = {
     "retry_after_reconnect": sc_retry_after_reconnect,
     "clear_and_delete_chat": sc_clear_and_delete_chat,
     "delete_for_everyone": sc_delete_for_everyone,
+    "deleted_reply_quote": sc_deleted_reply_quote,
+    "group_tap_no_popup": sc_group_tap_no_popup,
+    "find_ring_again": sc_find_ring_again,
     "delete_before_message": sc_delete_before_message,
     "internet_not_answering": sc_internet_not_answering,
     "turn_off_stays_off": sc_turn_off_stays_off,
@@ -2677,23 +2763,24 @@ AREAS = [
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
                                             "chat_page", "message_status", "unread_counts", "photo_over_internet", "voice_over_internet",
                                             "send_again_no_duplicate", "clear_and_delete_chat", "delete_for_everyone",
-                                            "jump_to_latest"]),
+                                            "jump_to_latest", "deleted_reply_quote"]),
     (("JumpToLatest",), ["jump_to_latest", "group_both_ways"]),
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "message_status", "receiver_offline"]),
-    (("Group",), ["group_both_ways", "group_ring", "group_compass", "group_draft"]),
+    (("Group",), ["group_both_ways", "group_ring", "group_compass", "group_draft", "group_tap_no_popup"]),
     (("HiddenChats", "ConversationListPreferences", "HomeScreens"), ["clear_and_delete_chat", "chat_long_press", "mute_chat"]),
     (("MuteCopy", "NotificationManager"), ["mute_chat"]),
     (("BubbleColors",), ["chat_formatting", "messages_both_ways", "group_both_ways", "photo_over_internet"]),
     (("OfflineMaps", "SavedMapPairs", "OpenFreeMapHttp", "OfflineMapMath", "CitySave"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
-     ["friend_battery", "improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find", "group_compass"]),
+     ["friend_battery", "improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find", "group_compass",
+      "find_ring_again"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),
     (("MessageInfo",), ["message_status", "send_again_no_duplicate"]),
     (("MessageDeletes", "DeleteOutbox", "DeleteStore", "DeletedMessage", "MessageDelete", "ConversationRepository"),
-     ["delete_for_everyone", "delete_before_message"]),
+     ["delete_for_everyone", "delete_before_message", "deleted_reply_quote"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
      ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues",
       "at_a_gig", "wake_on_contact"]),

@@ -599,6 +599,9 @@ object TestHookDriver {
                     .put("reached", (m?.reachedAtMs ?: 0L) > 0L)
                     .put("sends", m?.sends ?: 0)
                     .put("finding", peer != null && peer in com.bitchat.android.mosh.MoshFindSession.finding())
+                    // 1.8 (W3.4): my search's id (Ring again makes a new one) and their ask waiting here.
+                    .put("session", m?.sessionId ?: "")
+                    .put("pending_ask", peer?.let { com.bitchat.android.mosh.MoshFindSession.pendingAsk(it) } ?: "")
             }
             // 1.8: the next [count] start copies are dropped before sending (a lost first ask).
             "session_drop_starts" -> {
