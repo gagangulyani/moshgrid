@@ -192,7 +192,10 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     var info by remember { mutableStateOf<StoredGroupMessage?>(null) }
-    var draft by remember(groupId) { mutableStateOf("") }
+    // 1.8: the unsent text is kept when you leave the chat (as in 1:1 chats).
+    val drafts = remember { com.bitchat.android.services.ConversationListPreferences.getInstance(context) }
+    var draft by remember(groupId) { mutableStateOf(drafts.draftFor(com.bitchat.android.mosh.GroupDraft.key(groupId)).orEmpty()) }
+    fun keepDraft(v: String) { draft = v; drafts.setDraft(com.bitchat.android.mosh.GroupDraft.key(groupId), v) }
     var menu by remember { mutableStateOf(false) }
     var ringSheet by remember { mutableStateOf(false) }
     // 1.6: long-press actions on a message, and the message being replied to.
@@ -331,7 +334,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface)
                     .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
                     if (draft.isEmpty()) Text("Message", color = cs.onSurfaceVariant, fontSize = 16.sp)
-                    BasicTextField(draft, { v -> if (v.toByteArray().size + (replyTo?.first?.let { it.toByteArray().size + 1 } ?: 0) <= MoshCodec.MAX_GROUP_TEXT_BYTES) draft = v },
+                    BasicTextField(draft, { v -> if (v.toByteArray().size + (replyTo?.first?.let { it.toByteArray().size + 1 } ?: 0) <= MoshCodec.MAX_GROUP_TEXT_BYTES) keepDraft(v) },
                         textStyle = TextStyle(color = cs.onSurface, fontSize = 16.sp), cursorBrush = SolidColor(cs.primary), maxLines = 5,
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" })
                 }
@@ -341,7 +344,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                         val text = replyTo?.let { "${it.first}\n$draft" } ?: draft
                         if (text.trim().toByteArray().size > MoshCodec.MAX_GROUP_TEXT_BYTES) {
                             android.widget.Toast.makeText(context, "Too long to send with the reply. Shorten it a little.", android.widget.Toast.LENGTH_SHORT).show()
-                        } else if (MoshGroups.sendText(groupId, text)) { draft = ""; replyTo = null }
+                        } else if (MoshGroups.sendText(groupId, text)) { keepDraft(""); replyTo = null }
                     }
                     .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = if (canSend) cs.onPrimary else cs.onSurfaceVariant,

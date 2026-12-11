@@ -175,6 +175,22 @@ class ConversationListPreferencesTest {
         assertTrue(preferences().mutedUntilMap.value.isEmpty())
     }
 
+    @Test
+    fun `a group's draft survives leaving the chat and a restart, apart from people's drafts`() {
+        val key = com.bitchat.android.mosh.GroupDraft.key("Group-1A")
+        // Never taken for a person's id (a 16-hex group id would look like a mesh peer id).
+        assertEquals(key, ContactDirectory.canonicalConversationId(key))
+        preferences().setDraft(key, "see you at the bar")
+        preferences().setDraft("contact_alice", "for alice")
+
+        val restored = preferences()
+        assertEquals("see you at the bar", restored.draftFor(com.bitchat.android.mosh.GroupDraft.key("group-1a")))
+        assertEquals("for alice", restored.draftFor("contact_alice"))
+
+        restored.setDraft(key, "")
+        assertNull(preferences().draftFor(key))
+    }
+
     private fun preferences(
         canonicalize: (String) -> String = ContactDirectory::canonicalConversationId
     ): ConversationListPreferences {

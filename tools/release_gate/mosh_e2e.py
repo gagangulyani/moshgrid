@@ -695,6 +695,34 @@ def group_of(p: Phone, other: Phone, name: str):
     return next((g for g in p.state_of(other).get("groups") or [] if g.get("name") == name), None)
 
 
+def sc_group_draft(r: Run):
+    """1.8 (W5.4): text typed in a group chat and not sent is still there after leaving the chat and after a restart."""
+    a, b = r.a, r.b
+    name, tok = "E2Edraft", run_token()
+    text = f"e2edraft{tok}"
+
+    def open_group():
+        a.launch(); a.tab("Chats"); time.sleep(1)
+        return a.tap(name, starts=True) and (time.sleep(2) or True)
+
+    if not group_of(a, b, name):
+        a.launch(); a.tab("Chats"); a.tap("More options"); a.tap("New group"); time.sleep(1.5)
+        a.tap("Group name"); a.type_text(name); a.sh("input keyevent 4"); time.sleep(1)
+        a.tap(b.name); a.tap("Make group")
+        r.check("A has the group", wait(lambda: group_of(a, b, name), 15))
+        a.sh("input keyevent 4"); time.sleep(1)
+    r.check("A opens the group", open_group())
+    a.tap("Message"); a.type_text(text); time.sleep(1)
+    a.sh("input keyevent 4"); time.sleep(0.5)  # keyboard
+    a.sh("input keyevent 4"); time.sleep(1)    # leave the chat
+    r.check("the draft is there after leaving and coming back", open_group() and text in a.texts(), a.texts()[-6:])
+    a.stop(); a.launch(6)
+    r.check("the draft survives a restart", open_group() and text in a.texts(), a.texts()[-6:])
+    a.tap("Send"); time.sleep(2)
+    r.check("sending clears it", text not in [t for t, b_, n in a.nodes() if "EditText" in n])
+    a.sh("input keyevent 4")
+
+
 def sc_location_sharing(r: Run):
     """Location sharing: the friend gets updates while it is on, none while off, and again when on."""
     a, b = r.a, r.b
@@ -2428,6 +2456,7 @@ SCENARIOS = {
     "improve_sends": sc_improve_sends,
     "internet_switch": sc_internet_switch,
     "group_both_ways": sc_group_both_ways,
+    "group_draft": sc_group_draft,
     "share_and_report_ui": sc_share_and_report_ui,
     "friend_name_over_internet": sc_friend_name_over_internet,
     "add_friend_invite": sc_add_friend_invite,
@@ -2585,7 +2614,7 @@ AREAS = [
     (("JumpToLatest",), ["jump_to_latest", "group_both_ways"]),
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "message_status", "receiver_offline"]),
-    (("Group",), ["group_both_ways", "group_ring", "group_compass"]),
+    (("Group",), ["group_both_ways", "group_ring", "group_compass", "group_draft"]),
     (("HiddenChats", "ConversationListPreferences", "HomeScreens"), ["clear_and_delete_chat", "chat_long_press", "mute_chat"]),
     (("MuteCopy", "NotificationManager"), ["mute_chat"]),
     (("BubbleColors",), ["chat_formatting", "messages_both_ways", "group_both_ways", "photo_over_internet"]),
