@@ -1975,9 +1975,6 @@ fun PrivateChatSheet(
                         LocalChatPeerActions provides ChatPeerActions(
                             name = displayName,
                             sendAgain = { m -> viewModel.sendAgain(peerID, m) },
-                            // While my own Help is on, everyone who could answer is already alerted.
-                            ring = if (moshFriend != null && onRing != null && com.bitchat.android.mosh.MoshRuntime.help.activeAlertId == null)
-                                ({ onRing(moshFriend.peerID) }) else null,
                         )
                     ) { MessagesList(
                         messages = messages,
@@ -2011,7 +2008,10 @@ fun PrivateChatSheet(
                             onDismiss = { actionFor = null },
                             onReply = { replyTo = m },
                             onDelete = { viewModel.deleteMessageForMe(m.id) },
-                            info = if (mine && m.deliveryStatus != null && actions != null) ({ MessageStatusPanel(m, actions) }) else null)
+                            info = if (mine && m.deliveryStatus != null) ({ MessageInfo(m, displayName) }) else null,
+                            onTryAgain = if (mine && actions != null && m.type == com.bitchat.android.model.BitchatMessageType.Message &&
+                                com.bitchat.android.mosh.tickFor(m.deliveryStatus) == com.bitchat.android.mosh.Tick.NOT_SENT)
+                                ({ actions.sendAgain(m) }) else null)
                     }
                     }
                     viewer?.let { (paths, index) ->

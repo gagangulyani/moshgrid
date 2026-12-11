@@ -58,9 +58,17 @@ or 24 hours pass (`Outbox.TTL_MS`). Photos, voice and files are not in it (see N
 - A message already Delivered or Read in the stored chat (for example confirmed before a restart)
   is dropped from the outbox instead of being sent again.
 - At most 100 messages per friend and 500 in all; the oldest is dropped first and turns Failed.
-- **Send again** (status panel) puts the same message, same ID, back in the outbox, due at once with
-  a fresh 24 h. It never makes a new message, so the friend can't get it twice. A confirmed message
-  is left alone.
+- **Try again** (tap a red "Not sent" message, or long-press > Try again) puts the same message, same
+  ID, back in the outbox, due at once with a fresh 24 h. It never makes a new message, so the friend
+  can't get it twice. A confirmed message is left alone.
+- **What the sender sees** (`tickFor`, `statusLineFor` in `mosh/SendRule.kt`): a clock while nothing
+  has left the phone; one grey tick once any path took it (Bluetooth, Wi-Fi or relay); two ticks
+  on Delivered, blue on Read. Time alone never turns a message red. After 90 s in the outbox without
+  Delivered (counted from when it was written or last tried again, `Outbox.waitingSince`) a grey
+  line under the bubble says "Not delivered yet · still trying" (counter `dm_still_trying`, once per
+  message). Red only for a Failed message (24 h passed, dropped for room, or refused on the spot): a
+  red "!" outside the bubble and "Not sent · Tap to try again". No pop-up; long-press > Message info
+  shows the times.
 - **Saved across restarts**: the outbox (message ID, chat, text, name, times, number of sends) is
   kept in the app's encrypted preferences (`SecureOutboxStore`, key `dm_outbox_v1`, `OutboxRecord`
   with fixed `@SerializedName` names). After a restart every saved message is due at once. The

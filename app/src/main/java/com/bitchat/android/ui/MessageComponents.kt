@@ -1013,10 +1013,8 @@ private fun BubbleTextMessageLayout(
 
     val bubbleColor = if (broadcastLabel != null) com.bitchat.android.ui.mosh.broadcastWash() else moshBubbleColor(isSelf)
     val bubbleShape = MoshBubbleShape
-    // MoshGrid: one tap on your own message shows its status underneath; another tap hides it.
+    // MoshGrid 1.8: a tap on my message opens nothing; a red "Not sent" line tries again (same id).
     val chatActions = LocalChatPeerActions.current
-    val canOpenStatus = isSelf && message.isPrivate && message.deliveryStatus != null && chatActions != null
-    var statusOpen by remember(message.id) { mutableStateOf(false) }
     // The row's detector outlives recompositions: always call the newest callback (newest delivery status).
     val currentLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     // MoshGrid 1.8: a line under my 1:1 message: grey "still trying" after 90 s, red "Not sent" with a "!" beside it.
@@ -1170,7 +1168,6 @@ private fun BubbleTextMessageLayout(
                                     }
                                 },
                                 onLongPress = onLongPress,
-                                onPlainTap = if (canOpenStatus) ({ statusOpen = !statusOpen }) else null,
                                 modifier = Modifier.padding(
                                     bottom = if (metaPlan?.reserveOwnLine == true) {
                                         with(density) { clusterSize.height.toDp() }
@@ -1220,10 +1217,6 @@ private fun BubbleTextMessageLayout(
                     .then(if (tryAgain != null) Modifier.clickable(role = Role.Button, onClick = tryAgain) else Modifier)
                     .padding(vertical = 4.dp),
             )
-        }
-        // MoshGrid: the status panel a tap opens (steps and times; Not confirmed explained).
-        if (canOpenStatus && statusOpen) {
-            MessageStatusPanel(message = message, actions = chatActions!!)
         }
     }
 }

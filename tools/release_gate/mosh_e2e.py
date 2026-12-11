@@ -1005,18 +1005,26 @@ def sc_chat_page(r: Run):
     r.check("back from the chat returns to Chats", "Search chats" in a.texts() or "MoshGrid" in a.texts())
 
 
-def sc_status_panel(r: Run):
-    """1.5.0: ticks sit in the bubble; tapping my message shows its steps."""
+def sc_message_status(r: Run):
+    """1.8: ticks sit in the bubble; a tap opens no pop-up; long-press > Message info shows the steps."""
     a, b = r.a, r.b
     open_chat(a, b)
     a.tap("Message"); a.type_text("e2e_status"); time.sleep(1); a.tap("Send"); time.sleep(8)
     # The tick icon carries "Delivered" for screen readers (content-desc); a visible word would be text=.
     shown = [n for _, _, n in a.nodes() if re.search(r' text="(Delivered|Sent|Seen)"', n)]
     r.check("no status word under the bubble", not shown, shown[:3])
+    r.check("delivered message has no status line", not any(t in a.texts() for t in
+            ("Not delivered yet · still trying", "Not sent · Tap to try again")))
     r.check("tap my message", a.tap("e2e_status", starts=True))
     time.sleep(1.5)
     tx = a.texts()
-    r.check("panel shows the steps", "Sent" in tx and any("phone" in t or "Seen by" in t for t in tx), tx[-14:])
+    r.check("a tap opens no pop-up", "Sent" not in tx and not any("phone" in t or "Seen by" in t for t in tx), tx[-14:])
+    r.check("long-press opens the actions", a.long_press("e2e_status"))
+    time.sleep(1.5)
+    r.check("no Try again on a sent message", "Try again" not in a.texts())
+    a.tap("Message info"); time.sleep(1.5)
+    tx = a.texts()
+    r.check("Message info shows the steps", "Sent" in tx and any("phone" in t or "Seen by" in t for t in tx), tx[-14:])
     a.sh("input keyevent 4"); time.sleep(1)
 
 
@@ -1960,7 +1968,7 @@ SCENARIOS = {
     "added_back_before_name": sc_added_back_before_name,
     "chat_long_press": sc_chat_long_press,
     "chat_page": sc_chat_page,
-    "status_panel": sc_status_panel,
+    "message_status": sc_message_status,
     "photo_over_internet": sc_photo_over_internet,
     "voice_over_internet": sc_voice_over_internet,
     "ring_over_internet": sc_ring_over_internet,
@@ -2090,10 +2098,10 @@ AREAS = [
                                           "no_false_alarm_after_replay", "full_screen_alerts"]),
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
-                                            "chat_page", "status_panel", "unread_counts", "photo_over_internet", "voice_over_internet",
+                                            "chat_page", "message_status", "unread_counts", "photo_over_internet", "voice_over_internet",
                                             "send_again_no_duplicate"]),
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
-      "NotificationManager"), ["messages_both_ways", "unread_counts", "status_panel", "receiver_offline"]),
+      "NotificationManager"), ["messages_both_ways", "unread_counts", "message_status", "receiver_offline"]),
     (("Group",), ["group_both_ways", "group_ring"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
@@ -2101,7 +2109,7 @@ AREAS = [
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect"]),
-    (("MessageStatusPanel",), ["status_panel", "send_again_no_duplicate"]),
+    (("MessageInfo",), ["message_status", "send_again_no_duplicate"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
      ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),

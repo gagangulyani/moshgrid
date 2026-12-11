@@ -2,7 +2,6 @@ package com.bitchat.android.mosh
 
 import com.bitchat.android.model.DeliveryStatus
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -26,19 +25,6 @@ class MessageStatusTimesTest {
         val steps = MessageStatusTimes.steps("m2", sentAtMs = 50)
         assertEquals(listOf("Sent"), steps.map { it.label })
         assertNull(MessageStatusTimes.via("m2"))
-    }
-
-    @Test fun not_confirmed_text_names_friend_and_old_apps() {
-        val t = statusPanelText(Tick.NOT_SENT, "Priya", sentAtMs = 0, failed = false, time = { "21:08" })
-        assertTrue(t, t.contains("Sent at 21:08"))
-        assertTrue(t, t.contains("Priya's phone hasn't said it got it"))
-        assertTrue(t, t.contains("older than 1.5"))
-    }
-
-    @Test fun failed_says_not_sent() {
-        val t = statusPanelText(Tick.NOT_SENT, "Priya", sentAtMs = 0, failed = true, time = { "21:08" })
-        assertTrue(t, t.startsWith("Not sent"))
-        assertFalse(t, t.contains("hasn't said"))
     }
 
     @Test fun onConfirmed_fires_once_on_first_delivered() {

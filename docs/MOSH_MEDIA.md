@@ -26,6 +26,6 @@ MEDIA_CHUNK = u8 version(1) | transferId(32) | u8 len, messageId (UTF-8, 1..64)
   id and sends the usual `DELIVERED` for it, so the sender's ticks and read receipts work as for text.
 - Receiver: friends only (sender's Nostr key must map to a friend). Pieces are kept per sender and
   transfer, at most 8 transfers and 1 MB at once, dropped after 30 minutes if incomplete.
-- Older apps (before 1.5.0) don't know 0x49 and drop it; the sender then sees "Not confirmed",
-  whose explanation asks to update.
+- Older apps (before 1.5.0) don't know 0x49 and drop it; the sender's photo or voice note then
+  stays at one grey tick (media is not in the text outbox, so no "still trying" line).
 - Golden vector: `MediaChunksTest.golden`.

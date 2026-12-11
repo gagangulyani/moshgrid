@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,7 +46,7 @@ fun replyQuote(name: String, m: BitchatMessage): String =
     "↩ $name: " + com.bitchat.android.mosh.ReplyQuote.snippetOf(quotedText(m))
 
 /**
- * Long-press on a message (1.6, like WhatsApp): Reply, Copy, Message info (mine), Delete for me.
+ * Long-press on a message (1.6, like WhatsApp): Try again (mine, not sent), Reply, Copy, Message info (mine), Delete for me.
  * [info] is null for messages that aren't mine.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -55,6 +56,8 @@ fun MessageActionsSheet(
     info: (@Composable () -> Unit)?,
     /** Instead of [info] inline: open the info elsewhere (group chats have their own receipts sheet). */
     onInfo: (() -> Unit)? = null,
+    /** Set for my own message that was not sent: send it again, same message. */
+    onTryAgain: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
@@ -75,6 +78,7 @@ fun MessageActionsSheet(
                 Action(null, "Cancel") { askDelete = false }
                 return@Column
             }
+            if (onTryAgain != null) Action(Icons.Outlined.Refresh, "Try again", cs.error) { onTryAgain(); onDismiss() }
             Action(Icons.AutoMirrored.Filled.Reply, "Reply") { onReply(); onDismiss() }
             if (copyText != null) Action(Icons.Outlined.ContentCopy, "Copy") {
                 clipboard.setText(AnnotatedString(copyText))
