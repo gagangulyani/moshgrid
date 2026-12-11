@@ -420,7 +420,7 @@ private fun YouScreen(
                 val net = rememberNetState()
                 MoshActionRow("Network", listOf(
                     "Bluetooth " + if (prefs.bluetooth) "on" else "off",
-                    when (net) { NetState.OFF -> "Internet off"; NetState.OFFLINE -> "No internet"; NetState.CONNECTING -> "Connecting…"
+                    when (net) { NetState.OFF -> "Internet off"; NetState.OFFLINE -> "No internet"; NetState.CONNECTING -> "Connecting…"; NetState.NOT_ANSWERING -> "Internet slow"
                         else -> "Relay connected" },
                 ).joinToString(" · "), Icons.Outlined.SignalCellularAlt, onNetwork)
                 val theme by com.bitchat.android.ui.theme.ThemePreferenceManager.themeFlow.collectAsState()

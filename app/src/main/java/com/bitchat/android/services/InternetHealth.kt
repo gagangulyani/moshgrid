@@ -3,7 +3,10 @@ package com.bitchat.android.services
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Is the internet path usable right now: a relay connected and the default network validated. */
+/**
+ * Is the internet path usable right now: a relay connected, the default network validated, and our own relay
+ * answering gift wraps ([RelayAnswerWatch]): a crowded network can keep the socket open while nothing gets through.
+ */
 object InternetHealth {
     private const val RTT_KEEP = 8
 
@@ -16,13 +19,22 @@ object InternetHealth {
 
     private val rtts = ArrayDeque<Long>()
 
+    /** Gift wraps sent to our own relay and their OKs. */
+    @Volatile var relayAnswers = RelayAnswerWatch({ System.nanoTime() / 1_000_000 }) {
+        com.bitchat.android.mosh.monitor.Counters.shared.inc("relay_not_answering")
+    }
+        internal set
+
     fun attachRelay(connected: StateFlow<Boolean>) { relayConnected = connected }
 
     fun relayUp(): Boolean = relayConnected?.value == true
 
     fun networkValidated(): Boolean = validated
 
-    fun healthy(): Boolean = relayUp() && networkValidated()
+    fun healthy(): Boolean = relayUp() && networkValidated() && relayAnswers.answering()
+
+    /** False while our own relay has missed OKs (see [RelayAnswerWatch]); shown on the Network page. */
+    fun relayAnswering(): Boolean = relayAnswers.answering()
 
     fun onNetworkValidated(isValidated: Boolean) { validated = isValidated }
 
@@ -40,5 +52,6 @@ object InternetHealth {
         relayConnected = MutableStateFlow(relayUp)
         this.validated = validated
         synchronized(rtts) { rtts.clear() }
+        relayAnswers.reset()
     }
 }

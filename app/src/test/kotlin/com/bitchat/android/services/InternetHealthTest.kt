@@ -37,4 +37,16 @@ class InternetHealthTest {
         (1L..10L).forEach { InternetHealth.onRelayOk(it) }
         assertEquals((3L..10L).toList(), InternetHealth.recentRelayRttMs())
     }
+
+    @Test
+    fun `not healthy while our own relay has stopped answering`() {
+        InternetHealth.setForTest(relayUp = true, validated = true)
+        var now = 0L
+        InternetHealth.relayAnswers = RelayAnswerWatch({ now })
+        InternetHealth.relayAnswers.sent("x"); InternetHealth.relayAnswers.sent("y")
+        assertTrue(InternetHealth.healthy())
+        now += RelayAnswerWatch.OK_WAIT_MS + 1
+        assertFalse(InternetHealth.healthy())
+        assertFalse(InternetHealth.relayAnswering())
+    }
 }

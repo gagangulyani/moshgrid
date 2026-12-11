@@ -61,7 +61,9 @@ class MessageRouter private constructor(
                 INSTANCE ?: run {
                     val nostr = NostrTransport.getInstance(context)
                     MessageRouter(context.applicationContext, mesh, nostr).also { instance ->
-                        MessageStatusTimes.onConfirmed = { instance.watch.confirmed(it) }
+                        MessageStatusTimes.onConfirmed = { id ->
+                            instance.watch.confirmed(id)?.let { ms -> com.bitchat.android.mosh.monitor.Counters.shared.inc(DeliveryWatch.bucket(ms)) }
+                        }
                         // Register for favorites changes to flush outbox
                         try {
                             com.bitchat.android.favorites.FavoritesPersistenceService.shared.addListener(instance.favoriteListener)
@@ -188,6 +190,7 @@ class MessageRouter private constructor(
                 }
             } ?: return null
         watch.sent(messageID, conversationID, path, content, nickname)
+        com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_sent_" + path.name.lowercase())
         // Handed to the relay: no mesh ack will move it off "Sending". Never downgrades Delivered/Read.
         if (path == RoutePath.INTERNET) AppStateStore.updatePrivateMessageStatus(messageID, DeliveryStatus.Sent)
         Log.d(TAG, "Routed PM via $path msg_id=${messageID.take(8)}…")
@@ -365,6 +368,7 @@ class MessageRouter private constructor(
             // Every path tried: give up. Otherwise wait for an untried path; WATCH_TTL_MS ends the wait.
             if (path == null && due.tried.containsAll(RoutePath.entries)) {
                 Log.d(TAG, "No receipt on any path; giving up msg_id=${due.messageId.take(8)}…")
+                com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_gave_up")
                 watch.giveUp(due.messageId)
             }
         }

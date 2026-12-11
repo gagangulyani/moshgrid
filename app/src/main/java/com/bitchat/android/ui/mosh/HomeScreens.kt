@@ -499,6 +499,7 @@ fun MoshPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit)
 enum class NetState(val title: String, val detail: String, val good: Boolean) {
     OFF("Internet off for MoshGrid", "Only Bluetooth is used. Turn Internet on below to reach friends who are far away.", false),
     OFFLINE("No internet on this phone", "No Wi-Fi or mobile data right now. Bluetooth still works; messages wait and go when signal returns.", false),
+    NOT_ANSWERING("Internet is slow here", "Your phone shows signal, but messages aren't getting through. Bluetooth goes first; anything else waits and keeps trying.", false),
     CONNECTING("Connecting to the relay…", "The phone is online but MoshGrid hasn't reached a relay yet. Messages wait until it does.", false),
     BACKUP("Connected through a backup relay", "MoshGrid's own relay isn't reachable, so a public relay carries your locked messages.", true),
     CONNECTED("Connected to MoshGrid's relay", "Messages to friends far away go through now, locked so only they can read them.", true),
@@ -511,23 +512,29 @@ fun rememberNetState(internetSwitch: Boolean? = null): NetState {
     val relays by (relay?.relays ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsState()
     var online by remember { mutableStateOf(true) }
     var internetOn by remember { mutableStateOf(MoshRuntime.prefs.internet) }
+    var answering by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         while (true) {
             online = cm?.getNetworkCapabilities(cm.activeNetwork)
                 ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
             internetOn = MoshRuntime.prefs.internet
+            answering = com.bitchat.android.services.InternetHealth.relayAnswering()
             kotlinx.coroutines.delay(2_000)
         }
     }
     val up = relays.filter { it.isConnected }
-    return when {
-        !(internetSwitch ?: internetOn) -> NetState.OFF
-        !online -> NetState.OFFLINE
-        up.any { it.url.contains(OWN_RELAY_HOST) } -> NetState.CONNECTED
-        up.isNotEmpty() -> NetState.BACKUP
-        else -> NetState.CONNECTING
-    }
+    return netStateFor(internetSwitch ?: internetOn, online, up.any { it.url.contains(OWN_RELAY_HOST) }, up.isNotEmpty(), answering)
+}
+
+/** Pure: which internet state the Network page shows. A relay that stopped answering beats "connected". */
+fun netStateFor(switchOn: Boolean, online: Boolean, ownRelayUp: Boolean, anyRelayUp: Boolean, ownRelayAnswering: Boolean): NetState = when {
+    !switchOn -> NetState.OFF
+    !online -> NetState.OFFLINE
+    ownRelayUp && !ownRelayAnswering -> NetState.NOT_ANSWERING
+    ownRelayUp -> NetState.CONNECTED
+    anyRelayUp -> NetState.BACKUP
+    else -> NetState.CONNECTING
 }
 
 private const val OWN_RELAY_HOST = "relay.gagangulyani.com"
@@ -559,7 +566,9 @@ fun NetworkScreen(chatViewModel: ChatViewModel) {
     var bluetooth by remember { mutableStateOf(prefs.bluetooth) }
     var internet by remember { mutableStateOf(prefs.internet) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        MoshTile(if (internet && relayUp) "Internet connected" else "No internet route", Modifier.fillMaxWidth().heightIn(min = 140.dp)) {
+        val net = rememberNetState(internet)
+        MoshTile(when { net == NetState.NOT_ANSWERING -> "Internet is slow here"; internet && relayUp -> "Internet connected"; else -> "No internet route" },
+            Modifier.fillMaxWidth().heightIn(min = 140.dp)) {
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("${nearby.size}", fontSize = 64.sp, fontWeight = FontWeight.ExtraBold, color = cs.secondary, lineHeight = 64.sp)
                 Text(if (nearby.size == 1) "phone nearby" else "phones nearby", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
@@ -573,7 +582,7 @@ fun NetworkScreen(chatViewModel: ChatViewModel) {
                 Text(if (bluetooth) "On" else "Off", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
             }
             MoshTile("Internet", Modifier.weight(1f)) {
-                Text(when { !internet -> "Off"; relayUp -> "On"; else -> "No signal" }, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                Text(when { !internet -> "Off"; net == NetState.NOT_ANSWERING -> "Slow"; relayUp -> "On"; else -> "No signal" }, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
         InternetStatus(internet)

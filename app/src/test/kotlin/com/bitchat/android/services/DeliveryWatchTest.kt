@@ -77,4 +77,19 @@ class DeliveryWatchTest {
         w.sent("m1", "p1", RoutePath.BLUETOOTH, "hi", "peer"); now = DeliveryWatch.WATCH_TTL_MS + 1
         assertTrue(w.overdue().isEmpty()); assertEquals(0, w.size)
     }
+
+    @Test fun `confirmed reports time since the first send, across resends`() {
+        var now = 0L; val w = DeliveryWatch { now }
+        w.sent("m1", "p1", RoutePath.INTERNET, "hi", "peer"); now = 12_000
+        w.sent("m1", "p1", RoutePath.BLUETOOTH, "hi", "peer"); now = 15_000
+        assertEquals(15_000L, w.confirmed("m1"))
+        assertEquals(null, w.confirmed("m1"))
+    }
+
+    @Test fun `delivery time buckets`() {
+        assertEquals("dm_delivered_10s", DeliveryWatch.bucket(9_999))
+        assertEquals("dm_delivered_30s", DeliveryWatch.bucket(10_000))
+        assertEquals("dm_delivered_2m", DeliveryWatch.bucket(30_000))
+        assertEquals("dm_delivered_late", DeliveryWatch.bucket(120_000))
+    }
 }

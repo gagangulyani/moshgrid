@@ -17,6 +17,7 @@ class DeliveryWatch(private val clock: () -> Long) {
         val peerId: String,
         val tried: MutableSet<RoutePath>,
         val sentAt: Long,
+        val firstSentAt: Long,
         val window: Long,
         val content: String,
         val recipientNickname: String
@@ -38,15 +39,18 @@ class DeliveryWatch(private val clock: () -> Long) {
         val tried = old?.tried ?: mutableSetOf()
         tried.add(path)
         val window = if (path == RoutePath.INTERNET) INTERNET_CONFIRM_MS else NEARBY_CONFIRM_MS
-        entries[messageId] = Entry(peerId, tried, clock(), window, content, recipientNickname)
+        val now = clock()
+        entries[messageId] = Entry(peerId, tried, now, old?.firstSentAt ?: now, window, content, recipientNickname)
         dropOldest(entries.keys)
     }
 
+    /** Returns ms since the first send when [messageId] was being watched, else null. */
     @Synchronized
-    fun confirmed(messageId: String) {
-        entries.remove(messageId)
+    fun confirmed(messageId: String): Long? {
+        val e = entries.remove(messageId)
         confirmedIds.add(messageId)
         dropOldest(confirmedIds)
+        return e?.let { clock() - it.firstSentAt }
     }
 
     /** Messages past their confirm window. They stay watched until [sent] again, [confirmed] or [giveUp]. */
@@ -77,5 +81,13 @@ class DeliveryWatch(private val clock: () -> Long) {
         const val INTERNET_CONFIRM_MS = 12_000L
         const val WATCH_MAX = 500
         const val WATCH_TTL_MS = 600_000L
+
+        /** Counter name for how long a message took to be confirmed (names only, no ids). */
+        fun bucket(ms: Long): String = when {
+            ms < 10_000 -> "dm_delivered_10s"
+            ms < 30_000 -> "dm_delivered_30s"
+            ms < 120_000 -> "dm_delivered_2m"
+            else -> "dm_delivered_late"
+        }
     }
 }

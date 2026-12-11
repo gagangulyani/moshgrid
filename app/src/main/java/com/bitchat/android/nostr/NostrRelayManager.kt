@@ -987,6 +987,8 @@ class NostrRelayManager internal constructor(
                 if (event.id in pendingGiftWrapIDs) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     synchronized(giftWrapSentAtMs) { giftWrapSentAtMs.putIfAbsent(event.id, now) }
+    // Our own relay should answer every gift wrap; missed OKs mean the internet isn't really getting through.
+                    if (relayUrl == DefaultNostrRelays.own()) com.bitchat.android.services.InternetHealth.relayAnswers.sent(event.id)
                 }
                 // Update relay stats
                 relaysList.find { it.url == relayUrl }?.let { relay ->
@@ -1061,6 +1063,8 @@ class NostrRelayManager internal constructor(
                 }
 
                 is NostrResponse.Ok -> {
+                    // Any answer (accepted or not) from our own relay proves it is reachable.
+                    if (relayUrl == DefaultNostrRelays.own()) com.bitchat.android.services.InternetHealth.relayAnswers.ok(response.eventId)
                     val wasGiftWrap = pendingGiftWrapIDs.remove(response.eventId)
                     val sentAt = synchronized(giftWrapSentAtMs) { giftWrapSentAtMs.remove(response.eventId) }
                     if (response.accepted && sentAt != null) {
