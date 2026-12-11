@@ -150,6 +150,23 @@ object MessageDeletes {
         return true
     }
 
+    /**
+     * "Turn on" after "Turn off MoshGrid": waiting deletes get the time spent off back (like the outbox,
+     * [MessageRouter.extendSavedDeadlines]). Works before anything was loaded in this process.
+     */
+    @Synchronized
+    fun extendSavedDeadlines(context: Context, offMs: Long) {
+        if (offMs <= 0) return
+        if (store != null) { outbox.extendDeadlines(offMs); persist(); return }
+        val s = runCatching { storeFactory(context.applicationContext) }.getOrNull() ?: return
+        val saved = s.load()
+        // Nothing (or nothing readable) saved: don't overwrite the file.
+        if (saved.outgoing.isNullOrEmpty()) return
+        s.save(saved.copy(outgoing = saved.outgoing.map { r ->
+            if (r.state == DeleteOutbox.State.WAITING.stored) r.copy(expiresAt = r.expiresAt?.plus(offMs)) else r
+        }))
+    }
+
     /** Panic wipe / Erase everything: memory and disk, even if nothing was loaded in this process. */
     @Synchronized
     fun wipe(context: Context): Boolean {

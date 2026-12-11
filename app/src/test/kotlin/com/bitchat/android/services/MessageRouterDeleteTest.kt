@@ -132,4 +132,25 @@ class MessageRouterDeleteTest {
         assertEquals(DeleteOutbox.MAX_SENDS, sent.size)
         assertEquals(DeleteOutbox.State.GAVE_UP, MessageDeletes.states.value["t1"])
     }
+
+    @Test fun `turning MoshGrid back on moves my waiting deletes' 24 h too`() {
+        router.deleteForEveryone("t1", peerID)
+        val before = disk.record.outgoing!!.single().expiresAt!!
+        MessageDeletes.extendSavedDeadlines(RuntimeEnvironment.getApplication(), 60_000L)
+        assertEquals(before + 60_000L, disk.record.outgoing!!.single().expiresAt)
+    }
+
+    @Test fun `turning back on before deletes were loaded moves the saved ones`() {
+        disk.record = DeleteBookRecord(outgoing = listOf(DeleteRecord("d1", "t1", peerID, 1_000L, 5_000L, 2, "waiting")))
+        MessageDeletes.resetForTesting()
+        MessageDeletes.extendSavedDeadlines(RuntimeEnvironment.getApplication(), 60_000L)
+        assertEquals(65_000L, disk.record.outgoing!!.single().expiresAt)
+        assertEquals(2, disk.record.outgoing!!.single().sends)
+        // Nothing saved: nothing written.
+        disk.record = DeleteBookRecord()
+        val saves = disk.saves
+        MessageDeletes.resetForTesting()
+        MessageDeletes.extendSavedDeadlines(RuntimeEnvironment.getApplication(), 60_000L)
+        assertEquals(saves, disk.saves)
+    }
 }

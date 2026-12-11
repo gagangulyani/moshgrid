@@ -19,7 +19,7 @@ class DeleteOutbox(private val clock: () -> Long) {
         val targetId: String,
         val conversationId: String,
         val createdAt: Long,
-        val expiresAt: Long,
+        var expiresAt: Long,
         var sends: Int = 0,
         var state: State = State.WAITING,
         var lastSentAt: Long? = null,
@@ -92,6 +92,13 @@ class DeleteOutbox(private val clock: () -> Long) {
                 val last = e.lastSentAt ?: return@forEach
                 e.nextTryAt = minOf(e.nextTryAt, last + TRIGGER_GAP_MS)
             }
+    }
+
+    /** "Turn on" after "Turn off MoshGrid": the time off doesn't count against waiting deletes' 24 h. */
+    @Synchronized
+    fun extendDeadlines(byMs: Long) {
+        if (byMs <= 0) return
+        entries.values.filter { it.state == State.WAITING }.forEach { it.expiresAt += byMs }
     }
 
     @Synchronized

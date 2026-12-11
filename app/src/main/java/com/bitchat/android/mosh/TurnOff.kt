@@ -73,13 +73,15 @@ object TurnOff {
     }
 
     /**
-     * Turn MoshGrid on from the "MoshGrid is off" screen: clear the switch and give saved messages back the
-     * time spent off (off the main thread: the outbox is in encrypted storage). The caller then starts
+     * Turn MoshGrid on from the "MoshGrid is off" screen: clear the switch and give saved messages (and my waiting
+     * deletes) back the time spent off (off the main thread: the outbox is in encrypted storage). The caller then starts
      * what app start skipped ([com.bitchat.android.BitchatApplication.startRadios]) and recreates the screen.
      */
     fun turnOn(context: Context) {
         val offFor = markOn(context)
         runCatching { com.bitchat.android.services.MessageRouter.extendSavedDeadlines(context.applicationContext, offFor) }
             .onFailure { MoshMonitor.failed("turn_on_outbox_failed", it) }
+        runCatching { com.bitchat.android.services.MessageDeletes.extendSavedDeadlines(context.applicationContext, offFor) }
+            .onFailure { MoshMonitor.failed("turn_on_deletes_failed", it) }
     }
 }

@@ -88,6 +88,8 @@ the wire: it is how a deleted message is kept on the phone. Golden vector in `Me
   (`MAX_SENDS`, about 12 hours) and never past 24 h. A friend heard again, a session coming up or the
   internet coming back pull the next try forward (not sooner than 5 s after the last). No path: waits
   without using up a try. The friend's ack (`DELIVERED` with `deleteId`) ends it.
+- "Turn off MoshGrid": time spent off doesn't count against a waiting delete's 24 h (Turn on moves the
+  saved deadlines, `MessageDeletes.extendSavedDeadlines`, like the outbox).
 - Group: the delete is a group message to every member who hasn't left, retried over Bluetooth for 12 h
   like any group message (internet once), until each member's receipt. My deleted message itself is
   never resent.
