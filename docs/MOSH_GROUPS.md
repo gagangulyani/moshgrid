@@ -25,7 +25,8 @@ GROUP_ROSTER   = 01 str(groupId) str(name) key(creator) u64(updatedAtMs)
                  u8(count) count × [ key(noise) optKey(nostr) str(name) ]
                  optKey = 00 | 20 key        (Nostr key absent or present)
 GROUP_MESSAGE  = 01 str(groupId) str(messageId) u8(kind) u16(len) bytes(text) u64(sentAtMs)
-                 kind 0 = text (1..500 bytes, not blank), kind 1 = left (empty text)
+                 kind 0 = text (1..500 bytes, not blank), kind 1 = left (empty text),
+                 kind 2 = delete (1.8): text = id of the sender's own message, 1..64 bytes (MOSH_DELETE.md)
 GROUP_RECEIPT  = 01 str(groupId) str(messageId) u8(read: 0 delivered, 1 read) u64(atMs)
 ```
 
@@ -47,6 +48,10 @@ Limits: ids 1..64 bytes, group and member names up to 64 bytes (the app writes a
 - **Early messages.** A message for a group I do not know yet waits (at most 50) until that group's
   roster arrives, then is checked against it; messages from non-members are dropped then.
 - **Repeats.** A message id from the same sender is stored once; a repeat is acknowledged again.
+- **Deletes (1.8).** A kind 2 message deletes the same member's own text message (kept in place as kind 3,
+  never on the wire, no text); someone else's message is refused. The delete is kept, hidden, so a
+  repeat is acked and the message, if it comes later, is dropped. 1.7.x phones drop kind 2. See
+  `MOSH_DELETE.md`.
 - Location, meeting points and Help stay friend-only. Group membership never grants them.
 - The group's Find icon (1.8) opens the group compass: members who are friends and sent a location
   in the last hour are dots on the Find compass; the rest are listed under it (not sharing, last

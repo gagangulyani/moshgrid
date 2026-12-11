@@ -1603,7 +1603,8 @@ def sc_find_one_ring(r: Run):
 
 
 def sc_message_long_press(r: Run):
-    """1.6: long-press a message: Reply quotes it, Copy, Delete for me removes it from this phone only."""
+    """1.6: long-press a message: Reply quotes it, Copy, Delete for me removes it from this phone only.
+    1.8: on my own text message the row is "Delete", which then offers Delete for everyone and Delete for me."""
     a, b = r.a, r.b
     open_chat(a, b)
     a.tap("Message"); a.type_text("e2elong"); time.sleep(1); a.tap("Send")
@@ -1612,9 +1613,9 @@ def sc_message_long_press(r: Run):
     # The sheet slides in; under load 1.5 s wasn't enough to see its rows.
     def sheet():
         rows = a.texts()
-        return rows if "Delete for me" in rows else None
+        return rows if "Delete" in rows else None
     tx = wait(sheet, 10) or a.texts()
-    r.check("actions: Reply, Copy, Message info, Delete for me", all(x in tx for x in ("Reply", "Copy", "Message info", "Delete for me")), tx[-12:])
+    r.check("actions: Reply, Copy, Message info, Delete", all(x in tx for x in ("Reply", "Copy", "Message info", "Delete")), tx[-12:])
     a.tap("Reply"); time.sleep(1)
     r.check("reply bar quotes the message", any(t.startswith("↩ You: e2elong") for t in a.texts()))
     a.tap("Message"); a.type_text("e2eanswer"); time.sleep(1); a.tap("Send"); time.sleep(4)
@@ -1631,7 +1632,7 @@ def sc_message_long_press(r: Run):
     r.check("B gets the reply with its quote box, naming A", got and (sum(t == a.name for t in got) >= 2 or
             any(a.name in t and "e2elong" in t for t in got)), (got or [])[-14:])
     a.long_press("e2eanswer", contains=True)
-    time.sleep(1.5); a.tap("Delete for me"); time.sleep(1); a.tap("Delete for me", last=True); time.sleep(2)
+    time.sleep(1.5); a.tap("Delete"); time.sleep(1); a.tap("Delete for me"); time.sleep(2)
     r.check("Delete for me removes it here", not any("e2eanswer" in t for t in a.texts()))
     a.sh("input keyevent 4")
 
@@ -2101,6 +2102,70 @@ def sc_clear_and_delete_chat(r: Run):
             wait(on_chats, 120, 5)
 
 
+def sc_delete_for_everyone(r: Run):
+    """1.8 (W5.3): A long-presses its own message > Delete > Delete for everyone. A's bubble says "You deleted this
+    message" and, once B's phone acks, "Deleted for B"; B's says "This message was deleted" and the text is gone.
+    A late copy of the original (same id, sent again) doesn't bring the text back on B."""
+    a, b = r.a, r.b
+    text = f"e2edel{run_token()}"
+    open_chat(a, b)
+    a.tap("Message"); a.type_text(text); time.sleep(0.5); a.tap("Send")
+    r.check("B gets A's message", wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 120))
+    msg_id = a.hook("dm_has", contains=text).get("msg_id", "")
+    r.check("A knows the message id", bool(msg_id))
+    r.check("long-press opens the actions", wait(lambda: a.long_press(text, contains=True), 15))
+    def sheet():
+        rows = a.texts()
+        return rows if "Delete" in rows else None
+    wait(sheet, 10)
+    a.tap("Delete")  # it asks which
+    time.sleep(1)
+    tx = a.texts()
+    r.check("Delete offers Delete for everyone and Delete for me", "Delete for everyone" in tx and "Delete for me" in tx, tx[-10:])
+    a.tap("Delete for everyone"); time.sleep(1)
+    tx = a.texts()
+    r.check("asks first, in plain words", "Delete for everyone?" in tx and any(
+        t.startswith(f"Deletes it on {b.name}'s phone too") for t in tx), tx[-10:])
+    a.tap("Delete for everyone", last=True); time.sleep(2)
+    tx = a.texts()
+    r.check("A's text is gone and the bubble says so", not has_text(tx, text) and has_text(tx, "You deleted this message"), tx[-12:])
+    r.check("B's phone acks the delete", wait(lambda: a.hook("delete_state", msg_id=msg_id).get("state") == "DONE", 120, 3),
+            a.hook("delete_state", msg_id=msg_id))
+    r.check(f"A's bubble says Deleted for {b.name}", wait(lambda: has_text(a.texts(), f"Deleted for {b.name}"), 15, 2), a.texts()[-12:])
+    a.sh("input keyevent 4")
+    r.check("B's copy lost its text", wait(lambda: b.hook("dm_deleted", msg_id=msg_id).get("deleted") is True, 30, 3),
+            b.hook("dm_deleted", msg_id=msg_id))
+    r.check("B's text is nowhere", b.hook("dm_has", contains=text).get("has") is False)
+    tx = chat_texts(b, a)
+    r.check("B's bubble says This message was deleted", has_text(tx, "This message was deleted") and not has_text(tx, text), tx[-12:])
+    # A late copy of the original (same id): acked, never shown.
+    a.hook("dm_send_routed", peer=b.peer_id, content=text, msg_id=msg_id)
+    r.check("B answers the late copy (A's outbox empties)", wait(lambda: a.hook("outbox").get("size") == 0, 120, 3), a.hook("outbox"))
+    time.sleep(5)
+    r.check("the late copy doesn't bring the text back", b.hook("dm_has", contains=text).get("has") is False
+            and b.hook("dm_deleted", msg_id=msg_id).get("deleted") is True)
+
+
+def sc_delete_before_message(r: Run):
+    """1.8 (W5.3): the delete gets to B before its message (debug hook: A deletes an id B never had, then the message
+    with that id goes). B remembers the id and drops the message when it comes, acking it; nothing shows."""
+    a, b = r.a, r.b
+    tok = run_token()
+    text, msg_id = f"e2eearly{tok}", f"E2E-EARLY-{tok}"
+    queued = a.hook("dm_delete_for_everyone", peer=b.peer_id, msg_id=msg_id)
+    r.check("A sends the delete first", queued.get("queued") is True, queued)
+    r.check("B's phone acks the early delete", wait(lambda: a.hook("delete_state", msg_id=msg_id).get("state") == "DONE", 120, 3),
+            a.hook("delete_state", msg_id=msg_id))
+    r.check("B has nothing yet", b.hook("dm_deleted", msg_id=msg_id).get("present") is False)
+    a.hook("dm_send_routed", peer=b.peer_id, content=text, msg_id=msg_id)
+    r.check("B answers the message (A's outbox empties)", wait(lambda: a.hook("outbox").get("size") == 0, 120, 3), a.hook("outbox"))
+    time.sleep(5)
+    r.check("B dropped it: not in B's chats", b.hook("dm_has", contains=text).get("has") is False
+            and b.hook("dm_deleted", msg_id=msg_id).get("present") is False)
+    r.check("B marked it seen (a later copy is refused too)", b.hook("dm_deleted", msg_id=msg_id).get("seen") is True)
+    r.check("B shows no chat line for it", not has_text(chat_texts(b, a), text))
+
+
 def sc_retry_after_reconnect(r: Run):
     """1.8: a message with no route waits in the outbox, survives A's app restart, and goes once the relay is back."""
     a, b = r.a, r.b
@@ -2336,6 +2401,8 @@ SCENARIOS = {
     "send_again_no_duplicate": sc_send_again_no_duplicate,
     "retry_after_reconnect": sc_retry_after_reconnect,
     "clear_and_delete_chat": sc_clear_and_delete_chat,
+    "delete_for_everyone": sc_delete_for_everyone,
+    "delete_before_message": sc_delete_before_message,
     "internet_not_answering": sc_internet_not_answering,
     "turn_off_stays_off": sc_turn_off_stays_off,
     "at_a_gig": sc_at_a_gig,
@@ -2441,7 +2508,7 @@ AREAS = [
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
                                             "chat_page", "message_status", "unread_counts", "photo_over_internet", "voice_over_internet",
-                                            "send_again_no_duplicate", "clear_and_delete_chat"]),
+                                            "send_again_no_duplicate", "clear_and_delete_chat", "delete_for_everyone"]),
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "message_status", "receiver_offline"]),
     (("Group",), ["group_both_ways", "group_ring", "group_compass"]),
@@ -2454,6 +2521,8 @@ AREAS = [
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),
     (("MessageInfo",), ["message_status", "send_again_no_duplicate"]),
+    (("MessageDeletes", "DeleteOutbox", "DeleteStore", "DeletedMessage", "MessageDelete", "ConversationRepository"),
+     ["delete_for_everyone", "delete_before_message"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
      ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues",
       "at_a_gig"]),

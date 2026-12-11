@@ -106,7 +106,8 @@ fun MessageActionsSheet(
             }
             if (onInfo != null) Action(Icons.Outlined.Info, "Message info") { onDismiss(); onInfo() }
             else if (info != null) Action(Icons.Outlined.Info, "Message info") { showInfo = true }
-            Action(Icons.Outlined.Delete, "Delete for me", cs.error) { askDelete = true }
+            // 1.8: "Delete" when it can go for everyone too (the next step asks which); else "Delete for me".
+            Action(Icons.Outlined.Delete, if (onDeleteForEveryone != null) "Delete" else "Delete for me", cs.error) { askDelete = true }
         }
     }
 }

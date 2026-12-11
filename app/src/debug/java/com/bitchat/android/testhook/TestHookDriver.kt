@@ -77,8 +77,36 @@ object TestHookDriver {
             // instead of opening the chat screen every few seconds.)
             "dm_has" -> {
                 val contains = intent.requiredString("contains")
-                val count = AppStateStore.privateMessages.value.values.flatten().count { it.content.contains(contains) }
-                ok("dm_has").put("has", count > 0).put("count", count)
+                val found = AppStateStore.privateMessages.value.values.flatten().filter { it.content.contains(contains) }
+                ok("dm_has").put("has", found.isNotEmpty()).put("count", found.size).put("msg_id", found.lastOrNull()?.id ?: "")
+            }
+            // Debug only (1.8 E2E): is message [msg_id] here, and is it deleted for everyone?
+            "dm_deleted" -> {
+                val id = intent.requiredString("msg_id")
+                val m = AppStateStore.privateMessages.value.values.flatten().firstOrNull { it.id == id }
+                ok("dm_deleted").put("present", m != null).put("deleted", m != null && com.bitchat.android.mosh.DeletedMessage.isDeleted(m))
+                    .put("seen", AppStateStore.hasSeenMessage(id))
+            }
+            // Debug only (1.8 E2E): "Delete for everyone" for any id, even one this phone never showed (a delete that
+            // gets to the friend before its message). Same router call as the long-press action.
+            "dm_delete_for_everyone" -> {
+                val conv = com.bitchat.android.services.ContactDirectory.canonicalConversationId(intent.requiredString("peer"))
+                val router = com.bitchat.android.services.MessageRouter.tryGetInstance()
+                if (router == null) err("dm_delete_for_everyone", "no router")
+                else ok("dm_delete_for_everyone").put("queued", router.deleteForEveryone(intent.requiredString("msg_id"), conv))
+            }
+            // Debug only (1.8 E2E): where my delete for [msg_id] is: WAITING, DONE, GAVE_UP or "".
+            "delete_state" -> ok("delete_state")
+                .put("state", com.bitchat.android.services.MessageDeletes.states.value[intent.requiredString("msg_id")]?.name ?: "")
+            // Debug only (1.8 E2E): send a text with a chosen id through the router (best path, retried until acked),
+            // without adding it to this phone's chat: a late or early copy of a message.
+            "dm_send_routed" -> {
+                val router = com.bitchat.android.services.MessageRouter.tryGetInstance()
+                if (router == null) err("dm_send_routed", "no router") else {
+                    val id = intent.requiredString("msg_id")
+                    val route = router.sendPrivate(intent.requiredString("content"), intent.requiredString("peer"), "", id)
+                    ok("dm_send_routed").put("msg_id", id).put("route", route.name)
+                }
             }
             // Debug only (1.8 E2E): "Send again" on my message containing [contains], through the same router call
             // as the status panel's button (same id, through the outbox).

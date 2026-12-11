@@ -125,6 +125,13 @@ Each friend shows the first path a message would take now: "nearby (Wi-Fi Aware)
 "over internet" or "waiting for a path" (`PathLabels`). A friend in rule 2 shows the nearby path,
 though the internet copy goes at the same time.
 
+## Delete for everyone (1.8)
+
+`MESSAGE_DELETE` (0x53) is a private payload of its own (its own id, the target id inside), sent by the
+router from a small capped queue (`DeleteOutbox`), on Bluetooth and the internet in each try, retried
+until the friend's `DELIVERED` for the delete's id: 15 s up to hourly, at most 20 tries, never past 24 h.
+A message deleted for everyone leaves the outbox. Full rules: `MOSH_DELETE.md`.
+
 ## Unchanged
 
 - Help, Help cancel and meeting points still go on every path at once (`mosh/MoshSender.kt`);
