@@ -46,6 +46,8 @@ class MeshForegroundServiceStartupTest {
     @Test
     fun `background start rejection is deferred instead of crashing caller`() {
         val caller = mock<Context>()
+        // Start reads the Turn off switch and records the refusal: both go through the application context.
+        whenever(caller.applicationContext).thenReturn(context)
         whenever(caller.checkPermission(any(), any(), any())).thenReturn(PackageManager.PERMISSION_GRANTED)
         whenever(caller.startForegroundService(any())).thenThrow(
             ForegroundServiceStartNotAllowedException("synthetic background denial"))
@@ -155,7 +157,7 @@ class MeshForegroundServiceStartupTest {
         return spy(Robolectric.buildService(MeshForegroundService::class.java).get()).apply {
             doReturn("Bitchat").whenever(this).getString(R.string.app_name)
             doReturn("Mesh running").whenever(this).getString(R.string.mesh_service_notification_content, 0)
-            doReturn("Quit").whenever(this).getString(R.string.notification_action_quit_bitchat)
+            doReturn("Turn off").whenever(this).getString(R.string.notification_action_turn_off)
         }
     }
 

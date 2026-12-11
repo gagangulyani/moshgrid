@@ -29,6 +29,9 @@ object AppShutdownCoordinator {
     @Volatile
     private var shutdownJob: Job? = null
 
+    /** A full shutdown is running in this process (it ends with the process killed). */
+    val inProgress: Boolean get() = shutdownJob != null
+
     fun cancelPendingShutdown() {
         shutdownToken.incrementAndGet()
         shutdownJob?.cancel()

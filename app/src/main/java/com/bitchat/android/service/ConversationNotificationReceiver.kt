@@ -34,6 +34,9 @@ class ConversationNotificationReceiver : BroadcastReceiver() {
                     }
 
                     NotificationManager.ACTION_REPLY_TO_CONVERSATION -> {
+                        // Turned off: a reply must not start Bluetooth or the relays (Turn off clears these
+                        // notifications, so this is only a stale one).
+                        if (com.bitchat.android.mosh.TurnOff.isOff(context)) return@launch
                         val reply = RemoteInput.getResultsFromIntent(intent)
                             ?.getCharSequence(NotificationManager.KEY_TEXT_REPLY)
                             ?.toString()

@@ -352,6 +352,7 @@ object MoshFindSession {
 /** The buttons on the search notifications. Not exported: only MoshGrid's own notifications can call it. */
 class FindSessionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (TurnOff.isOff(context)) return  // turned off: no Find answers go out
         val from = intent.getStringExtra(MoshFindSession.EXTRA_FROM) ?: return
         when (intent.action) {
             MoshFindSession.ACTION_STAY -> MoshFindSession.accept(context, from)

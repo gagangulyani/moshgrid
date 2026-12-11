@@ -273,6 +273,7 @@ object MoshRings {
 /** The ring notification's buttons: I'm OK, On my way, Silence. */
 class RingActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (TurnOff.isOff(context)) return  // turned off: nothing goes out
         val reply = intent.getIntExtra(MoshRings.EXTRA_REPLY, MoshRings.REPLY_SILENCE)
         if (reply == MoshRings.REPLY_SILENCE) MoshRings.silenceForAnHour(context) else MoshRings.answer(context, reply)
     }

@@ -232,6 +232,7 @@ object MoshFlash {
 /** "Not now" on the flash request notification. */
 class FlashActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (TurnOff.isOff(context)) return  // turned off: nothing goes out
         val from = intent.getStringExtra(MoshFlash.EXTRA_FLASH_FROM) ?: return
         MoshFlash.decline(context, from)
     }

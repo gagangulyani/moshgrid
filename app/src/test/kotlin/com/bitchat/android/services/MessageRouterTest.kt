@@ -688,6 +688,37 @@ class MessageRouterTest {
         internetAnswering = internetAnswering
     )
 
+    @Test
+    fun `turning MoshGrid back on moves saved deadlines by the time it was off, with no router yet`() {
+        MessageRouter.resetForTesting()
+        disk.records = listOf(OutboxRecord("M1", peerID, "hi", "Jo", 1_000L, 5_000L, null, 0))
+        MessageRouter.extendSavedDeadlines(RuntimeEnvironment.getApplication(), 60_000L)
+        assertEquals(65_000L, disk.records.single().expiresAt)
+        assertEquals("hi", disk.records.single().content)
+    }
+
+    @Test
+    fun `turning back on with a running router moves its deadlines and saves them`() {
+        disk.records = listOf(OutboxRecord("M1", peerID, "hi", "Jo", 1_000L, 5_000L, null, 0))
+        MessageRouter.resetForTesting()
+        router = newRouter()
+        MessageRouter.extendSavedDeadlines(RuntimeEnvironment.getApplication(), 60_000L)
+        assertEquals(65_000L, router.outbox.records().single().expiresAt)
+        assertEquals(65_000L, disk.records.single().expiresAt)
+    }
+
+    @Test
+    fun `turning back on after no time off or with nothing saved changes nothing`() {
+        MessageRouter.resetForTesting()
+        val saved = listOf(OutboxRecord("M1", peerID, "hi", "Jo", 1_000L, 5_000L, null, 0))
+        disk.records = saved
+        MessageRouter.extendSavedDeadlines(RuntimeEnvironment.getApplication(), 0L)
+        assertEquals(saved, disk.records)
+        disk.records = emptyList()
+        MessageRouter.extendSavedDeadlines(RuntimeEnvironment.getApplication(), 60_000L)
+        assertEquals(emptyList<OutboxRecord>(), disk.records)
+    }
+
     private fun mockReady(peer: String): Boolean =
         mesh.getPeerInfo(peer)?.isConnected == true && mesh.hasEstablishedSession(peer)
 

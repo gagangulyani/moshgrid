@@ -216,6 +216,7 @@ object MoshRuntime {
         _lastStop.value = null
         MoshMonitor.wipe(app)
         MoshSocials.wipe(app)
+        TurnOff.clear(app)
         _wipes.value += 1
     }
 

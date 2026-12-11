@@ -71,6 +71,20 @@ class MessageRouter private constructor(
             return instance
         }
 
+        /**
+         * "Turn on" after "Turn off MoshGrid": time spent off does not count against saved messages' 24 h.
+         * Works before any router exists in this process (the usual case: app start skipped it while off).
+         */
+        fun extendSavedDeadlines(context: Context, offMs: Long) {
+            if (offMs <= 0) return
+            INSTANCE?.let { it.extendDeadlines(offMs); return }
+            val store = storeFactory(context)
+            val saved = store.load()
+            // Nothing (or nothing readable) saved: don't overwrite the file with an empty list.
+            if (saved.isEmpty()) return
+            store.save(saved.map { r -> r.copy(expiresAt = r.expiresAt?.plus(offMs)) })
+        }
+
         internal fun resetForTesting() {
             INSTANCE?.schedulerScope?.cancel()
             INSTANCE = null

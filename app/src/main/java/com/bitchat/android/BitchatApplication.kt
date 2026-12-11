@@ -16,6 +16,9 @@ class BitchatApplication : Application() {
         if (com.bitchat.android.mosh.monitor.CrashCatcher.isCrashProcess()) return
         // First, so a crash anywhere in start-up below is kept and shown (1.7.10).
         com.bitchat.android.mosh.monitor.CrashCatcher.install(this, BuildConfig.VERSION_NAME)
+        // "Turn off MoshGrid" (1.8): read before anything else. While off, local data loads below but no radio,
+        // relay or service starts, whatever started this process (boot, update, a tile, a notification).
+        val turnedOff = com.bitchat.android.mosh.TurnOff.isOff(this)
 
         // MoshGrid runtime (friends, state, sending) and opt-in monitoring. Favorites must exist
         // first; MoshRuntime reads them lazily, so init order only matters for Monitoring.
@@ -72,28 +75,35 @@ class BitchatApplication : Application() {
         // Initialize debug preference manager (persists debug toggles)
         try { com.bitchat.android.ui.debug.DebugPreferenceManager.init(this) } catch (_: Exception) { }
 
-        // Initialize Wi‑Fi Aware controller with persisted default
-        try {
-            val enabled = com.bitchat.android.ui.debug.DebugPreferenceManager.getWifiAwareEnabled()
-            com.bitchat.android.wifiaware.WifiAwareController.initialize(this, enabled)
-        } catch (_: Exception) { }
-
         // Initialize Geohash Registries for persistence
         try {
             com.bitchat.android.nostr.GeohashAliasRegistry.initialize(this)
             com.bitchat.android.nostr.GeohashConversationRegistry.initialize(this)
         } catch (_: Exception) { }
 
-        // Own relay connectivity, selected-channel subscriptions, and presence scheduling at the
-        // process level so closing the Activity does not disconnect Nostr.
-        try { com.bitchat.android.nostr.NostrBackgroundRuntime.initialize(this) } catch (_: Exception) { }
-
         // Initialize mesh service preferences
         try { com.bitchat.android.service.MeshServicePreferences.init(this) } catch (_: Exception) { }
 
-        // Proactively start the foreground service to keep mesh alive
-        try { com.bitchat.android.service.MeshForegroundService.start(this) } catch (_: Exception) { }
+        if (!turnedOff) startRadios(this)
 
         // TorManager already initialized above
+    }
+
+    companion object {
+        /** Wi-Fi Aware, the relays and the mesh service: skipped at app start while turned off, run by "Turn on". */
+        fun startRadios(app: Application) {
+            // Initialize Wi‑Fi Aware controller with persisted default
+            try {
+                val enabled = com.bitchat.android.ui.debug.DebugPreferenceManager.getWifiAwareEnabled()
+                com.bitchat.android.wifiaware.WifiAwareController.initialize(app, enabled)
+            } catch (_: Exception) { }
+
+            // Own relay connectivity, selected-channel subscriptions, and presence scheduling at the
+            // process level so closing the Activity does not disconnect Nostr.
+            try { com.bitchat.android.nostr.NostrBackgroundRuntime.initialize(app) } catch (_: Exception) { }
+
+            // Proactively start the foreground service to keep mesh alive
+            try { com.bitchat.android.service.MeshForegroundService.start(app) } catch (_: Exception) { }
+        }
     }
 }

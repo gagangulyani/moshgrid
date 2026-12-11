@@ -40,6 +40,8 @@ class MeshForegroundService : Service() {
 
         /** Returns true when the service start request was accepted. */
         fun start(context: Context): Boolean {
+            // Turned off by the person: nothing starts it again until they tap "Turn on" (boot, update, replies).
+            if (com.bitchat.android.mosh.TurnOff.isOff(context)) return false
             val intent = Intent(context, MeshForegroundService::class.java).apply { action = ACTION_START }
 
             // Only launch as an FGS when onStartCommand can promote immediately.
@@ -248,8 +250,10 @@ class MeshForegroundService : Service() {
         return START_STICKY
     }
 
+    // Turned off: a start straight to the service (the resume-location notification) promotes, then stops.
     private fun canRunInBackground(): Boolean =
-        MeshServicePreferences.isBackgroundEnabled(true) && hasAllRequiredPermissions()
+        !com.bitchat.android.mosh.TurnOff.isOff(this) &&
+            MeshServicePreferences.isBackgroundEnabled(true) && hasAllRequiredPermissions()
 
     private fun ensureMeshStarted() {
         if (isShuttingDown) return
@@ -338,9 +342,12 @@ class MeshForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         )
 
-        // Action: Quit Bitchat
-        val quitIntent = Intent(this, MeshForegroundService::class.java).apply { action = ACTION_QUIT }
-        val quitPendingIntent = PendingIntent.getService(
+        // Action: Turn off. Opens MoshGrid on the "Turn off MoshGrid?" sheet, so it is never by accident
+        // and Help that is on gets its own question.
+        val quitIntent = Intent(this, MainActivity::class.java)
+            .putExtra(com.bitchat.android.mosh.TurnOff.EXTRA_ASK_TURN_OFF, true)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val quitPendingIntent = PendingIntent.getActivity(
             this, 1, quitIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         )
@@ -360,7 +367,7 @@ class MeshForegroundService : Service() {
             // Add an action button that appears when notification is expanded
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
-                getString(R.string.notification_action_quit_bitchat),
+                getString(R.string.notification_action_turn_off),
                 quitPendingIntent
             )
             .build()
