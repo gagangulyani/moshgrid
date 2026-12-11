@@ -1180,8 +1180,10 @@ class ChatViewModel(
      * stay out: their ids are kept as deleted). The chat stays on Chats (also one deleted earlier).
      */
     fun clearChat(peerID: String, noiseKeyHex: String?) {
-        // Unconfirmed messages in it stop being retried too.
-        runCatching { com.bitchat.android.services.MessageRouter.tryGetInstance()?.forgetConversation(peerID) }
+        // Unconfirmed messages in it stop being retried too (router work: off the main thread).
+        viewModelScope.launch(routerDispatcher) {
+            runCatching { com.bitchat.android.services.MessageRouter.tryGetInstance()?.forgetConversation(peerID) }
+        }
         val canonical = ContactDirectory.canonicalConversationId(peerID)
         // Clearing the chat that is open keeps it open: its new messages still count as read.
         val open = state.getSelectedPrivateChatPeerValue()
@@ -1206,9 +1208,17 @@ class ChatViewModel(
 
     /** MoshGrid 1.6: "Delete for me" on a long-pressed message. Only this phone; the other phone keeps it. */
     fun deleteMessageForMe(messageID: String) {
-        runCatching { com.bitchat.android.services.MessageRouter.tryGetInstance()?.forget(setOf(messageID)) }
+        viewModelScope.launch(routerDispatcher) {
+            runCatching { com.bitchat.android.services.MessageRouter.tryGetInstance()?.forget(setOf(messageID)) }
+        }
         messageManager.removeMessageById(messageID)
     }
+
+    /**
+     * Where chat actions run router work (encrypted prefs writes, sends under the router's lock): never
+     * the main thread. Tests swap it.
+     */
+    internal var routerDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
 
     /**
      * MoshGrid 1.8 "Delete for everyone" on my own 1:1 text message (docs/MOSH_DELETE.md): it stops sending if it
@@ -1219,9 +1229,11 @@ class ChatViewModel(
         val mine = com.bitchat.android.mosh.DeletedMessage.isMine(message, mesh.myPeerID)
         if (!com.bitchat.android.mosh.DeletedMessage.canDeleteForEveryone(message, mine)) return
         val canonical = ContactDirectory.canonicalConversationId(peerID)
-        com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh).deleteForEveryone(message.id, canonical)
-        viewModelScope.launch {
-            com.bitchat.android.services.AppStateStore.replacePrivateMessageContent(message.id, com.bitchat.android.mosh.DeletedMessage.MARK)
+        viewModelScope.launch(routerDispatcher) {
+            com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh).deleteForEveryone(message.id, canonical)
+            withContext(Dispatchers.Main) {
+                com.bitchat.android.services.AppStateStore.replacePrivateMessageContent(message.id, com.bitchat.android.mosh.DeletedMessage.MARK)
+            }
         }
     }
 
@@ -1235,8 +1247,11 @@ class ChatViewModel(
         if (message.deliveryStatus is com.bitchat.android.model.DeliveryStatus.Failed) {
             messageManager.updateMessageDeliveryStatus(message.id, com.bitchat.android.model.DeliveryStatus.Sending)
         }
-        com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh)
-            .sendAgain(message.id, canonical, message.content, nicknameForPeer(canonical) ?: "")
+        val nickname = nicknameForPeer(canonical) ?: ""
+        viewModelScope.launch(routerDispatcher) {
+            com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh)
+                .sendAgain(message.id, canonical, message.content, nickname)
+        }
     }
 
     /** MoshGrid Chats long-press: mark this chat as read without opening it. */

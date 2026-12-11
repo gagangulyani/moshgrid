@@ -457,7 +457,9 @@ class MessageRouter private constructor(
         val now = clock()
         if (now - lastOrphanScanAt < ORPHAN_SCAN_GAP_MS) return
         lastOrphanScanAt = now
-        val pick = OrphanSends.pick(storedChats(), mesh.myPeerID, { outbox.waitingSince(it) != null }, now)
+        // A message with a delete queued is being deleted for everyone (its text may not be gone yet): never resent.
+        val pick = OrphanSends.pick(storedChats(), mesh.myPeerID,
+            { outbox.waitingSince(it) != null || MessageDeletes.outbox.stateOf(it) != null }, now)
         if (pick.requeue.isEmpty() && pick.fail.isEmpty()) return
         pick.requeue.forEach { o ->
             com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_orphan_requeued")
