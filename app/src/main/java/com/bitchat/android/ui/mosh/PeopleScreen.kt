@@ -204,26 +204,14 @@ fun RequestsPage(onWhatShared: () -> Unit) {
     }
 }
 
-/** Board 2: Add a friend. Not together yet? (link, contact) and Standing together? (my code, scan). */
-@Composable
-fun AddFriendPage(onShowMyCode: () -> Unit, onScan: () -> Unit, onWhatShared: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Best done before the gig, while you have signal.", fontSize = 15.sp, color = cs.onSurfaceVariant)
-        InviteCard()
-        AddCard(Icons.Outlined.QrCode, "Standing together?", "You scan theirs, they scan yours.") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("Show my code", primary = true, modifier = Modifier.weight(1f), onClick = onShowMyCode)
-                PillButton("Scan theirs", primary = false, modifier = Modifier.weight(1f), onClick = onScan)
-            }
-        }
-        InfoLink("What can friends see?", onWhatShared)
-    }
-}
-
-/** Boards 3-4: my friend code and the scanner, one screen with a two-way switch. */
+/**
+ * Add a friend (1.8, plan W6.1): the one page every "Add a friend", scan icon and "my code" opens. Two tabs:
+ * My code (share my invite link first, then my code to scan, then text a contact) and Scan (any MoshGrid code, or
+ * paste a link). Replaces 1.6's "Not together yet?" / "Standing together?" page.
+ */
 @Composable
 fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatShared: () -> Unit, onSocials: () -> Unit) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var scanning by rememberSaveable { mutableStateOf(startWithScan) }
     val name = chatViewModel.nickname.collectAsState().value
@@ -231,26 +219,43 @@ fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatS
     LaunchedEffect(name) {
         code = withContext(Dispatchers.IO) { runCatching { chatViewModel.buildMyQRString(name, chatViewModel.getCurrentNpub()) }.getOrNull() }
     }
+    val invite = rememberInviteActions()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.padding(horizontal = 16.dp)) { TwoWayTabs("My code", "Scan", scanning) { scanning = it } }
         Spacer(Modifier.height(12.dp))
-        if (scanning) ScanAnyCode(chatViewModel) { scanning = false }
-        else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            FullBrightness()
-            CodeCard(code, name, emptyList(), what = "Your friend code", badge = "FRIEND CODE")
-            Row(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Outlined.Info, null, tint = MoshColors.Amber)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Crew only. Shares where you are.", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    InfoLink("What can friends see?", onWhatShared)
-                }
-            }
-            PillButton("Next: scan theirs", primary = false) { scanning = true }
-            Text("Meeting someone new? Swap socials instead", color = MoshColors.Pink, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally).clickable(role = Role.Button, onClick = onSocials).heightIn(min = 44.dp).padding(vertical = 12.dp))
+        if (scanning) ScanAnyCode(chatViewModel, onShowMine = { scanning = false }) {
+            Text("Got a link? Paste it", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.primary,
+                modifier = Modifier.clip(MoshShapes.Pill).clickable(role = Role.Button) { pasteInvite(context) }
+                    .heightIn(min = 44.dp).padding(vertical = 10.dp))
         }
+        else MyCodeTab(code, name, MoshRuntime.prefs.internet, invite, onWhatShared, onSocials)
+    }
+}
+
+/** Add a friend's My code tab: Share invite link first (not together), my code (together), then Text a contact. */
+@Composable
+internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite: InviteActions, onWhatShared: () -> Unit,
+                       onSocials: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        FullBrightness()
+        PillButton("Share invite link", primary = true, onClick = invite.share)
+        CodeCard(code, name, emptyList(), what = "Your friend code", badge = "FRIEND CODE")
+        Text("Together? They scan this, you scan theirs. Not together? Share your link.", fontSize = 15.sp,
+            color = cs.onSurfaceVariant)
+        PillButton("Text a contact", primary = false, onClick = invite.textContact)
+        InviteLinkNote(internetOn, invite.shareLong)
+        Row(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.Info, null, tint = MoshColors.Amber)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Crew only. Shares where you are.", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                InfoLink("What can friends see?", onWhatShared)
+            }
+        }
+        Text("Meeting someone new? Swap socials instead", color = MoshColors.Pink, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally).clickable(role = Role.Button, onClick = onSocials).heightIn(min = 44.dp).padding(vertical = 12.dp))
     }
 }
 

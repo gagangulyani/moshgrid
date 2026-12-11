@@ -111,7 +111,7 @@ def find_list(a, b): fresh(a, "Find"); a.tap("List"); expect(a, "Meeting point")
 def chats(a, b): fresh(a, "Chats"); expect(a, "Search chats")
 def friends(a, b): fresh(a, "People"); expect(a, "Your crew")
 def hold(a, b): fresh(a, "Find"); a.tap("Alert"); expect(a, "Alert your friends", lambda: a.tap("Alert"))
-def add_code(a, b): fresh(a, "People"); a.tap("Add a friend"); expect(a, "Not together yet")
+def add_code(a, b): fresh(a, "People"); a.tap("Add a friend"); expect(a, "Share invite link")
 def chat_reply(a, b): fresh(a, "Chats"); a.tap("Ben"); expect(a, "On my way now")
 def close_range(a, b):
     fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); tap_row_button(a, "Priya", "Find")

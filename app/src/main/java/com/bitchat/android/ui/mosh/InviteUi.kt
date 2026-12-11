@@ -100,71 +100,98 @@ private suspend fun myLinkOrToast(context: Context, fresh: Boolean = false): Inv
     return link
 }
 
+/** What the invite buttons do: share my link (+ a picture of it), text it to one contact, share the long link. */
+internal class InviteActions(val share: () -> Unit, val textContact: () -> Unit, val shareLong: () -> Unit)
+
 /**
- * "Not together yet?" on Add a friend: share my invite link to any app, or pick one contact and text it to
- * them. Contacts never leave the phone. (Requests live on the People tab; "Stop old links" on What friends can see.)
+ * The invite buttons' actions, and the contact dialog they open. Contacts never leave the phone.
+ * (Requests live on the People tab; "Stop old links" on What friends can see.)
  */
 @Composable
-fun InviteCard() {
+internal fun rememberInviteActions(): InviteActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cs = MaterialTheme.colorScheme
     var contact by remember { mutableStateOf<Pair<String, String>?>(null) }
     val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val uri = res.data?.data
         if (res.resultCode == Activity.RESULT_OK && uri != null) contact = readPhone(context, uri)
     }
-
-    AddCard(Icons.Outlined.Link, "Not together yet?", "They install MoshGrid, tap your link, you accept.") {
-        PillButton("Send invite link", primary = true) { scope.launch { shareMyInvite(context) } }
-        PillButton("Text a contact", primary = false) {
-            runCatching { pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
-                .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("contact_pick_failed", it); Toast.makeText(context, "No contacts app found.", Toast.LENGTH_SHORT).show() }
-        }
-        if (!MoshRuntime.prefs.internet) Text("Invites need Internet on, for both of you.", fontSize = 13.sp, color = amberText())
-        else Text("The link works for 4 days. No signal where they are? Send the long link instead, it works for 7.",
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Send the long link", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable(role = Role.Button) { scope.launch { shareMyInvite(context, longOnly = true) } }.heightIn(min = 44.dp).padding(vertical = 12.dp))
-    }
-
-    contact?.let { (name, number) ->
-        AlertDialog(
-            onDismissRequest = { contact = null },
-            title = { Text("Invite $name") },
-            text = { Text("Your invite link goes in a message to $number. MoshGrid doesn't keep or send your contacts anywhere.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    contact = null
-                    scope.launch {
-                        val text = myInviteMessage(context) ?: return@launch
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))
-                                .putExtra("sms_body", text))
-                        }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it); Toast.makeText(context, "No messaging app found.", Toast.LENGTH_SHORT).show() }
-                    }
-                }) { Text("Text message") }
+    contact?.let { (name, number) -> ContactInviteDialog(name, number, scope) { contact = null } }
+    return remember(context, scope, pickContact) {
+        InviteActions(
+            share = { scope.launch { shareMyInvite(context) } },
+            textContact = {
+                runCatching { pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
+                    .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("contact_pick_failed", it); Toast.makeText(context, "No contacts app found.", Toast.LENGTH_SHORT).show() }
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    contact = null
-                    scope.launch {
-                        val text = myInviteMessage(context) ?: return@launch
-                        val digits = number.filter { it.isDigit() }
-                        // WhatsApp's link needs the full international number; otherwise let the person choose the app.
-                        val intent = if (number.trim().startsWith("+") && digits.length >= 8)
-                            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(text)))
-                        else Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send your invite")
-                        runCatching { context.startActivity(intent) }.onFailure {
-                            com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it)
-                            Toast.makeText(context, "No app found to send it with.", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }) { Text("WhatsApp or other") }
-            },
+            shareLong = { scope.launch { shareMyInvite(context, longOnly = true) } },
         )
     }
+}
 
+/** Under the invite buttons: why invites can't work with Internet off, else how long the link lasts, and the long link. */
+@Composable
+internal fun InviteLinkNote(internetOn: Boolean, onLongLink: () -> Unit) {
+    if (!internetOn) Text("Invites need Internet on, for both of you.", fontSize = 13.sp, color = amberText())
+    else Text("The link works for 4 days. No signal where they are? Send the long link instead, it works for 7.",
+        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Send the long link", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.clickable(role = Role.Button, onClick = onLongLink).heightIn(min = 44.dp).padding(vertical = 12.dp))
+}
+
+/**
+ * "Not together yet?" card: share my invite link to any app, or pick one contact and text it to them.
+ * Only the legacy VerificationSheet (bitchat UI) still shows it; MoshGrid's Add a friend has the buttons on My code.
+ */
+@Composable
+fun InviteCard() {
+    val invite = rememberInviteActions()
+    AddCard(Icons.Outlined.Link, "Not together yet?", "They install MoshGrid, tap your link, you accept.") {
+        PillButton("Send invite link", primary = true, onClick = invite.share)
+        PillButton("Text a contact", primary = false, onClick = invite.textContact)
+        InviteLinkNote(MoshRuntime.prefs.internet, invite.shareLong)
+    }
+}
+
+/** "Text a contact": the picked contact's number gets my invite by text message, WhatsApp or another app. */
+@Composable
+private fun ContactInviteDialog(name: String, number: String, scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit) {
+    // [scope] outlives the dialog: the send runs after the dialog is gone.
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text("Invite $name") },
+        text = { Text("Your invite link goes in a message to $number. MoshGrid doesn't keep or send your contacts anywhere.") },
+        confirmButton = {
+            TextButton(onClick = {
+                onDone()
+                scope.launch {
+                    val text = myInviteMessage(context) ?: return@launch
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))
+                            .putExtra("sms_body", text))
+                    }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it); Toast.makeText(context, "No messaging app found.", Toast.LENGTH_SHORT).show() }
+                }
+            }) { Text("Text message") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                onDone()
+                scope.launch {
+                    val text = myInviteMessage(context) ?: return@launch
+                    val digits = number.filter { it.isDigit() }
+                    // WhatsApp's link needs the full international number; otherwise let the person choose the app.
+                    val intent = if (number.trim().startsWith("+") && digits.length >= 8)
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(text)))
+                    else Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send your invite")
+                    runCatching { context.startActivity(intent) }.onFailure {
+                        com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it)
+                        Toast.makeText(context, "No app found to send it with.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }) { Text("WhatsApp or other") }
+        },
+    )
 }
 
 /** "Stop my old invite links now", on What friends can see. */

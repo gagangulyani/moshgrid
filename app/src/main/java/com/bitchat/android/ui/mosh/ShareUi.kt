@@ -114,7 +114,7 @@ fun ShareTab(chatViewModel: ChatViewModel, onEditLinks: () -> Unit, onPeopleMet:
         }
         TwoWay("My code", "Scan", scanning) { scanning = it }
         Spacer(Modifier.height(12.dp))
-        if (scanning) ScanAnyCode(chatViewModel) { scanning = false }
+        if (scanning) ScanAnyCode(chatViewModel, onShowMine = { scanning = false })
         else MyCode(chatViewModel.nickname.collectAsState().value, onEditLinks, onPeopleMet)
     }
 }
@@ -242,7 +242,7 @@ private sealed interface Scan {
 @OptIn(ExperimentalPermissionsApi::class)
 /** One scanner for every MoshGrid code: friend codes, socials codes and invite links (board 4). */
 @Composable
-internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
+internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit, footer: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
     val cs = MaterialTheme.colorScheme
@@ -291,6 +291,7 @@ internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit) {
             }) { Text("Open phone settings", fontWeight = FontWeight.Bold) }
             TextButton(onClick = onShowMine) { Text("Show my code instead", fontWeight = FontWeight.Bold) }
         }
+        footer()
     }
     val done: () -> Unit = { result = null; round += 1 }
     when (val r = result) {

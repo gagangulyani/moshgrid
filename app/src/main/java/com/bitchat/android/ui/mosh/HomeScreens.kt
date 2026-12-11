@@ -335,7 +335,7 @@ fun ChatsHome(
                             Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(34.dp))
                         }
                         Text("No friends yet", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text("Add friends before you get separated. Stand within a few metres of each other.",
+                        Text("Add friends before you get separated: send them your link, or scan each other's code.",
                             color = cs.onSurfaceVariant, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Box(Modifier.padding(top = 8.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(cs.primary)
                             .clickable(role = Role.Button, onClick = onAddFriend).padding(horizontal = 28.dp),

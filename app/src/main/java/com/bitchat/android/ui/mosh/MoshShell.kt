@@ -68,7 +68,7 @@ import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.ui.ChatViewModel
 
 /** Pages opened from home (⋮ menu, network button, You), shown full screen with a back arrow. */
-private enum class Page { ADD_FRIEND, FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST }
+private enum class Page { FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST }
 
 /** How loud an in-app banner is: Help is solid red, problems are amber, the rest are plain tiles. */
 private enum class Tone { HELP, WARN, INFO }
@@ -89,10 +89,11 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     }
     var tab by remember { mutableStateOf(HomeTab.CHATS) }
     var page by remember { mutableStateOf<Page?>(null) }
-    // Friend code page: open on the scanner (true) or on my code. "What friends can see" returns to [whatFrom].
+    // Add a friend (1.8: one page, FRIEND_CODE): open on the scanner (true) or on my code. Back closes it, so you land
+    // where you opened it. "What friends can see" returns to [whatFrom].
     var codeScan by remember { mutableStateOf(false) }
     var whatFrom by remember { mutableStateOf<Page?>(null) }
-    val addFriend = { page = Page.ADD_FRIEND }
+    val addFriend = { codeScan = false; page = Page.FRIEND_CODE }
     // The one profile page, over everything (from Friends, a chat header or Find).
     var profileOpen by remember { mutableStateOf<String?>(null) }
     // Safety code page, over the profile.
@@ -237,12 +238,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 onDeleted = { groupInfo = false; groupOpen = null })
             groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupInfo = true },
                 onFind = { peer -> groupOpen = null; goFind(peer, false) })
-            page == Page.ADD_FRIEND -> MoshPage("Add a friend", { page = null }) {
-                AddFriendPage(onShowMyCode = { codeScan = false; page = Page.FRIEND_CODE },
-                    onScan = { codeScan = true; page = Page.FRIEND_CODE },
-                    onWhatShared = { whatFrom = Page.ADD_FRIEND; page = Page.WHAT_SHARED })
-            }
-            page == Page.FRIEND_CODE -> MoshPage("Add a friend", { page = Page.ADD_FRIEND }) {
+            page == Page.FRIEND_CODE -> MoshPage("Add a friend", { page = null }) {
                 FriendCodePage(chatViewModel, codeScan, onWhatShared = { whatFrom = Page.FRIEND_CODE; page = Page.WHAT_SHARED },
                     onSocials = { page = Page.SOCIALS })
             }
@@ -328,10 +324,11 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     if (turnOffAsk) TurnOffDialog { turnOffAsk = false }
     if (helpList) HelpListSheet(help, MoshRuntime.myLocation.collectAsState().value, clockNow,
         onFind = { peer -> helpList = false; goFind(peer, false) }, onDismiss = { helpList = false })
-    // Sheets that open over any screen: adding a friend by QR code, and a private chat.
-    if (showVerification) {
-        com.bitchat.android.ui.VerificationSheet(isPresented = true, onDismiss = chatViewModel::hideVerificationSheet, viewModel = chatViewModel)
+    // Anything asking for the old "Add a friend" sheet (bitchat's VerificationSheet) opens the one Add a friend page on Scan.
+    LaunchedEffect(showVerification) {
+        if (showVerification) { chatViewModel.hideVerificationSheet(); codeScan = true; page = Page.FRIEND_CODE }
     }
+    // Sheets that open over any screen: a private chat.
     openedCard?.let { card ->
         SocialsCardSheet(card, savedAt = null) { com.bitchat.android.mosh.MoshSocials.closeOpened() }
     }

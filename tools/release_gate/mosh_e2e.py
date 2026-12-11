@@ -869,7 +869,7 @@ def sc_friend_name_over_internet(r: Run):
 
 
 def sc_add_friend_invite(r: Run):
-    """1.6 Add a friend: not together (invite link, contact) and standing together (my code, scan); the link opens the share sheet."""
+    """1.8 Add a friend is one page: Share invite link above my code, Text a contact, Scan with paste; the link opens the share sheet."""
     p = r.a
     p.launch()
     p.tab("People")
@@ -878,27 +878,59 @@ def sc_add_friend_invite(r: Run):
     r.check("People tab: Add a friend, your crew, Swap socials", all(x in tx for x in ("Add a friend", "Your crew", "Swap socials"))
             and any(t.startswith("Help reaches") for t in tx), tx[:16])
     r.check("Add a friend opens", p.tap("Add a friend"))
-    time.sleep(1.5)
+    time.sleep(2)
     tx = p.texts()
-    r.check("Add a friend has both ways", all(x in tx for x in ("Not together yet?", "Standing together?", "Send invite link",
-                                                                "Text a contact", "Show my code", "Scan theirs")), tx[:16])
-    p.tap("Send invite link")
+    r.check("one page: share, my code, tabs", all(x in tx for x in ("Share invite link", "Your friend code", "FRIEND CODE", "My code", "Scan")), tx[:16])
+    r.check("no together / not together chooser", not any(x in t for t in tx for x in ("Standing together", "Not together yet")), tx[:16])
+    p.tap("Share invite link")
     sheet = lambda t: "Chooser" in t or "Resolver" in t or "intentresolver" in t.lower()
     wait(lambda: sheet(p.top_activity()), 10)
     top = p.top_activity()
     r.check("invite link opens the share sheet", sheet(top), top)
     p.sh("input keyevent 4"); time.sleep(1)
-    r.check("Show my code opens the friend code", p.tap("Show my code"))
-    time.sleep(2)
-    tx = p.texts()
-    r.check("friend code is shown", "Your friend code" in tx and "FRIEND CODE" in tx, tx[:12])
+    p.sh("input swipe 540 1600 540 600 300"); time.sleep(1)
+    r.check("Text a contact on the same page", "Text a contact" in p.texts(), p.texts()[:16])
     p.tap("Scan"); time.sleep(1.5)
     tx = p.texts()
     r.check("one scanner for every code", "Point at any MoshGrid code" in tx or "Camera not allowed" in tx, tx[:12])
-    p.tap("What can friends see?") if "What can friends see?" in tx else p.tap("My code")
-    for _ in range(3):
-        p.sh("input keyevent 4")
-        time.sleep(0.5)
+    if "Got a link? Paste it" not in tx:
+        p.sh("input swipe 540 1600 540 600 300"); time.sleep(1); tx = p.texts()
+    r.check("Scan offers paste", "Got a link? Paste it" in tx, tx[:12])
+    p.sh("input keyevent 4"); time.sleep(1.5)
+    tx = p.texts()
+    r.check("one Back returns to People", "Your crew" in tx and "Share invite link" not in tx, tx[:12])
+
+
+def sc_add_friend_one_screen(r: Run):
+    """W6.1: every way in (Chats button and ⋮, Find ⋮, People pill and scan icon, You's code tile) opens the same
+    Add a friend page with Share invite link, and one Back returns to where it was opened."""
+    p = r.a
+
+    def check(entry: str, opened: bool, back_ok, scan: bool = False):
+        time.sleep(2)
+        tx = p.texts()
+        want = ("Point at any MoshGrid code", "Camera not allowed") if scan else ("Share invite link",)
+        r.check(f"{entry}: opens Add a friend", opened and "Add a friend" in tx and "My code" in tx
+                and any(w in tx for w in want), tx[:14])
+        r.check(f"{entry}: no chooser page", not any("Standing together" in t or "Not together yet" in t for t in tx))
+        p.sh("input keyevent 4"); time.sleep(1.5)
+        tx = p.texts()
+        r.check(f"{entry}: Back returns to where it was opened", "Share invite link" not in tx and "My code" not in tx and back_ok(tx), tx[:14])
+
+    on_chats = lambda tx: "Search chats" in tx
+    p.launch(); p.tab("Chats"); time.sleep(1)
+    check("Chats button", p.tap("Add a friend", last=True), on_chats)
+    check("Chats menu", p.tap("More options") and p.tap("Add a friend", last=True), on_chats)
+    p.tab("Find"); time.sleep(1.5)
+    check("Find menu", p.tap("More options") and p.tap("Add a friend", last=True), lambda tx: "Find" in tx and "Search chats" not in tx)
+    p.tab("People"); time.sleep(1)
+    on_people = lambda tx: "Swap socials" in tx
+    check("People pill", p.tap("Add a friend"), on_people)
+    check("People scan icon", p.tap("Scan a code"), on_people, scan=True)
+    p.tab("You"); time.sleep(1)
+    check("You code tile", p.tap("Your name and friend code") or p.tap("Tap the circle to add a photo"),
+          lambda tx: "Friends and finding" in tx)
+    p.sh("input keyevent 4")
 
 
 def sc_clean_stop_no_report(r: Run):
@@ -1860,15 +1892,15 @@ def sc_broadcast_to_two(r: Run):
 
 
 def sc_invite_picture_share(r: Run):
-    """Smart network: Send invite link shares a PNG code picture plus the link text; the picture's QR is the same link."""
+    """Smart network: Share invite link shares a PNG code picture plus the link text; the picture's QR is the same link."""
     a = r.a
     a.launch(); a.tab("People"); time.sleep(1.5)
     a.tap("Add a friend"); time.sleep(1.5)
-    a.tap("Send invite link")
+    a.tap("Share invite link")
     sheet = lambda t: "Chooser" in t or "Resolver" in t or "intentresolver" in t.lower()
     wait(lambda: sheet(a.top_activity()), 10)
     top = a.top_activity()
-    r.check("Send invite link opens the share sheet", sheet(top), top)
+    r.check("Share invite link opens the share sheet", sheet(top), top)
     for _ in range(3):
         a.sh("input keyevent 4"); time.sleep(0.5)
     # The share sheet's own preview differs by Android version, so read what the app hands it.
@@ -2233,6 +2265,7 @@ SCENARIOS = {
     "share_and_report_ui": sc_share_and_report_ui,
     "friend_name_over_internet": sc_friend_name_over_internet,
     "add_friend_invite": sc_add_friend_invite,
+    "add_friend_one_screen": sc_add_friend_one_screen,
     "clean_stop_no_report": sc_clean_stop_no_report,
     "added_in_person": sc_added_in_person,
     "added_back_before_name": sc_added_back_before_name,
@@ -2394,7 +2427,7 @@ AREAS = [
     (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways"]),
     (("PreciseDistance", "WifiAwareController", "CloseRange"), ["wifi_distance_off"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),
-     ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "added_in_person",
+     ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "add_friend_one_screen", "added_in_person",
       "added_back_before_name", "remove_friend", "friend_name_over_internet", "invite_picture_share"]),
     (("Broadcast",), ["broadcast_to_two", "message_friends"]),
     (("Announcement",), ["announcement"]),
@@ -2402,6 +2435,7 @@ AREAS = [
     (("TurnOff", "BootCompleted", "MeshForegroundService", "BitchatApplication", "AppShutdown", "MainActivity"),
      ["turn_off_stays_off", "clean_stop_no_report"]),
     (("MoshShell", "HomeScreens", "Theme", "Safety", "About", "Report"), ["back_navigation", "safety_and_about", "share_and_report_ui"]),
+    (("PeopleScreen", "MoshShell", "ShareUi", "VerificationSheet"), ["add_friend_one_screen", "add_friend_invite"]),
 ]
 
 
