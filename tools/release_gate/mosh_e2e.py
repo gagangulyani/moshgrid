@@ -187,10 +187,12 @@ class Relay:
     def __init__(self, port: int, log: Path):
         self.port, self.log, self.proc = port, log, None
 
-    def start(self):
+    def start(self, no_ok: bool = False):
+        """[no_ok]: a relay that keeps the socket open but drops every event without an OK."""
         if self.proc and self.proc.poll() is None:
             return
-        self.proc = subprocess.Popen([sys.executable, str(REPO / "tools/release_gate/local_relay.py"), "--port", str(self.port)],
+        self.proc = subprocess.Popen([sys.executable, str(REPO / "tools/release_gate/local_relay.py"), "--port", str(self.port)]
+                                     + (["--no-ok"] if no_ok else []),
                                      stdout=open(self.log, "a"), stderr=subprocess.STDOUT)
         time.sleep(2)
         # A relay left over from an earlier run keeps the port: then stopping "ours" stops nothing.
@@ -1943,6 +1945,48 @@ def sc_retry_after_reconnect(r: Run):
         a.bluetooth(True)
 
 
+def sc_internet_not_answering(r: Run):
+    """1.8: the relay stays connected but never answers: the Network page says "Internet is slow here" and a
+    1:1 message still reaches the friend over Bluetooth."""
+    a, b = r.a, r.b
+
+    def order():
+        return a.hook("route_state", peer=b.peer_id).get("order", [])
+    if not wait(lambda: (lambda o: o if o[:1] == ["BLUETOOTH"] else None)(order()), 120, 5):
+        r.skip("internet not answering", f"A never listed B over Bluetooth (no Bluetooth link between these devices): {order()}")
+        return
+    r.relay.stop()
+    r.relay.start(no_ok=True)
+    try:
+        r.check("A reconnects to the silent relay", wait(a.online, 120))
+        # Gift wraps go to the relay only when Bluetooth can't take them: two unanswered ones mark it "not answering".
+        a.bluetooth(False)
+        open_chat(a, b)
+        for i in (1, 2):
+            a.tap("Message"); a.type_text(f"e2eslow{i}{run_token()}"); time.sleep(0.5); a.tap("Send"); time.sleep(2)
+        a.sh("input keyevent 4")
+        time.sleep(20)  # 8 s per missed OK, two in a row
+
+        def slow():
+            open_you_page(a, "Network")
+            tx = a.texts()
+            a.sh("input keyevent 4")
+            return "Internet is slow here" in tx
+        r.check("Network page says Internet is slow here", wait(slow, 90, 10))
+        a.bluetooth(True)
+        text = f"e2eslowbt{run_token()}"
+        r.check("B is back on Bluetooth", wait(lambda: order()[:1] == ["BLUETOOTH"], 120, 5), order())
+        open_chat(a, b)
+        a.tap("Message"); a.type_text(text); time.sleep(0.5); a.tap("Send")
+        a.sh("input keyevent 4")
+        # The relay drops everything, so Bluetooth is the only way this can arrive.
+        r.check("B gets the message over Bluetooth", wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 120))
+    finally:
+        a.bluetooth(True)
+        r.relay.stop()
+        r.relay.start()
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -1998,6 +2042,7 @@ SCENARIOS = {
     "fallback_to_internet": sc_fallback_to_internet,
     "send_again_no_duplicate": sc_send_again_no_duplicate,
     "retry_after_reconnect": sc_retry_after_reconnect,
+    "internet_not_answering": sc_internet_not_answering,
     "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
     "broadcast_to_two": sc_broadcast_to_two,  # adds synthetic demo friends too
     "wipe": sc_wipe,                     # destructive, needs mesh_lab setup afterwards
@@ -2108,7 +2153,7 @@ AREAS = [
      ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_walk_direction", "notification_opens_find"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
-      "internet_switch", "send_again_no_duplicate", "retry_after_reconnect"]),
+      "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),
     (("MessageInfo",), ["message_status", "send_again_no_duplicate"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
      ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues"]),

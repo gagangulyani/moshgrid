@@ -6,6 +6,9 @@ matching subscriptions. Emulators reach it at ws://10.0.2.2:<port>. Stop the pro
 relay outage; events stored before the stop are lost, like a relay that dropped them.
 
     python3 tools/release_gate/local_relay.py --port 7777
+
+--no-ok plays a relay on a crowded network: the socket stays open and subscriptions work, but every
+EVENT is dropped without an OK, so nothing sent through it arrives and the app marks it "not answering".
 """
 import argparse
 import asyncio
@@ -15,6 +18,7 @@ import websockets
 
 EVENTS = []          # stored events, oldest first
 SUBS = {}            # (websocket, sub_id) -> list of filters
+NO_OK = False        # --no-ok: drop every EVENT, never answer OK
 
 
 def matches(ev, f):
@@ -46,6 +50,9 @@ async def handle(ws):
             kind = msg[0] if msg else None
             if kind == "EVENT" and len(msg) >= 2:
                 ev = msg[1]
+                if NO_OK:
+                    print(f"event kind={ev.get('kind')} dropped (--no-ok)", flush=True)
+                    continue
                 if not any(e["id"] == ev["id"] for e in EVENTS):
                     EVENTS.append(ev)
                     for (sock, sub_id), filters in list(SUBS.items()):
@@ -81,4 +88,7 @@ async def main(port):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=7777)
-    asyncio.run(main(parser.parse_args().port))
+    parser.add_argument("--no-ok", action="store_true", help="drop every EVENT and never send OK (a relay that stops answering)")
+    args = parser.parse_args()
+    NO_OK = args.no_ok
+    asyncio.run(main(args.port))
