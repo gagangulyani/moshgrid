@@ -47,7 +47,9 @@ enum class NoisePayloadType(val value: UByte) {
     /** Close-range Find: ask a friend's phone to flash, its answer, or stop (docs/MOSH_FIND_CLOSE.md). */
     FIND_FLASH(0x51u),
     /** Find: "I'm coming to find you, stay put", the answer, found, or stop (docs/MOSH_FIND_CLOSE.md). */
-    FIND_SESSION(0x52u);
+    FIND_SESSION(0x52u),
+    /** Delete one of my 1:1 text messages on the friend's phone too (docs/MOSH_DELETE.md). 1.7.x phones drop it. */
+    MESSAGE_DELETE(0x53u);
 
 
     companion object {

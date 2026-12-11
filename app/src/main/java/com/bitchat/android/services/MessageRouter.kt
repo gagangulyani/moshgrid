@@ -128,8 +128,16 @@ class MessageRouter private constructor(
     // Called with the messageID of queued messages that expired or were evicted
     var onMessageExpired: ((String) -> Unit)? = null
 
+    // One "delete for everyone" request: (payload, mesh peer ID or null, Nostr target) -> left the phone on some path
+    internal var deleteSend: (com.bitchat.android.model.NoisePayload, String?, String) -> Boolean = { payload, meshTarget, nostrTarget ->
+        val viaMesh = meshTarget != null && isReady(mesh, meshTarget) && mesh.sendMoshPayload(payload, meshTarget)
+        val viaNet = canSendViaNostr(nostrTarget) && nostr.sendMoshPayload(payload, nostrTarget)
+        viaMesh || viaNet
+    }
+
     init {
         runCatching { outbox.restore(store.load()) }.onFailure { Log.w(TAG, "Outbox could not be loaded: ${it.message}") }
+        MessageDeletes.init(context)
         startOutboxScheduler()
     }
 
@@ -147,6 +155,8 @@ class MessageRouter private constructor(
 
     /** The friend's phone has [messageID] (first Delivered or Read): stop retrying it. */
     internal fun onConfirmed(messageID: String) {
+        // A delete for everyone is acked like a message, under its own id.
+        MessageDeletes.confirmed(messageID)
         val before = outbox.size
         val ms = outbox.confirmed(messageID)
         ms?.let { com.bitchat.android.mosh.monitor.Counters.shared.inc(Outbox.bucket(it)) }
@@ -166,6 +176,43 @@ class MessageRouter private constructor(
 
     /** Hook for "Turn off MoshGrid": time spent off does not count against a message's 24 h. */
     fun extendDeadlines(offMs: Long) { outbox.extendDeadlines(offMs); persist() }
+
+    /**
+     * "Delete for everyone" on my 1:1 text message [targetID] (docs/MOSH_DELETE.md): stop sending it if it is
+     * still waiting here, then send the delete under its own id (Bluetooth and internet), retried until the
+     * friend's phone acks it, capped ([DeleteOutbox]). False when this message already has a delete.
+     */
+    fun deleteForEveryone(targetID: String, toPeerID: String): Boolean = synchronized(this) {
+        val conversationID = ContactDirectory.canonicalConversationId(toPeerID)
+        outbox.forget(setOf(targetID))
+        persist()
+        if (!MessageDeletes.queue(java.util.UUID.randomUUID().toString().uppercase(), targetID, conversationID)) return false
+        sendDueDeletes(conversationID)
+        true
+    }
+
+    /** Sends every due delete of one conversation (or all when null); marks the ones out of tries. */
+    @Synchronized
+    private fun sendDueDeletes(conversationID: String?) {
+        val deletes = MessageDeletes.outbox
+        var changed = deletes.takeGivenUp().onEach {
+            com.bitchat.android.mosh.monitor.Counters.shared.inc("delete_gave_up")
+        }.isNotEmpty()
+        deletes.due()
+            .filter { conversationID == null || it.conversationId.equals(conversationID, ignoreCase = true) }
+            .forEach { due ->
+                val resolution = ContactDirectory.resolve(due.conversationId)
+                val meshTarget = resolution.meshPeerID ?: due.conversationId.takeIf { ContactIdentityResolver.isMeshPeerId(it) }
+                val payload = com.bitchat.android.mosh.MoshCodec.encode(
+                    com.bitchat.android.mosh.MessageDelete(due.deleteId, due.targetId, clock()))
+                if (runCatching { deleteSend(payload, meshTarget, resolution.noiseKeyHex ?: due.conversationId) }.getOrDefault(false)) {
+                    deletes.sent(due.deleteId)
+                    com.bitchat.android.mosh.monitor.Counters.shared.inc("delete_sent")
+                    changed = true
+                }
+            }
+        if (changed) MessageDeletes.persist()
+    }
 
     // Listener for favorites changes to flush outbox when npub mapping appears/changes
     private val favoriteListener = object: com.bitchat.android.favorites.FavoritesChangeListener {
@@ -332,6 +379,8 @@ class MessageRouter private constructor(
         val conversationID = ContactDirectory.canonicalConversationId(peerID)
         outbox.trigger(conversationID)
         sendDue(conversationID)
+        MessageDeletes.outbox.trigger(conversationID)
+        sendDueDeletes(conversationID)
     }
 
     /** Gave up on [messageID] (24 h passed, or dropped to make room): show it as not sent. */
@@ -406,11 +455,15 @@ class MessageRouter private constructor(
         }
         val healthy = internetHealthy()
         val changes = networkChanges()
-        if ((healthy && !lastInternetHealthy) || changes != lastNetworkChanges) outbox.trigger(null)
+        if ((healthy && !lastInternetHealthy) || changes != lastNetworkChanges) {
+            outbox.trigger(null)
+            MessageDeletes.outbox.trigger(null)
+        }
         lastInternetHealthy = healthy
         lastNetworkChanges = changes
 
         sendDue(null)
+        sendDueDeletes(null)
 
         val waiting = outbox.conversations()
         retryState.keys.removeAll { key -> waiting.none { it.equals(key, ignoreCase = true) } }

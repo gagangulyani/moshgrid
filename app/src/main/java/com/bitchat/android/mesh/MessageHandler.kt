@@ -248,6 +248,15 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                         com.bitchat.android.mosh.MoshInvites.onMeshInvite(appContext, if (proven) invite.noiseKeyHex else "", invite)
                     }
                 }
+                // MoshGrid 1.8: the friend deletes one of their messages here too (docs/MOSH_DELETE.md). Applied only
+                // to a message this same Noise session's owner wrote; acked with DELIVERED for the delete's own id.
+                com.bitchat.android.model.NoisePayloadType.MESSAGE_DELETE -> {
+                    val delete = com.bitchat.android.mosh.MoshCodec.decode(noisePayload) as? com.bitchat.android.mosh.MessageDelete
+                    if (delete != null && com.bitchat.android.services.MessageDeletes.onReceived(
+                            appContext, com.bitchat.android.services.ContactDirectory.canonicalConversationId(peerID), delete)) {
+                        sendDeliveryAck(delete.deleteId, peerID)
+                    }
+                }
                 com.bitchat.android.model.NoisePayloadType.LOCATION,
                 com.bitchat.android.model.NoisePayloadType.MEETING_POINT,
                 com.bitchat.android.model.NoisePayloadType.HELP,

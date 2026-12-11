@@ -33,6 +33,12 @@ object AppStateStore {
     val peers: StateFlow<List<String>> = _peers.asStateFlow()
 
     // Public mesh timeline messages (non-channel)
+    /**
+     * 1.8 delete for everyone: true when the sender deleted this incoming message before it got here
+     * (MessageDeletes sets it). The message is then dropped and marked seen.
+     */
+    @Volatile var deletedBeforeArrival: ((messageID: String, conversationID: String) -> Boolean)? = null
+
     private val _publicMessages = MutableStateFlow<List<BitchatMessage>>(emptyList())
     val publicMessages: StateFlow<List<BitchatMessage>> = _publicMessages.asStateFlow()
 
@@ -282,6 +288,13 @@ object AppStateStore {
             if (seenMessageIds.contains(msg.id) || !reservedPrivateMessageIds.add(msg.id)) {
                 return false
             }
+            // Only someone else's message: my own carry my peer ID, never the chat's.
+            val from = msg.senderPeerID?.let(ContactDirectory::canonicalConversationId)
+            if (from != null && deletedBeforeArrival?.invoke(msg.id, from) == true) {
+                reservedPrivateMessageIds.remove(msg.id)
+                seenMessageIds.add(msg.id)
+                return false
+            }
             privateMessagePersistence(peerID, msg, forceRead)
         }
         val repository = persistence.repository
@@ -423,6 +436,33 @@ object AppStateStore {
             list.forEach { m -> if (m.id in messageIDs) m.deliveryStatus?.let { out[m.id] = it } }
         }
         return out
+    }
+
+    /** One private message by id: from memory, else from the encrypted store (closed chats aren't in memory). */
+    suspend fun findPrivateMessage(messageID: String): BitchatMessage? {
+        val inMemory = synchronized(this) {
+            _privateMessages.value.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == messageID } }
+        }
+        return inMemory ?: conversationRepository?.findMessageAndWait(messageID)
+    }
+
+    /**
+     * Replaces the text of one private message on this phone, in memory and on disk; its place, time and
+     * status stay (1.8 delete for everyone). True when it was found in either.
+     */
+    suspend fun replacePrivateMessageContent(messageID: String, content: String): Boolean {
+        var changed = false
+        val repository = synchronized(this) {
+            if (privateConversationWritesSuspended) return false
+            val updated = _privateMessages.value.mapValues { (_, list) ->
+                if (list.none { it.id == messageID }) list
+                else list.map { if (it.id == messageID) it.copy(content = content).also { changed = true } else it }
+            }
+            if (changed) _privateMessages.value = updated
+            conversationRepository
+        }
+        val stored = repository?.replaceContentAndWait(messageID, content) ?: false
+        return stored || changed
     }
 
     fun hasSeenMessage(messageID: String): Boolean = synchronized(this) {

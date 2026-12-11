@@ -1651,6 +1651,8 @@ class ChatViewModel(
             // The outbox keeps unsent message text on disk: wipe it even if no router was created.
             if (com.bitchat.android.services.MessageRouter.tryGetInstance()?.clearAll() == false) wipeComplete = false
             if (!com.bitchat.android.services.SecureOutboxStore.wipe(getApplication())) wipeComplete = false
+            // 1.8 delete for everyone: my waiting deletes and early deletes name chats and message ids.
+            if (!com.bitchat.android.services.MessageDeletes.wipe(getApplication())) wipeComplete = false
         } catch (_: Exception) {
             wipeComplete = false
         }

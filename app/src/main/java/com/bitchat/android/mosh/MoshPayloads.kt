@@ -52,7 +52,10 @@ data class GroupRoster(
     val members: List<GroupMember>,
 ) : MoshPayload
 
-/** A group message. [kind] [GroupMessage.TEXT] carries [text]; [GroupMessage.LEFT] says the sender left. */
+/**
+ * A group message. [kind] [GroupMessage.TEXT] carries [text]; [GroupMessage.LEFT] says the sender left;
+ * [GroupMessage.DELETE] (1.8) deletes the sender's own message whose id is [text] (docs/MOSH_DELETE.md).
+ */
 data class GroupMessage(
     val groupId: String,
     val messageId: String,
@@ -60,8 +63,19 @@ data class GroupMessage(
     val text: String,
     val sentAtMs: Long,
 ) : MoshPayload {
-    companion object { const val TEXT = 0; const val LEFT = 1 }
+    companion object {
+        const val TEXT = 0; const val LEFT = 1; const val DELETE = 2
+        /** Never on the wire: how a group message deleted for everyone is kept on this phone (no text). */
+        const val DELETED = 3
+    }
 }
+
+/**
+ * 1.8: "delete for everyone" in a 1:1 chat. [deleteId] is this request's own id (the receiver acks it with
+ * DELIVERED); [targetId] is the id of my text message to delete. The receiver applies it only to a message
+ * that the same sender wrote. See docs/MOSH_DELETE.md.
+ */
+data class MessageDelete(val deleteId: String, val targetId: String, val atMs: Long) : MoshPayload
 
 /** Tells the sender of [messageId] that it arrived ([read] false) or was seen ([read] true). */
 data class GroupReceipt(val groupId: String, val messageId: String, val read: Boolean, val atMs: Long) : MoshPayload
@@ -225,6 +239,10 @@ object MoshCodec {
                 out.str(p.sessionId); out.writeByte(p.kind); out.writeLong(p.atMs)
                 NoisePayloadType.FIND_SESSION
             }
+            is MessageDelete -> {
+                out.str(p.deleteId); out.str(p.targetId); out.writeLong(p.atMs)
+                NoisePayloadType.MESSAGE_DELETE
+            }
         }
         out.flush()
         return NoisePayload(type, bytes.toByteArray())
@@ -267,6 +285,7 @@ object MoshCodec {
                     input.readUnsignedByte(), input.str(), input.readLong())
                 NoisePayloadType.FIND_FLASH -> FindFlash(input.str(), input.readUnsignedByte(), input.readInt(), input.readLong())
                 NoisePayloadType.FIND_SESSION -> FindSession(input.str(), input.readUnsignedByte(), input.readLong())
+                NoisePayloadType.MESSAGE_DELETE -> MessageDelete(input.str(), input.str(), input.readLong())
                 NoisePayloadType.PROFILE_PHOTO -> {
                     val at = input.readLong(); val len = input.readUnsignedShort()
                     if (len > MAX_PHOTO_BYTES) null else { val b = ByteArray(len); input.readFully(b); ProfilePhoto(at, b) }
@@ -283,7 +302,7 @@ object MoshCodec {
         type == NoisePayloadType.MEETING_POINT || type == NoisePayloadType.HELP || type == NoisePayloadType.HELP_CANCEL ||
         type == NoisePayloadType.PROFILE_PHOTO || type == NoisePayloadType.FRIEND_INVITE || isGroupType(type) ||
         type == NoisePayloadType.MEDIA_CHUNK || type == NoisePayloadType.RING || type == NoisePayloadType.ANNOUNCE ||
-        type == NoisePayloadType.FIND_FLASH || type == NoisePayloadType.FIND_SESSION
+        type == NoisePayloadType.FIND_FLASH || type == NoisePayloadType.FIND_SESSION || type == NoisePayloadType.MESSAGE_DELETE
 
     fun isGroupType(type: NoisePayloadType): Boolean = type == NoisePayloadType.GROUP_ROSTER ||
         type == NoisePayloadType.GROUP_MESSAGE || type == NoisePayloadType.GROUP_RECEIPT
@@ -307,7 +326,11 @@ object MoshCodec {
             p.members.map { it.noiseKeyHex }.toSet().size == p.members.size &&
             p.members.any { it.noiseKeyHex == p.creatorKeyHex }
         is GroupMessage -> validId(p.groupId) && validId(p.messageId) && fits(p.text, MAX_GROUP_TEXT_BYTES) &&
-            when (p.kind) { GroupMessage.TEXT -> p.text.isNotBlank(); GroupMessage.LEFT -> p.text.isEmpty(); else -> false }
+            when (p.kind) {
+                GroupMessage.TEXT -> p.text.isNotBlank(); GroupMessage.LEFT -> p.text.isEmpty()
+                GroupMessage.DELETE -> validId(p.text) && p.text != p.messageId
+                else -> false
+            }
         is GroupReceipt -> validId(p.groupId) && validId(p.messageId)
         is FriendInvite -> (p.kind == FriendInvite.REQUEST || p.kind == FriendInvite.ACCEPT ||
             (p.kind == FriendInvite.ADDED && p.token.all { it == 0.toByte() }) ||
@@ -319,6 +342,7 @@ object MoshCodec {
         is FindFlash -> validId(p.flashId) && p.kind in FindFlash.ASK..FindFlash.NOT_NOW && p.atMs > 0 &&
             (p.color in FindFlash.PALETTE || (p.color == 0 && (p.kind == FindFlash.STOP || p.kind == FindFlash.NOT_NOW)))
         is FindSession -> validId(p.sessionId) && p.kind in FindSession.START..FindSession.RECEIVED && p.atMs > 0
+        is MessageDelete -> validId(p.deleteId) && validId(p.targetId) && p.deleteId != p.targetId && p.atMs > 0
         // A JPEG starts FF D8 FF. Whether it really decodes to a small square is checked before it is kept.
         is ProfilePhoto -> p.updatedAtMs > 0 && p.jpeg.size <= MAX_PHOTO_BYTES && (p.jpeg.isEmpty() ||
             (p.jpeg.size >= 3 && p.jpeg[0] == 0xFF.toByte() && p.jpeg[1] == 0xD8.toByte() && p.jpeg[2] == 0xFF.toByte()))

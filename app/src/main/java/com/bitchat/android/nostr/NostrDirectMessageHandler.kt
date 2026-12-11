@@ -299,6 +299,15 @@ class NostrDirectMessageHandler(
                 (com.bitchat.android.mosh.MoshCodec.decode(payload) as? com.bitchat.android.mosh.FriendInvite)
                     ?.let { com.bitchat.android.mosh.MoshInvites.onReceived(application, senderPubkey, it) }
             }
+            NoisePayloadType.MESSAGE_DELETE -> {
+                // MoshGrid 1.8: the sender deletes one of their messages here too (docs/MOSH_DELETE.md). The
+                // seal's signer decides whose chat it is; applied only to a message they wrote. Every copy is
+                // acked (a lost ack would otherwise leave the sender retrying until its cap).
+                val delete = com.bitchat.android.mosh.MoshCodec.decode(payload) as? com.bitchat.android.mosh.MessageDelete ?: return
+                if (com.bitchat.android.services.MessageDeletes.onReceived(application, conversationID, delete)) {
+                    NostrTransport.getInstance(application).sendDeliveryAckGeohash(delete.deleteId, senderPubkey, recipientIdentity)
+                }
+            }
             NoisePayloadType.LOCATION,
             NoisePayloadType.MEETING_POINT,
             NoisePayloadType.HELP,

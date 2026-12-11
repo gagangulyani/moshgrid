@@ -25,6 +25,7 @@ fun MoshPayload.madeAtMs(): Long = when (this) {
     is Ring -> atMs
     is FindFlash -> atMs
     is FindSession -> atMs
+    is MessageDelete -> atMs
 }
 
 class FriendStateStore(
@@ -102,7 +103,7 @@ class FriendStateStore(
             }
             is MeetingPoint -> setMeetingRecord(p, own = false)
             // Groups have their own store (MoshGroups); they never reach this one.
-            is GroupRoster, is GroupMessage, is GroupReceipt, is ProfilePhoto, is FriendInvite, is Ring, is FindFlash, is FindSession -> return HelpChange.NONE
+            is GroupRoster, is GroupMessage, is GroupReceipt, is ProfilePhoto, is FriendInvite, is Ring, is FindFlash, is FindSession, is MessageDelete -> return HelpChange.NONE
             is HelpAlert -> {
                 saveSnapshot()
                 if (p.alertId in cancelledHelp) return HelpChange.NONE

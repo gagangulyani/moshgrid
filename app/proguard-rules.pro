@@ -44,3 +44,7 @@
 -keep class com.bitchat.android.mosh.VenueRegistry$VenueFile { <fields>; <init>(...); }
 # MoshGrid 1.8: the saved outbox of unconfirmed messages (Gson, explicit @SerializedName names).
 -keep class com.bitchat.android.services.OutboxRecord { <fields>; <init>(...); }
+# MoshGrid 1.8: saved "delete for everyone" requests and early deletes (Gson, explicit @SerializedName names).
+-keep class com.bitchat.android.services.DeleteRecord { <fields>; <init>(...); }
+-keep class com.bitchat.android.services.EarlyDeleteRecord { <fields>; <init>(...); }
+-keep class com.bitchat.android.services.DeleteBookRecord { <fields>; <init>(...); }

@@ -187,6 +187,26 @@ class ConversationRepository internal constructor(
             }
         }
 
+    /** One stored message by id, or null (1.8 delete for everyone: checking who wrote it). */
+    suspend fun findMessageAndWait(messageID: String): BitchatMessage? = withContext(dispatcher) {
+        try {
+            database.findMessage(messageID)
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to read private message: ${error.message}")
+            null
+        }
+    }
+
+    /** Replaces one stored message's text; its id, place, time and status stay. False when it isn't stored. */
+    suspend fun replaceContentAndWait(messageID: String, content: String): Boolean = withContext(dispatcher) {
+        try {
+            database.replaceContent(messageID, content)
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to replace private message: ${error.message}")
+            false
+        }
+    }
+
     fun updateDeliveryStatus(messageID: String, status: DeliveryStatus) {
         scope.launch {
             try {
@@ -885,6 +905,30 @@ internal class ConversationDatabase(
         }
         return out
     }
+
+    fun findMessage(messageID: String): BitchatMessage? = readableDatabase.rawQuery(
+        "SELECT ${MESSAGE_COLUMNS.joinToString(",")} FROM private_messages WHERE message_id = ?",
+        arrayOf(messageID)
+    ).use { cursor -> if (cursor.moveToFirst()) cursor.toMessage() else null }
+
+    fun replaceContent(messageID: String, content: String): Boolean =
+        writableDatabase.inTransaction {
+            val current = rawQuery(
+                "SELECT ${MESSAGE_COLUMNS.joinToString(",")} FROM private_messages WHERE message_id = ?",
+                arrayOf(messageID)
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.toMessage() else null }
+                ?: return@inTransaction false
+            update(
+                "private_messages",
+                ContentValues().apply {
+                    put("payload_ciphertext", encryptMessagePayload(current.copy(content = content)))
+                    // Older rows may still hold readable copies in the version 1 columns.
+                    scrubLegacyPayloadColumns(this)
+                },
+                "message_id = ?",
+                arrayOf(messageID)
+            ) > 0
+        }
 
     fun updateDeliveryStatus(messageID: String, status: DeliveryStatus) {
         val db = writableDatabase
