@@ -88,8 +88,10 @@ or 24 hours pass (`Outbox.TTL_MS`). Photos, voice and files are not in it (see N
   with fixed `@SerializedName` names). After a restart every saved message is due at once. The
   router starts with the mesh service, so this does not wait for the chat screen.
   Panic wipe and "Erase everything" delete it. Deleting a chat, or a message "for me", stops its tries.
-- Timers use the wall clock (the outbox outlives a reboot). `Outbox.extendDeadlines` is the hook
-  for "Turn off": time spent off does not count against the 24 h.
+- Timers use the wall clock (the outbox outlives a reboot). "Turn off MoshGrid" (`TurnOff`) keeps
+  the outbox on disk and runs nothing while off; Turn on moves every saved deadline by the time spent
+  off (`MessageRouter.extendSavedDeadlines`, before the router starts), so time off does not count
+  against the 24 h.
 - Counters (names only, no IDs): `dm_sent_<path>` per copy, `dm_sent_both` per try that went on a
   nearby path and the internet at once, `dm_delivered_10s|30s|2m|late`
   (time from the first send to the receipt), `dm_expired`.

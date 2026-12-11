@@ -2048,6 +2048,47 @@ def sc_internet_not_answering(r: Run):
         r.relay.start()
 
 
+def sc_turn_off_stays_off(r: Run):
+    """Turn off MoshGrid: no service after a kill, a boot broadcast or reopening the app; Turn on brings it back."""
+    p = r.a
+
+    def service_running() -> bool:
+        return "MeshForegroundService" in p.sh(f"dumpsys activity services {PKG}")
+
+    try:
+        p.launch()
+        r.check("mesh service running before", wait(service_running, 30, 2))
+        p.tab("Chats")
+        r.check("Chats menu opens", p.tap("More options"))
+        r.check("menu has Turn off MoshGrid", p.tap("Turn off MoshGrid"))
+        tx = p.texts()
+        r.check("asks first, in plain words", "Turn off MoshGrid?" in tx and any("nothing runs in the background" in t for t in tx), tx[:12])
+        r.check("Turn off is tapped", p.tap("Turn off"))
+        r.check("service gone after Turn off", wait(lambda: not service_running(), 15, 1))
+        r.check("no MoshGrid notification left", wait(lambda: f"pkg={PKG}" not in p.sh("dumpsys notification --noredact"), 10, 1))
+        p.sh(f"am kill {PKG}")
+        out = p.sh(f"am broadcast -a android.intent.action.BOOT_COMPLETED -p {PKG}")
+        if "Permission Denial" in out or "SecurityException" in out:
+            r.skip("boot broadcast leaves it off", "shell may not send BOOT_COMPLETED on this device (needs adb root)")
+        else:
+            time.sleep(5)
+            r.check("boot broadcast leaves it off", not service_running())
+        p.launch()
+        time.sleep(3)
+        tx = p.texts()
+        r.check("opening the app shows MoshGrid is off", "MoshGrid is off" in tx and "Turn on" in tx, tx[:12])
+        r.check("opening the app starts nothing", not service_running())
+        r.check("Turn on is tapped", p.tap("Turn on"))
+        r.check("service back after Turn on", wait(service_running, 30, 2))
+        r.check("home is back after Turn on", wait(lambda: "Find" in p.texts(), 20, 2))
+    finally:
+        # Never leave A off for the scenarios after this one.
+        if "MoshGrid is off" in p.texts() or not service_running():
+            p.launch()
+            p.tap("Turn on")
+            wait(service_running, 30, 2)
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -2105,6 +2146,7 @@ SCENARIOS = {
     "send_again_no_duplicate": sc_send_again_no_duplicate,
     "retry_after_reconnect": sc_retry_after_reconnect,
     "internet_not_answering": sc_internet_not_answering,
+    "turn_off_stays_off": sc_turn_off_stays_off,
     "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
     "broadcast_to_two": sc_broadcast_to_two,  # adds synthetic demo friends too
     "wipe": sc_wipe,                     # destructive, needs mesh_lab setup afterwards
@@ -2225,6 +2267,8 @@ AREAS = [
     (("Broadcast",), ["broadcast_to_two", "message_friends"]),
     (("Announcement",), ["announcement"]),
     (("Wipe", "Erase"), ["wipe"]),
+    (("TurnOff", "BootCompleted", "MeshForegroundService", "BitchatApplication", "AppShutdown", "MainActivity"),
+     ["turn_off_stays_off", "clean_stop_no_report"]),
     (("MoshShell", "HomeScreens", "Theme", "Safety", "About", "Report"), ["back_navigation", "safety_and_about", "share_and_report_ui"]),
 ]
 
