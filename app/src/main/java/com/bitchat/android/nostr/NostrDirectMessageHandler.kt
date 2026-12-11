@@ -167,7 +167,7 @@ class NostrDirectMessageHandler(
                 val message = BitchatMessage(
                     id = pm.messageID,
                     sender = senderNickname,
-                    content = pm.content,
+                    content = com.bitchat.android.mosh.DeletedMessage.cleanIncoming(pm.content),
                     timestamp = timestamp,
                     isRelay = false,
                     isPrivate = true,

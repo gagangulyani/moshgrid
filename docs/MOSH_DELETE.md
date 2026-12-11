@@ -52,7 +52,9 @@ the wire: it is how a deleted message is kept on the phone. Golden vector in `Me
   to the same chat as the requester. My own messages in that chat, or anyone else's, are refused (no
   ack). Applied: the stored text is replaced by a fixed mark (`DeletedMessage.MARK`, starts with a
   NUL that can't be typed); the row keeps its id, place, time and status, and old plain columns are
-  scrubbed. A repeat is acked and changes nothing.
+  scrubbed. A repeat is acked and changes nothing. A friend can't fake it: incoming 1:1 text (Bluetooth
+  and internet) has its leading NULs dropped before it is stored (`DeletedMessage.cleanIncoming`), and
+  only private rows can read as deleted.
 - **Group** (`GroupStore.applyDelete`): the target must be the same member's text message in that group.
   It becomes kind 3 with no text, in place; the delete itself is kept (hidden) next to it.
 - **Late copies** of the original (relay copy after a Bluetooth delete): 1:1, the row still holds the

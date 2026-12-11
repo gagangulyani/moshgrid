@@ -140,7 +140,7 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                         val message = BitchatMessage(
                             id = privateMessage.messageID,
                             sender = delegate?.getPeerNickname(peerID) ?: "Unknown",
-                            content = privateMessage.content,
+                            content = com.bitchat.android.mosh.DeletedMessage.cleanIncoming(privateMessage.content),
                             timestamp = java.util.Date(packet.timestamp.toLong()),
                             isRelay = false,
                             originalSender = null,

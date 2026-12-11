@@ -260,6 +260,18 @@ class NostrDirectMessageHandlerTest {
         assertEquals(emptyList<String>(), AppStateStore.privateMessages.value.values.flatten().map { it.id })
     }
 
+    @Test
+    fun `an internet message whose text is the deleted mark arrives as plain text`() {
+        val seenStore = mock<SeenMessageStore>()
+        whenever(seenStore.hasBeenReadLocally(any())).thenReturn(false)
+        val h = harness(seenStore, content = com.bitchat.android.mosh.DeletedMessage.MARK)
+        h.deliver("forged-mark")
+        waitForMessage(h.state, "forged-mark")
+        val m = h.state.getPrivateChatsValue().values.flatten().single { it.id == "forged-mark" }
+        org.junit.Assert.assertFalse(com.bitchat.android.mosh.DeletedMessage.isDeleted(m))
+        org.junit.Assert.assertFalse(m.content.startsWith("\u0000"))
+    }
+
     private class Harness(
         val state: ChatState,
         val messageManager: MessageManager,
@@ -271,7 +283,8 @@ class NostrDirectMessageHandlerTest {
     private fun harness(
         seenStore: SeenMessageStore,
         sender: NostrIdentity = NostrIdentity.generate(),
-        recipient: NostrIdentity = NostrIdentity.generate()
+        recipient: NostrIdentity = NostrIdentity.generate(),
+        content: String = "synthetic"
     ): Harness {
         val application = RuntimeEnvironment.getApplication()
         val state = ChatState(scope).apply { setNickname("recipient") }
@@ -298,7 +311,7 @@ class NostrDirectMessageHandlerTest {
         return Harness(state, messageManager, sender, recipient) { id ->
             handler.onGiftWrap(
                 privateMessageGiftWrap(
-                    content = requireNotNull(NostrEmbeddedBitChat.encodePMForNostrNoRecipient(content = "synthetic", messageID = id)),
+                    content = requireNotNull(NostrEmbeddedBitChat.encodePMForNostrNoRecipient(content = content, messageID = id)),
                     sender = sender,
                     recipient = recipient,
                     rumorCreatedAt = now - 60,

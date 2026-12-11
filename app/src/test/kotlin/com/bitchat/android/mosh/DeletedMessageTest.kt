@@ -44,4 +44,14 @@ class DeletedMessageTest {
     @Test fun `the mark can't be typed`() {
         assertTrue(DeletedMessage.MARK.startsWith("\u0000"))
     }
+
+    @Test fun `incoming text can't carry the deleted mark`() {
+        assertEquals("moshgrid:deleted", DeletedMessage.cleanIncoming(DeletedMessage.MARK))
+        assertEquals("hi", DeletedMessage.cleanIncoming("\u0000\u0000hi"))
+        assertEquals("on my way", DeletedMessage.cleanIncoming("on my way"))
+    }
+
+    @Test fun `only a private message can read as deleted`() {
+        assertFalse(DeletedMessage.isDeleted(m(content = DeletedMessage.MARK, private = false)))
+    }
 }

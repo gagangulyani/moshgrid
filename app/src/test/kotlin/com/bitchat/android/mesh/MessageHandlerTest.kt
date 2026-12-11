@@ -465,6 +465,21 @@ class MessageHandlerTest {
     }
 
     @Test
+    fun `a private message whose text is the deleted mark arrives as plain text, not as a deleted bubble`() = runBlocking {
+        val pm = com.bitchat.android.model.PrivateMessagePacket("forged-1", com.bitchat.android.mosh.DeletedMessage.MARK)
+        val plaintext = NoisePayload(NoisePayloadType.PRIVATE_MESSAGE, requireNotNull(pm.encode())).encode()
+        whenever(delegate.hasNoiseSession(peerID)).thenReturn(true)
+        whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(NoiseDecryptionResult(plaintext, authenticatedSession))
+
+        handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link"))
+
+        val captor = org.mockito.kotlin.argumentCaptor<com.bitchat.android.model.BitchatMessage>()
+        verify(delegate).onMessageReceived(captor.capture())
+        assertFalse(com.bitchat.android.mosh.DeletedMessage.isDeleted(captor.firstValue))
+        assertFalse(captor.firstValue.content.startsWith("\u0000"))
+    }
+
+    @Test
     fun `decrypt failures without an established session never reset`() = runBlocking {
         whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(null)
         whenever(delegate.hasNoiseSession(peerID)).thenReturn(false)

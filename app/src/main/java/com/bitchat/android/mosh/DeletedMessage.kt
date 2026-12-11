@@ -12,7 +12,13 @@ object DeletedMessage {
     /** Stored instead of the text. Starts with a NUL, which the message box can't type. */
     const val MARK = "\u0000moshgrid:deleted"
 
-    fun isDeleted(m: BitchatMessage): Boolean = m.content == MARK
+    fun isDeleted(m: BitchatMessage): Boolean = m.isPrivate && m.content == MARK
+
+    /**
+     * A friend's incoming 1:1 text, before it is stored: leading NULs are dropped, so their text can never
+     * equal [MARK] and show as a fake "deleted" bubble. Groups don't need it (deleted = kind 3, not text).
+     */
+    fun cleanIncoming(text: String): String = text.trimStart('\u0000')
 
     fun text(mine: Boolean): String = if (mine) "You deleted this message" else "This message was deleted"
 
