@@ -235,13 +235,18 @@ fun FindScreen(
                     ?: venues.firstOrNull().takeIf { pins.isEmpty() && openOn == null }
                 var fitRequest by remember { mutableIntStateOf(0) }
                 var streetFailed by remember { mutableStateOf(false) }
+                // The saved-map fallback after a failed live map failed too.
+                var savedFailed by remember { mutableStateOf(false) }
                 val internet = MoshRuntime.prefs.internet
                 // A failed load is tried again when signal comes back or Internet is switched (it used to stick).
                 val online = com.bitchat.android.mosh.TakeOver.isOnline(context)
-                LaunchedEffect(online, internet) { streetFailed = false }
+                LaunchedEffect(online, internet) { streetFailed = false; savedFailed = false }
                 // A saved map draws with no signal wherever the map is (not only around a pin); half-saved ones don't count.
                 val savedHere = com.bitchat.android.mosh.MapChoice.covers(pins.map { it.lat to it.lon }, saved)
-                val streetMap = com.bitchat.android.mosh.MapChoice.streetMap(venue != null, streetFailed, internet, saved)
+                // The live map failed: a saved map covering the people (or the view) is used instead of "No map".
+                val savedCoversView = com.bitchat.android.mosh.MapChoice.coversView(pins.map { it.lat to it.lon }, openOn, saved)
+                val streetMap = com.bitchat.android.mosh.MapChoice.streetMap(venue != null, streetFailed, internet, saved,
+                    savedCoversView, savedFailed)
                 val markers = mapMarkers(friends, locations, me, meeting, help.filterValues { !HelpRepeater.isLocationUnknown(it) },
                     now, MEETING, ME)
                 var mapPick by remember { mutableStateOf<String?>(null) }
@@ -256,11 +261,13 @@ fun FindScreen(
                 val picked = markers.firstOrNull { it.id == mapPick }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     VenueMap(venue = venue, pins = pins, markers = markers, picked = mapPick, fitRequest = fitRequest, openOn = openOn,
-                        recenter = recenter, me = me, streetMap = streetMap, focusOn = focusOn, onFocused = { focusOn = null },
+                        recenter = recenter, me = me, streetMap = streetMap, fromSaved = streetFailed && streetMap,
+                        focusOn = focusOn, onFocused = { focusOn = null },
                         // Light street map only when it can really load: from a saved light copy, or online.
                         lightStreetOk = pins.any { com.bitchat.android.mosh.SavedMapPairs.lightCovers(saved.map { m -> m.box to m.lightReady }, it.lat, it.lon) } ||
                             (internet && !savedHere && com.bitchat.android.mosh.TakeOver.isOnline(context)),
-                        onStreetMapFailed = { if (venue == null) streetFailed = true }, onLongPress = { longPress = it },
+                        onStreetMapFailed = { if (venue == null) { if (streetFailed) savedFailed = true else streetFailed = true } },
+                        onLongPress = { longPress = it },
                         onMarkerTap = { mapPick = it }, onMapTap = { mapPick = null })
                     if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
                     else if (streetMap && !internet && pins.isNotEmpty() && !savedHere)
@@ -902,7 +909,7 @@ private fun buildPins(
 
 @Composable
 private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, openOn: com.bitchat.android.mosh.GeoBox?, recenter: Int,
-                     me: LocationUpdate?, streetMap: Boolean, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
+                     me: LocationUpdate?, streetMap: Boolean, fromSaved: Boolean = false, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
                      focusOn: LatLng? = null, onFocused: () -> Unit = {}, lightStreetOk: Boolean = false,
                      onMarkerTap: (String) -> Unit, onMapTap: () -> Unit) {
     val context = LocalContext.current
@@ -986,11 +993,12 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     }
 
     // Built-in venue maps never touch the network. Elsewhere, with Internet on, street tiles come from OpenFreeMap.
-    LaunchedEffect(map, streetMap, light, lightStreetOk) {
+    // [fromSaved]: the live map failed and a saved map covers the view: load again, with the style it was saved with.
+    LaunchedEffect(map, streetMap, light, lightStreetOk, fromSaved) {
         val m = map ?: return@LaunchedEffect
         styleReady = null
         // Light theme: light street map online; a saved (offline) map was saved with the dark style, so it stays dark.
-        val street = if (light && lightStreetOk) com.bitchat.android.mosh.OfflineMaps.STREET_STYLE_LIGHT else STREET_STYLE
+        val street = if (light && lightStreetOk && !fromSaved) com.bitchat.android.mosh.OfflineMaps.STREET_STYLE_LIGHT else STREET_STYLE
         val builder = if (streetMap) Style.Builder().fromUri(street) else Style.Builder().fromJson(baseStyle(light))
         m.setStyle(builder) { style ->
             style.addSource(GeoJsonSource("pins"))

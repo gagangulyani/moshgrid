@@ -52,8 +52,26 @@ object MapChoice {
      * The street map loads online, or from any finished saved map: a saved map draws wherever the camera
      * goes, not only when a pin is inside it (with no GPS fix and nobody located, it never drew before).
      */
-    fun streetMap(venueShown: Boolean, failed: Boolean, internet: Boolean, maps: List<SavedMap>): Boolean =
-        !venueShown && !failed && (internet || usable(maps).isNotEmpty())
+    fun streetMap(
+        venueShown: Boolean,
+        failed: Boolean,
+        internet: Boolean,
+        maps: List<SavedMap>,
+        savedCoversView: Boolean = false,
+        savedFailed: Boolean = false,
+    ): Boolean = !venueShown && when {
+        // The live map failed: a finished saved map that covers the people (or the view) is drawn instead,
+        // unless loading it failed too.
+        failed -> savedCoversView && !savedFailed && usable(maps).isNotEmpty()
+        else -> internet || usable(maps).isNotEmpty()
+    }
+
+    /**
+     * A finished saved map covers what Find shows: one of the [points] (me, friends, meeting point), or,
+     * with nobody located, the saved map the view opens on ([openOn]).
+     */
+    fun coversView(points: List<Pair<Double, Double>>, openOn: GeoBox?, maps: List<SavedMap>): Boolean =
+        if (points.isNotEmpty()) covers(points, maps) else openOn != null && usable(maps).any { it.box == openOn }
 
     /** True if a finished saved map covers one of the points. */
     fun covers(points: List<Pair<Double, Double>>, maps: List<SavedMap>): Boolean =

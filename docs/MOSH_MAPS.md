@@ -15,7 +15,11 @@ Find's map has three sources, picked in this order:
    Internet is on.
 
 If none of these apply, the map says so and points to the compass and to Offline maps. A street
-map that failed to load is tried again when the phone comes back online or Internet is switched.
+map that failed to load is tried again when the phone comes back online or Internet is switched. If
+the live map fails and a finished saved map covers someone on the map (me, a friend, the meeting
+point), or, with nobody located, is the map the view opened on, the map loads again from that saved
+map (dark style) instead of saying "No map" (`MapChoice.coversView`, `MapChoice.streetMap`); only if
+that fails too does the "No map" card show.
 
 ## Tile address (1.8)
 

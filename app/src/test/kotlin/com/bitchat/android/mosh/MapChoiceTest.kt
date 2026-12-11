@@ -65,4 +65,21 @@ class MapChoiceTest {
         assertEquals("offline_map_other_error", MapChoice.errorEvent("weird reason!"))
         assertTrue(MoshMonitor.isFailure(MapChoice.errorEvent("REASON_SERVER")))
     }
+
+    @Test
+    fun `when the live map fails, a finished saved map covering the people or the view is used instead`() {
+        val people = listOf(0.5 to 0.25)
+        // Covered: falls back to the saved map instead of "No map".
+        assertTrue(MapChoice.coversView(people, openOn = null, maps = listOf(map(here))))
+        assertTrue(MapChoice.streetMap(venueShown = false, failed = true, internet = true, maps = listOf(map(here)), savedCoversView = true))
+        // Nobody located: the map opens on the newest saved map, so that counts as the view.
+        assertTrue(MapChoice.coversView(emptyList(), openOn = here, maps = listOf(map(here))))
+        // Not covered, half-saved, or the saved map failed too: "No map".
+        assertFalse(MapChoice.coversView(people, openOn = null, maps = listOf(map(other))))
+        assertFalse(MapChoice.coversView(people, openOn = null, maps = listOf(map(here, percent = 40))))
+        assertFalse(MapChoice.streetMap(venueShown = false, failed = true, internet = true, maps = listOf(map(other)), savedCoversView = false))
+        assertFalse(MapChoice.streetMap(venueShown = false, failed = true, internet = true, maps = listOf(map(here)),
+            savedCoversView = true, savedFailed = true))
+        assertFalse(MapChoice.streetMap(venueShown = true, failed = true, internet = true, maps = listOf(map(here)), savedCoversView = true))
+    }
 }
