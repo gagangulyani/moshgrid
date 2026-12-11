@@ -1156,10 +1156,18 @@ private fun FindingView(
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
         // 1.8 (reverses 1.7.9, plan default): one line on how the ask is doing and their answer.
-        if (ask != null) {
-            Text(com.bitchat.android.mosh.FindSessionBook.statusLine(name, ask, now), fontSize = 15.sp,
-                color = if (flood) androidx.compose.material3.LocalContentColor.current else soft,
-                maxLines = 1, modifier = Modifier.padding(start = 56.dp, end = 16.dp))
+        // The search outlives this page, so it is stopped here (or from the "Finding <name>" notification).
+        if (ask != null && peerID != null) {
+            Row(Modifier.fillMaxWidth().padding(start = 56.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(com.bitchat.android.mosh.FindSessionBook.statusLine(name, ask, now), fontSize = 15.sp,
+                    color = if (flood) androidx.compose.material3.LocalContentColor.current else soft,
+                    maxLines = 1, modifier = Modifier.weight(1f))
+                if (ask.state != com.bitchat.android.mosh.FindSessionBook.Mine.NOT_NOW) {
+                    androidx.compose.material3.TextButton(onClick = {
+                        com.bitchat.android.mosh.MoshFindSession.stopSeeking(context, peerID); onBack()
+                    }) { Text("Stop finding") }
+                }
+            }
         }
         when {
             closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() },

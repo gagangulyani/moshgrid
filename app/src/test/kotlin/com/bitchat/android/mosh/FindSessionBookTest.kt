@@ -50,9 +50,13 @@ class FindSessionBookTest {
         assertEquals(FindSessionBook.Ask.IGNORE, book.onAsk(jo, s(FindSession.START, id = "s9")))
     }
 
-    @Test fun `an ask unanswered for two minutes can no longer be accepted`() {
+    // 1.8: the ask lives as long as their search can (15 min), not 2 min, with no repeat needed.
+    @Test fun `an ask can be accepted for the length of a search, not after`() {
         book.onAsk(jo, s(FindSession.START))
         now += RingBook.FRESH_MS + 1
+        assertEquals("s1", book.pendingAsk(jo))
+        assertEquals(now - RingBook.FRESH_MS - 1 + FindSessionBook.MAX_MS, book.askUntil(jo))
+        now += FindSessionBook.MAX_MS
         assertNull(book.accept(jo))
     }
 
@@ -79,7 +83,7 @@ class FindSessionBookTest {
         book.decline(jo)
         assertNull(book.pendingAsk(jo))
         book.onAsk(jo, s(FindSession.START, id = "s2"))
-        now += RingBook.FRESH_MS + 1
+        now += FindSessionBook.MAX_MS
         assertNull(book.pendingAsk(jo))
     }
 
@@ -107,8 +111,10 @@ class FindSessionBookTest {
 
     @Test fun `a repeated start keeps the ask answerable without alerting again`() {
         assertEquals(FindSessionBook.Ask.ALERT, book.onAsk(jo, s(FindSession.START)))
+        val until = book.askUntil(jo)
         now += RingBook.FRESH_MS + 1
         assertEquals(FindSessionBook.Ask.REPEAT, book.onAsk(jo, s(FindSession.START)))
+        assertEquals(until, book.askUntil(jo))
         assertEquals("s1", book.accept(jo)?.sessionId)
     }
 

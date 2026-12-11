@@ -1411,7 +1411,7 @@ def sc_find_stay_put(r: Run):
 def sc_find_alert_resend(r: Run):
     """1.8 (W3): A's first ask to B is lost (debug hook drops it) and A leaves the Finding page at once. B still gets
     "A is coming to find you" from a later copy, A's page shows the alert reached B, B is alerted once, and only
-    Stop on A's "Finding B" notification takes B's alert away."""
+    A's "Stop finding" takes B's alert away. B's alert outlives the 2-minute ring while A searches."""
     a, b = r.a, r.b
     ask = f"{a.name} is coming to find you"
     def b_asked():
@@ -1426,6 +1426,7 @@ def sc_find_alert_resend(r: Run):
         r.check("A has the Finding B notification", f"Finding {b.name}" in a.sh("dumpsys notification --noredact"))
         # Internet copies go at most once a minute (Bluetooth is off here): the next one leaves ~60 s after the first.
         r.check("B is asked although the first ask was lost", wait(b_asked, 120, 3))
+        asked_at = time.time()
         r.check("A learns the alert reached B", wait(lambda: a.hook("session_state", peer=b.peer_id).get("reached") is True, 60, 3),
                 a.hook("session_state", peer=b.peer_id))
         sends = a.hook("session_state", peer=b.peer_id).get("sends")
@@ -1433,11 +1434,13 @@ def sc_find_alert_resend(r: Run):
         r.check("A stops resending once B confirmed", a.hook("session_state", peer=b.peer_id).get("sends") == sends,
                 (sends, a.hook("session_state", peer=b.peer_id)))
         r.check("B's alert is still there (leaving the page sent no stop)", b_asked())
+        # 1.8: the alert outlives the 2-minute ring while A still searches (it calms to a quiet notification).
+        time.sleep(max(0.0, 130 - (time.time() - asked_at)))
+        r.check("B's alert is still there after 2 minutes", b_asked())
         open_find_on(a, b)
         r.check("A's page says the alert reached B", wait(lambda: f"Alert reached {b.name}'s phone" in a.texts(), 10, 1), a.texts()[:10])
-        a.sh("input keyevent 4"); time.sleep(1)
-        a.hook("session_stop", peer=b.peer_id)
-        # Quickly: the alert would also time out by itself 2 minutes after it showed.
+        r.check("A taps Stop finding", a.tap("Stop finding"))
+        r.check("A's Finding page closes", wait(lambda: "Stop finding" not in a.texts(), 10, 1))
         r.check("Stop takes B's alert away", wait(lambda: not b_asked(), 20, 2))
         r.check("A's Finding B notification is gone", f"Finding {b.name}" not in a.sh("dumpsys notification --noredact"))
     finally:

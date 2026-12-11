@@ -107,7 +107,7 @@ object MoshFindSession {
         when (s.kind) {
             FindSession.START -> when (book.onAsk(from, s)) {
                 // One alert per search; every copy (also a repeat) says "got it", so their phone stops resending.
-                FindSessionBook.Ask.ALERT -> { notifyAsk(context, from); received(from, s) }
+                FindSessionBook.Ask.ALERT -> { notifyAsk(context, from); received(from, s); calmLater(context, from, s.sessionId) }
                 FindSessionBook.Ask.REPEAT -> received(from, s)
                 FindSessionBook.Ask.IGNORE -> {}
             }
@@ -179,7 +179,9 @@ object MoshFindSession {
 
     private fun NotificationManagerCompat.cancelStaying() = activeNotifications.filter { it.id and 0xFFFFF000.toInt() == STAY_BASE }.forEach { cancel(it.id) }
 
-    private fun pace() = LocationSharer.beFoundUntil(maxOf(book.beingFoundUntil(), book.findingUntil()))
+    // Fast fixes only while I stay put for someone. As the seeker, Find on screen already asks for them
+    // (LocationSharer.findOpen); a search running with Find closed uses the normal rate (1.8, battery).
+    private fun pace() = LocationSharer.beFoundUntil(book.beingFoundUntil())
 
     private fun publish() { _mine.value = MoshRuntime.friends.friends().mapNotNull { f -> book.mine(f.peerID)?.let { f.peerID to it } }.toMap() }
 
@@ -206,10 +208,24 @@ object MoshFindSession {
      * 1.7.7: rings like a call (user: "give them a ringing that a friend is looking for you"), full screen with
      * Stay here / Not now. Same rules as a light-up ask: rings off, or this friend silenced, gives a quiet one.
      */
-    private fun notifyAsk(context: Context, from: String) {
+    /**
+     * 1.8: the ask stays until their stop, 15 minutes, or my answer/swipe. A loud one rings for 2 minutes
+     * ([RingBook.FRESH_MS], as before), then stays as a quiet notification.
+     */
+    private fun calmLater(context: Context, from: String, sessionId: String) {
+        scope.launch {
+            delay(RingBook.FRESH_MS)
+            synchronized(this@MoshFindSession) {
+                val showing = runCatching { NotificationManagerCompat.from(context).activeNotifications.any { it.id == askId(from) } }.getOrDefault(false)
+                if (showing && book.pendingAsk(from) == sessionId) notifyAsk(context, from, calm = true)
+            }
+        }
+    }
+
+    private fun notifyAsk(context: Context, from: String, calm: Boolean = false) {
         val name = nameOf(from)
         val id = askId(from)
-        val loud = MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
+        val loud = !calm && MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
         val n = NotificationCompat.Builder(context, if (loud) ensureCallChannel(context) else ensureChannel(context))
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$name is coming to find you")
@@ -219,7 +235,8 @@ object MoshFindSession {
             .setCategory(if (loud) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(if (loud) TakeOver.pending(context, TakeOver.KIND_SEEK, from, id) else openFind(context, from, id))
             .setAutoCancel(true)
-            .setTimeoutAfter(RingBook.FRESH_MS)
+            .setOnlyAlertOnce(calm)
+            .setTimeoutAfter((book.askUntil(from) - System.currentTimeMillis()).coerceAtLeast(1L))
             .addAction(NotificationCompat.Action(0, "Stay here", action(context, from, ACTION_STAY, id)))
             .addAction(NotificationCompat.Action(0, "Not now", action(context, from, ACTION_NOT_NOW, id + 1)))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

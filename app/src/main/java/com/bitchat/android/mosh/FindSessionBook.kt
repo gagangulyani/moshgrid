@@ -24,6 +24,8 @@ class FindSessionBook(private val clock: () -> Long) {
     data class Send(val peer: String, val session: FindSession, val withInternet: Boolean)
 
     private val asks = HashMap<String, FindSession>()
+    /** When each waiting ask alerted me: it stays answerable for [MAX_MS] from then (1.8; was 2 min). */
+    private val askedAt = HashMap<String, Long>()
     private val active = HashMap<String, Pair<FindSession, Long>>()   // seeker -> (search, until)
     private val seen = LinkedHashSet<String>()
     private val ended = LinkedHashSet<String>()
@@ -31,17 +33,14 @@ class FindSessionBook(private val clock: () -> Long) {
 
     /**
      * [Ask.ALERT] when this start should prompt "Jo is coming to find you" (once per search). A late copy is
-     * checked before the search counts as seen, so a fresh copy of it still alerts (1.8). A repeat of the ask
-     * still waiting keeps it answerable (the seeker sends a fresh time with each copy).
+     * checked before the search counts as seen, so a fresh copy of it still alerts (1.8). A repeat alerts nothing
+     * and changes nothing: the ask already lasts as long as their search can.
      */
     @Synchronized fun onAsk(from: String, s: FindSession): Ask {
         val key = "$from/${s.sessionId}"
         if (key in ended || !RingBook.isFresh(s.atMs, clock())) return Ask.IGNORE
-        if (!add(seen, key)) {
-            if (asks[from]?.sessionId == s.sessionId) asks[from] = s
-            return Ask.REPEAT
-        }
-        asks[from] = s
+        if (!add(seen, key)) return Ask.REPEAT
+        asks[from] = s; askedAt[from] = clock()
         return Ask.ALERT
     }
 
@@ -49,7 +48,8 @@ class FindSessionBook(private val clock: () -> Long) {
     @Synchronized fun isAsk(from: String, sessionId: String): Boolean = asks[from]?.sessionId == sessionId
 
     @Synchronized fun accept(from: String): FindSession? {
-        val s = asks.remove(from)?.takeIf { RingBook.isFresh(it.atMs, clock()) } ?: return null
+        val s = pending(from); asks.remove(from)
+        if (s == null) return null
         active[from] = s to clock() + MAX_MS
         return s
     }
@@ -57,7 +57,12 @@ class FindSessionBook(private val clock: () -> Long) {
     @Synchronized fun decline(from: String): FindSession? = asks.remove(from)
 
     /** The id of [from]'s ask still waiting for my answer (the ringing screen shows only then), or null. */
-    @Synchronized fun pendingAsk(from: String): String? = asks[from]?.takeIf { RingBook.isFresh(it.atMs, clock()) }?.sessionId
+    @Synchronized fun pendingAsk(from: String): String? = pending(from)?.sessionId
+
+    /** Until when [from]'s waiting ask lasts (0: none), for its notification. */
+    @Synchronized fun askUntil(from: String): Long = if (from in asks) (askedAt[from] ?: 0L) + MAX_MS else 0L
+
+    private fun pending(from: String): FindSession? = asks[from]?.takeIf { clock() < (askedAt[from] ?: 0L) + MAX_MS }
 
     /** I'm staying put for [from] right now. */
     @Synchronized fun isFindingMe(from: String): Boolean { expire(); return from in active }
@@ -118,9 +123,6 @@ class FindSessionBook(private val clock: () -> Long) {
         return gone
     }
 
-    /** When my latest running search ends (0: none). */
-    @Synchronized fun findingUntil(): Long =
-        mine.values.filter { it.state != Mine.NOT_NOW }.maxOfOrNull { it.startedAtMs + MAX_MS } ?: 0L
 
     @Synchronized fun mine(peer: String): Mine? = mine[peer]
 
@@ -130,7 +132,7 @@ class FindSessionBook(private val clock: () -> Long) {
     @Synchronized fun finding(): List<String> = mine.filterValues { it.state != Mine.NOT_NOW }.keys.toList()
 
     /** Panic wipe: forget both sides. */
-    @Synchronized fun clear() { asks.clear(); active.clear(); seen.clear(); ended.clear(); mine.clear() }
+    @Synchronized fun clear() { asks.clear(); askedAt.clear(); active.clear(); seen.clear(); ended.clear(); mine.clear() }
 
     private fun expire() { val now = clock(); active.entries.removeAll { it.value.second <= now } }
 
