@@ -1991,14 +1991,23 @@ fun PrivateChatSheet(
                             name = displayName,
                             sendAgain = { m -> viewModel.sendAgain(peerID, m) },
                         )
-                    ) { MessagesList(
+                    ) {
+                    // 1.8: scrolled up, a button jumps back to the latest with the count of new messages below.
+                    var jumpAnchor by remember(peerID) { mutableStateOf<String?>(null) }
+                    val myPeerIdForJump = viewModel.meshServiceFacade.myPeerID
+                    val newBelow = remember(messages, jumpAnchor) {
+                        com.bitchat.android.mosh.JumpToLatest.newBelow(
+                            messages.map { it.id to (it.sender == nickname || it.senderPeerID == myPeerIdForJump) }, jumpAnchor)
+                    }
+                    Box(Modifier.weight(1f)) {
+                    MessagesList(
                         messages = messages,
                         currentUserNickname = nickname,
                         meshService = viewModel.meshServiceFacade,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                         conversationKey = "dm:$peerID",
                         forceScrollToBottom = forceScrollToBottom,
-                        onScrolledUpChanged = { isUp -> isScrolledUp = isUp },
+                        onScrolledUpChanged = { isUp -> isScrolledUp = isUp; jumpAnchor = if (isUp) messages.lastOrNull()?.id else null },
                         onNicknameClick = { /* handle mention */ },
                         onMessageLongPress = { m ->
                             if (m.sender != "system") {
@@ -2010,6 +2019,10 @@ fun PrivateChatSheet(
                         onImageClick = { _, all, index -> viewer = all to index },
                         onReply = { m -> if (m.sender != "system" && !com.bitchat.android.mosh.DeletedMessage.isDeleted(m)) replyTo = m },
                     )
+                    com.bitchat.android.ui.mosh.JumpToLatestButton(isScrolledUp, newBelow,
+                        onClick = { forceScrollToBottom = !forceScrollToBottom },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp))
+                    }
                     actionFor?.let { m ->
                         val mine = m.sender == nickname || m.senderPeerID == viewModel.meshServiceFacade.myPeerID
                         val actions = LocalChatPeerActions.current

@@ -1257,6 +1257,30 @@ def sc_mute_chat(r: Run):
     r.check("after unmuting the message notifies again", wait(lambda: notified(back_text), 120, 3))
 
 
+def sc_jump_to_latest(r: Run):
+    """1.8 (W5.4): scrolled up in a 1:1 chat, new messages don't move the list; a round button says how many came
+    in below and jumps back to the latest."""
+    a, b = r.a, r.b
+    tok = run_token()
+    for i in range(30):
+        b.hook("dm_send_routed", peer=a.peer_id, content=f"e2ejump{tok} {i}", msg_id=f"e2ejump{tok}-{i}")
+    r.check("A gets 30 messages", wait(lambda: a.hook("dm_has", contains=f"e2ejump{tok} 29").get("has") is True, 180))
+    open_chat(a, b)
+    for _ in range(3):
+        a.sh("input swipe 540 700 540 1700 300"); time.sleep(0.5)
+    time.sleep(1)
+    r.check("scrolled up, the jump button shows", "Jump to latest" in a.texts(), a.texts()[-8:])
+    for i in (30, 31):
+        b.hook("dm_send_routed", peer=a.peer_id, content=f"e2ejump{tok} {i}", msg_id=f"e2ejump{tok}-{i}")
+    r.check("A gets 2 more", wait(lambda: a.hook("dm_has", contains=f"e2ejump{tok} 31").get("has") is True, 120))
+    r.check("the button counts them", wait(lambda: "2 new messages. Jump to latest" in a.texts(), 10), a.texts()[-8:])
+    r.check("the list didn't jump while reading", f"e2ejump{tok} 31" not in " ".join(a.texts()))
+    r.check("tapping it jumps to the latest", a.tap("2 new messages. Jump to latest") and
+            wait(lambda: f"e2ejump{tok} 31" in " ".join(a.texts()), 5))
+    r.check("the button goes at the latest", not any("Jump to latest" in t for t in a.texts()))
+    a.sh("input keyevent 4")
+
+
 def _home_chats(p):
     p.launch()
     p.tap("Chats")
@@ -2421,6 +2445,7 @@ SCENARIOS = {
     "ring_in_use": sc_ring_in_use,
     "unread_counts": sc_unread_counts,
     "mute_chat": sc_mute_chat,
+    "jump_to_latest": sc_jump_to_latest,
     "site_shots": sc_site_shots,
     "find_flash": sc_find_flash,
     "find_found": sc_find_found,
@@ -2555,7 +2580,9 @@ AREAS = [
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
                                             "chat_page", "message_status", "unread_counts", "photo_over_internet", "voice_over_internet",
-                                            "send_again_no_duplicate", "clear_and_delete_chat", "delete_for_everyone"]),
+                                            "send_again_no_duplicate", "clear_and_delete_chat", "delete_for_everyone",
+                                            "jump_to_latest"]),
+    (("JumpToLatest",), ["jump_to_latest", "group_both_ways"]),
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "message_status", "receiver_offline"]),
     (("Group",), ["group_both_ways", "group_ring", "group_compass"]),

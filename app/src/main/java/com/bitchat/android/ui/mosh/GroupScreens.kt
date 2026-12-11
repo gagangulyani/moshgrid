@@ -227,7 +227,24 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         val i = shown.indexOfFirst { it.fromKeyHex + it.id == key }
         if (i >= 0) jumpScope.launch { list.animateScrollToItem(i) }
     }
-    LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
+    // 1.8: follow new messages only while at the end (or after I send); reading older ones isn't interrupted, and a
+    // button jumps back with the count of new messages below.
+    val atEnd by remember { androidx.compose.runtime.derivedStateOf {
+        com.bitchat.android.mosh.JumpToLatest.atEnd(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1, list.layoutInfo.totalItemsCount)
+    } }
+    var follow by remember(groupId) { mutableStateOf(true) }
+    var jumpAnchor by remember(groupId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(atEnd) { follow = atEnd; jumpAnchor = if (atEnd) null else shown.lastOrNull()?.let { it.fromKeyHex + it.id } }
+    var opened by remember(groupId) { mutableStateOf(false) }
+    LaunchedEffect(shown.size) {
+        if (shown.isEmpty()) return@LaunchedEffect
+        // Opening the chat lands on the latest at once (no long animated scroll through the history).
+        if (!opened) { list.scrollToItem(shown.size - 1); opened = true }
+        else if (follow || shown.last().fromKeyHex == me) list.animateScrollToItem(shown.size - 1)
+    }
+    val newBelow = remember(shown, jumpAnchor) {
+        com.bitchat.android.mosh.JumpToLatest.newBelow(shown.map { (it.fromKeyHex + it.id) to (it.fromKeyHex == me) }, jumpAnchor)
+    }
 
     Column(Modifier.fillMaxSize().background(cs.background).imePadding()) {
         GroupTopBar(onBack) {
@@ -290,6 +307,9 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         }
         FloatingDayPill(list, topAtMs = { list.layoutInfo.visibleItemsInfo.minOfOrNull { it.index }?.let { shown.getOrNull(it)?.sentAtMs } },
             modifier = Modifier.align(Alignment.TopCenter))
+        JumpToLatestButton(!atEnd && shown.isNotEmpty(), newBelow,
+            onClick = { jumpScope.launch { list.animateScrollToItem(shown.size - 1) } },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp))
         }
         if (g.closed) {
             Text("You're not in this group any more.", color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
