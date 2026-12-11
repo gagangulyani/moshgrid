@@ -55,7 +55,8 @@ class MeshForegroundService : Service() {
                         // BOOT_COMPLETED replayed when a stopped app is next started). That must
                         // not crash the app; the next activity start or tick retries.
                         Log.w("MeshForegroundService", "Foreground start refused: ${e.javaClass.simpleName}")
-                        com.bitchat.android.mosh.MoshMonitor.event(context, "service_start_blocked")
+                        // With the exception: its type and stack say which start-up path Android refused.
+                        com.bitchat.android.mosh.MoshMonitor.event(context, "service_start_blocked", e = e)
                         false
                     } catch (_: SecurityException) {
                         Log.i("MeshForegroundService", "Foreground service permission no longer available")
