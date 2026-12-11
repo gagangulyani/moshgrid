@@ -174,6 +174,10 @@ private data class ChatRow(
     val isGroup: Boolean = false,
     val sender: String? = null,
     val noiseKeyHex: String = "",
+    /** Has messages on this phone (a deleted chat comes back with one). */
+    val hasMessages: Boolean = false,
+    /** [com.bitchat.android.mosh.HiddenChats] key, for Delete chat. */
+    val hideKey: String = "",
 )
 
 /** Home: MoshGrid title, network button, ⋮ menu, search, one row per friend, and the add-friend button. */
@@ -206,6 +210,8 @@ fun ChatsHome(
     // Long-pressed chat (WhatsApp-style actions) and the action waiting for a yes.
     var held by remember { mutableStateOf<ChatRow?>(null) }
     var confirm by remember { mutableStateOf<Pair<ChatRow, String>?>(null) }
+    // 1.8: chats deleted from this list; each comes back with a new message.
+    val hidden by chatViewModel.hiddenChats.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     val groups by com.bitchat.android.mosh.MoshGroups.store.groups.collectAsState()
@@ -221,11 +227,14 @@ fun ChatsHome(
         return System.currentTimeMillis() - l.takenAtMs < 600_000 && com.bitchat.android.mosh.distanceM(m.lat, m.lon, l.lat, l.lon) <= 200
     }
     val shown = rows.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+        .filter { com.bitchat.android.mosh.HiddenChats.shown(it.hideKey, it.hasMessages, hidden, searching = query.isNotBlank()) }
         .filter { when (chip) { 1 -> it.unread > 0; 2 -> !it.isGroup && isClose(it.peerID); 3 -> it.isGroup; else -> true } }
 
     val highlightKey = justAdded?.takeIf { com.bitchat.android.mosh.JustAdded.current() != null }?.noiseKeyHex
     LaunchedEffect(justAdded?.seq) {
         if (justAdded == null) return@LaunchedEffect
+        // Added again after I deleted our chat: show it.
+        justAdded?.noiseKeyHex?.let { chatViewModel.showChat(com.bitchat.android.mosh.HiddenChats.personKey(it)) }
         friends = MoshRuntime.friends.friends()
         query = ""; chip = 0
         delay(300)
@@ -300,7 +309,7 @@ fun ChatsHome(
                 Column(if (lit) Modifier.background(cs.primaryContainer).semantics { stateDescription = "Just added" } else Modifier) {
                     if (lit) Text("Just added. Say hi!", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer,
                         modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-                    ChatRowItem(r, onLongClick = if (r.isGroup) null else ({ held = r })) {
+                    ChatRowItem(r, onLongClick = { held = r }) {
                         if (lit) com.bitchat.android.mosh.JustAdded.dismiss()
                         if (r.isGroup) onOpenGroup(r.peerID) else onOpenChat(r.peerID)
                     }
@@ -312,6 +321,7 @@ fun ChatsHome(
                         query.isNotBlank() -> "No chats match \"$query\""
                         chip == 1 -> "No unread messages."
                         chip == 3 -> "No groups yet. Make one from ⋮ → New group."
+                        chip == 0 -> "No chats. Search for a friend's name to write to them."
                         else -> "Nobody within 200 m right now."
                     }, color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(32.dp))
@@ -342,9 +352,10 @@ fun ChatsHome(
                 title = { Text(r.name) },
                 text = {
                     Column {
-                        if (r.unread > 0) ChatAction("Mark as read") { chatViewModel.markChatRead(r.conversationID); held = null }
+                        if (r.unread > 0 && !r.isGroup) ChatAction("Mark as read") { chatViewModel.markChatRead(r.conversationID); held = null }
+                        ChatAction("Clear chat") { confirm = r to "clear"; held = null }
                         ChatAction("Delete chat") { confirm = r to "delete"; held = null }
-                        ChatAction("Remove friend", danger = true) { confirm = r to "remove"; held = null }
+                        if (!r.isGroup) ChatAction("Remove friend", danger = true) { confirm = r to "remove"; held = null }
                     }
                 },
                 confirmButton = {},
@@ -353,18 +364,37 @@ fun ChatsHome(
         }
         confirm?.let { (r, what) ->
             val remove = what == "remove"
+            val action = if (what == "clear") com.bitchat.android.mosh.ChatRemoval.CLEAR else com.bitchat.android.mosh.ChatRemoval.DELETE
+            val (title, body, ok) = if (remove) Triple("Remove ${r.name}?",
+                "They stop seeing where you are and stop getting your Help alerts. To be friends again you scan each other's codes.", "Remove")
+                else com.bitchat.android.mosh.ChatRemovalCopy.of(action, r.name, when {
+                    !r.isGroup -> com.bitchat.android.mosh.ChatRemovalCopy.Kind.PERSON
+                    r.mutual -> com.bitchat.android.mosh.ChatRemovalCopy.Kind.GROUP
+                    else -> com.bitchat.android.mosh.ChatRemovalCopy.Kind.LEFT_GROUP
+                })
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { confirm = null },
-                title = { Text(if (remove) "Remove ${r.name}?" else "Delete this chat?") },
-                text = { Text(if (remove) "They stop seeing where you are and stop getting your Help alerts. To be friends again you scan each other's codes."
-                    else "Messages with ${r.name} are deleted from this phone. ${r.name} keeps their copy.") },
+                title = { Text(title) },
+                text = { Text(body) },
                 confirmButton = {
                     androidx.compose.material3.TextButton(onClick = {
                         confirm = null
-                        if (remove) friends.firstOrNull { it.peerID == r.peerID }?.let { f ->
-                            MoshRuntime.removeFriend(context, f); friends = MoshRuntime.friends.friends()
-                        } else chatViewModel.deleteChat(r.conversationID)
-                    }) { Text(if (remove) "Remove" else "Delete", color = cs.error) }
+                        when {
+                            remove -> friends.firstOrNull { it.peerID == r.peerID }?.let { f ->
+                                MoshRuntime.removeFriend(context, f); friends = MoshRuntime.friends.friends()
+                            }
+                            // A group I'm out of: Delete removes it from this phone (as in its ⋮ menu).
+                            r.isGroup && !r.mutual && action == com.bitchat.android.mosh.ChatRemoval.DELETE ->
+                                com.bitchat.android.mosh.MoshGroups.store.delete(r.peerID)
+                            r.isGroup -> {
+                                com.bitchat.android.mosh.MoshGroups.clearChat(r.peerID)
+                                if (action == com.bitchat.android.mosh.ChatRemoval.DELETE) chatViewModel.hideChat(r.hideKey)
+                                else chatViewModel.showChat(r.hideKey)
+                            }
+                            action == com.bitchat.android.mosh.ChatRemoval.CLEAR -> chatViewModel.clearChat(r.conversationID, r.noiseKeyHex)
+                            else -> chatViewModel.deleteChat(r.conversationID, r.noiseKeyHex)
+                        }
+                    }) { Text(ok, color = cs.error) }
                 },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancel") } },
             )
@@ -385,7 +415,8 @@ private fun buildRows(friends: List<com.bitchat.android.mosh.Friend>, conversati
         val c = conversations.firstOrNull { it.conversationID == canonical || it.conversationID == f.peerID || f.peerID in it.identityAliases }
         ChatRow(f.peerID, c?.conversationID ?: canonical, f.displayName, f.status == FriendStatus.FRIEND,
             c?.latestMessagePreview, c?.latestMessageIsOutgoing == true, c?.latestDeliveryStatus, c?.latestMessageAt ?: 0L, c?.unreadCount ?: 0,
-            noiseKeyHex = f.noiseKeyHex.lowercase())
+            noiseKeyHex = f.noiseKeyHex.lowercase(), hasMessages = c != null,
+            hideKey = com.bitchat.android.mosh.HiddenChats.personKey(f.noiseKeyHex))
     }
     // Talked-to friends first, newest on top; the rest by name.
     return rows.sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
@@ -404,7 +435,8 @@ private fun groupRows(groups: List<com.bitchat.android.mosh.Group>): List<ChatRo
             com.bitchat.android.mosh.GroupDelivery.WAITING -> DeliveryStatus.Sending
         } else null
         ChatRow(g.id, g.id, g.roster.name, mutual = !g.closed, preview = last?.text, outgoing = mine, status = status,
-            at = g.lastAtMs, unread = g.unread, isGroup = true, sender = who)
+            at = g.lastAtMs, unread = g.unread, isGroup = true, sender = who, hasMessages = last != null,
+            hideKey = com.bitchat.android.mosh.HiddenChats.groupKey(g.id))
     }
 }
 

@@ -2163,6 +2163,7 @@ fun PrivateChatSheet(
                         }
                         if (asPage && onProfile != null) {
                             var menuOpen by remember { mutableStateOf(false) }
+                            var removal by remember { mutableStateOf<com.bitchat.android.mosh.ChatRemoval?>(null) }
                             Box {
                                 ConversationHeaderAction(onClick = { menuOpen = true }, contentDescription = "More options") {
                                     Icon(Icons.Filled.MoreVert, contentDescription = null,
@@ -2171,7 +2172,29 @@ fun PrivateChatSheet(
                                 androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                     androidx.compose.material3.DropdownMenuItem(text = { Text("View profile") },
                                         onClick = { menuOpen = false; onProfile(moshFriend?.peerID ?: peerID) })
+                                    // 1.8: same as the Chats long-press. Only this phone.
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text("Clear chat") },
+                                        onClick = { menuOpen = false; removal = com.bitchat.android.mosh.ChatRemoval.CLEAR })
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text("Delete chat") },
+                                        onClick = { menuOpen = false; removal = com.bitchat.android.mosh.ChatRemoval.DELETE })
                                 }
+                            }
+                            removal?.let { action ->
+                                val (title, body, ok) = com.bitchat.android.mosh.ChatRemovalCopy.of(action,
+                                    moshFriend?.displayName ?: displayName, com.bitchat.android.mosh.ChatRemovalCopy.Kind.PERSON)
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { removal = null },
+                                    title = { Text(title) },
+                                    text = { Text(body) },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            removal = null
+                                            if (action == com.bitchat.android.mosh.ChatRemoval.CLEAR) viewModel.clearChat(peerID, moshFriend?.noiseKeyHex)
+                                            else { onDismiss(); viewModel.deleteChat(peerID, moshFriend?.noiseKeyHex) }
+                                        }) { Text(ok, color = colorScheme.error) }
+                                    },
+                                    dismissButton = { androidx.compose.material3.TextButton(onClick = { removal = null }) { Text("Cancel") } },
+                                )
                             }
                         }
                         // MoshGrid: friends are made by scanning QR codes; a star tap here would

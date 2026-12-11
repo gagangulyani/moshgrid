@@ -170,6 +170,12 @@ object MoshGroups {
         return true
     }
 
+    /** Clear chat: the group's messages go from this phone only, with its notification. Membership is unchanged. */
+    fun clearChat(groupId: String) {
+        store.clearMessages(groupId)
+        app?.let { GroupNotifier.cancel(it, groupId) }
+    }
+
     fun leave(groupId: String) {
         val (bye, to) = store.leave(groupId, UUID.randomUUID().toString(), System.currentTimeMillis()) ?: return
         to.forEach { send(bye, it) }

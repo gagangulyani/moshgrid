@@ -1138,12 +1138,34 @@ class ChatViewModel(
     /** MoshGrid profile: block this person (their messages stop arriving). */
     fun blockFriend(peerID: String) { privateChatManager.blockPeer(peerID, mesh) }
 
-    /** MoshGrid Chats long-press: delete this chat's messages on this phone (stored copy too). */
-    fun deleteChat(peerID: String) {
+    /**
+     * MoshGrid 1.8 "Clear chat": this chat's messages and their photos/voice notes go from this phone (late copies
+     * stay out: their ids are kept as deleted). The chat stays on Chats (also one deleted earlier).
+     */
+    fun clearChat(peerID: String, noiseKeyHex: String?) {
         // Unconfirmed messages in it stop being retried too.
         runCatching { com.bitchat.android.services.MessageRouter.tryGetInstance()?.forgetConversation(peerID) }
+        val canonical = ContactDirectory.canonicalConversationId(peerID)
+        // Clearing the chat that is open keeps it open: its new messages still count as read.
+        val open = state.getSelectedPrivateChatPeerValue()
         messageManager.clearPrivateMessages(peerID)
+        if (open != null && ContactDirectory.canonicalConversationId(open).equals(canonical, ignoreCase = true)) {
+            state.setSelectedPrivateChatPeer(open)
+        }
+        clearNotificationsForSender(canonical)
+        noiseKeyHex?.takeIf { it.isNotBlank() }?.let { showChat(com.bitchat.android.mosh.HiddenChats.personKey(it)) }
     }
+
+    /** MoshGrid 1.8 "Delete chat": cleared, and off Chats until a new message comes. */
+    fun deleteChat(peerID: String, noiseKeyHex: String?) {
+        clearChat(peerID, null)
+        noiseKeyHex?.takeIf { it.isNotBlank() }?.let { hideChat(com.bitchat.android.mosh.HiddenChats.personKey(it)) }
+    }
+
+    /** Chats deleted from the Chats list (keys from [com.bitchat.android.mosh.HiddenChats]). */
+    internal val hiddenChats: StateFlow<Set<String>> get() = conversationListPreferences.hidden
+    fun hideChat(key: String) = conversationListPreferences.hideChat(key)
+    fun showChat(key: String) = conversationListPreferences.showChat(key)
 
     /** MoshGrid 1.6: "Delete for me" on a long-pressed message. Only this phone; the other phone keeps it. */
     fun deleteMessageForMe(messageID: String) {

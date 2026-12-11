@@ -35,6 +35,8 @@ internal class ConversationListPreferences private constructor(
         private const val PINNED_KEY = "conversation_pinned_v1"
         private const val MUTED_KEY = "conversation_muted_v1"
         private const val DRAFTS_KEY = "conversation_drafts_v1"
+        /** 1.8: chats deleted from Chats (keys from mosh.HiddenChats), until a new message. */
+        private const val HIDDEN_KEY = "conversation_hidden_v1"
         private const val MAX_DRAFT_CHARS = 8_000
         private const val MAX_DRAFTS = 50
         private const val MAX_DRAFT_CHARS_TOTAL = 128_000
@@ -56,6 +58,20 @@ internal class ConversationListPreferences private constructor(
     val muted: StateFlow<Set<String>> = _muted.asStateFlow()
     private val _drafts = MutableStateFlow(loadDrafts())
     val drafts: StateFlow<Map<String, String>> = _drafts.asStateFlow()
+    // Own keys (not conversation ids): stored as given, lower case, never canonicalized.
+    private val _hidden = MutableStateFlow(loadSet(HIDDEN_KEY) { it.lowercase() })
+    val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
+
+    fun hideChat(key: String) {
+        _hidden.value = _hidden.value + key.lowercase()
+        saveSet(HIDDEN_KEY, _hidden.value)
+    }
+
+    fun showChat(key: String) {
+        if (key.lowercase() !in _hidden.value) return
+        _hidden.value = _hidden.value - key.lowercase()
+        saveSet(HIDDEN_KEY, _hidden.value)
+    }
 
     fun togglePinned(conversationID: String) {
         _pinned.value = _pinned.value.toggle(normalize(conversationID))
@@ -129,22 +145,24 @@ internal class ConversationListPreferences private constructor(
         _pinned.value = emptySet()
         _muted.value = emptySet()
         _drafts.value = emptyMap()
+        _hidden.value = emptySet()
     }
 
     fun clearAll(): Boolean {
         val cleared = stateManager.clearSecureValuesSynchronously(
             PINNED_KEY,
             MUTED_KEY,
-            DRAFTS_KEY
+            DRAFTS_KEY,
+            HIDDEN_KEY
         )
         clearInMemory()
         return cleared
     }
 
-    private fun loadSet(key: String): Set<String> = runCatching {
+    private fun loadSet(key: String, normalizeValue: (String) -> String = ::normalize): Set<String> = runCatching {
         val array = JSONArray(stateManager.getSecureValue(key) ?: return emptySet())
         buildSet {
-            for (index in 0 until array.length()) add(normalize(array.getString(index)))
+            for (index in 0 until array.length()) add(normalizeValue(array.getString(index)))
         }
     }.getOrDefault(emptySet())
 

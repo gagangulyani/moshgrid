@@ -96,6 +96,21 @@ class ConversationListPreferencesTest {
         )
     }
 
+    @Test
+    fun `deleted chats stay hidden across restarts and panic clear forgets them`() {
+        val first = preferences()
+        first.hideChat("p:AB12")
+        first.hideChat("g:group-1")
+        first.showChat("g:group-1")
+
+        val restored = preferences()
+        assertEquals(setOf("p:ab12"), restored.hidden.value)
+
+        restored.clearAll()
+        assertTrue(restored.hidden.value.isEmpty())
+        assertTrue(preferences().hidden.value.isEmpty())
+    }
+
     private fun preferences(
         canonicalize: (String) -> String = ContactDirectory::canonicalConversationId
     ): ConversationListPreferences {

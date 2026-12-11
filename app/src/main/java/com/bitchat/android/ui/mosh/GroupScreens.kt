@@ -247,7 +247,8 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     if (!g.closed && g.roster.creatorKeyHex == me) item("Add people", go = onAddPeople)
                     item(if (g.muted) "Unmute notifications" else "Mute notifications") { MoshGroups.store.setMuted(groupId, !g.muted) }
                     item("Clear chat") { confirm = "clear" }
-                    if (g.closed) item("Delete chat", cs.error) { confirm = "delete" } else item("Exit group", cs.error) { confirm = "leave" }
+                    item("Delete chat", if (g.closed) cs.error else null) { confirm = "delete" }
+                    if (!g.closed) item("Exit group", cs.error) { confirm = "leave" }
                 }
             }
         }
@@ -319,9 +320,10 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     info?.let { m -> ReceiptSheet(g, g.messages.firstOrNull { it.id == m.id && it.fromKeyHex == m.fromKeyHex } ?: m) { info = null } }
     if (findPeople) FindPeopleSheet(g, me, onFind = { findPeople = false; onFind(it) }) { findPeople = false }
     confirm?.let { what ->
+        val kind = if (g.closed) com.bitchat.android.mosh.ChatRemovalCopy.Kind.LEFT_GROUP else com.bitchat.android.mosh.ChatRemovalCopy.Kind.GROUP
         val (title, body, ok) = when (what) {
-            "clear" -> Triple("Clear this chat?", "Messages are deleted from this phone only. Everyone else keeps theirs.", "Clear chat")
-            "delete" -> Triple("Delete this chat?", "It's removed from this phone. You're already out of the group.", "Delete chat")
+            "clear" -> com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.CLEAR, g.roster.name, kind)
+            "delete" -> com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.DELETE, g.roster.name, kind)
             else -> Triple("Exit ${g.roster.name}?", "You stop getting its messages and can't send to it. The others are told you left.", "Exit group")
         }
         androidx.compose.material3.AlertDialog(
@@ -330,8 +332,18 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
             confirmButton = {
                 TextButton(onClick = {
                     when (what) {
-                        "clear" -> MoshGroups.store.clearMessages(groupId)
-                        "delete" -> { MoshGroups.store.delete(groupId); onBack() }
+                        "clear" -> {
+                            MoshGroups.clearChat(groupId)
+                            com.bitchat.android.services.ConversationListPreferences.getInstance(context)
+                                .showChat(com.bitchat.android.mosh.HiddenChats.groupKey(groupId))
+                        }
+                        // Out of the group: it goes from this phone. Still in it: cleared and off Chats until a new message.
+                        "delete" -> if (g.closed) { MoshGroups.store.delete(groupId); onBack() } else {
+                            MoshGroups.clearChat(groupId)
+                            com.bitchat.android.services.ConversationListPreferences.getInstance(context)
+                                .hideChat(com.bitchat.android.mosh.HiddenChats.groupKey(groupId))
+                            onBack()
+                        }
                         else -> MoshGroups.leave(groupId)
                     }
                     confirm = null
