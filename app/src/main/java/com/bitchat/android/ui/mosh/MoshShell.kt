@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Share
@@ -78,7 +79,7 @@ private enum class Tone { HELP, WARN, INFO }
  */
 @Composable
 fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null, openGroup: Pair<String, Long>? = null,
-              openFriends: Long? = null) {
+              openFriends: Long? = null, askTurnOff: Long? = null) {
     val prefs = MoshRuntime.prefs
     val wipes by MoshRuntime.wipes.collectAsState()
     var onboarded by remember(wipes) { mutableStateOf(prefs.onboardingDone) }
@@ -103,6 +104,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(openGroup) { if (openGroup != null) { groupOpen = openGroup.first; groupInfo = false; page = null } }
     var showHelp by remember { mutableStateOf(false) }
     var helpList by remember { mutableStateOf(false) }
+    // "Turn off MoshGrid?" (You page, Chats ⋮ menu, or the service notification's Turn off).
+    var turnOffAsk by remember { mutableStateOf(false) }
+    LaunchedEffect(askTurnOff) { if (askTurnOff != null) turnOffAsk = true }
     // "What's new" once after an update (1.6), never on a fresh install.
     var whatsNew by remember { mutableStateOf<com.bitchat.android.mosh.Changes.Version?>(null) }
     val shellContext = LocalContext.current
@@ -270,6 +274,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             onNetwork = { page = Page.NETWORK },
                             onFriends = goPeople,
                             onSettings = { tab = HomeTab.YOU },
+                            onTurnOff = { turnOffAsk = true },
                             onOpenGroup = { groupOpen = it },
                             onNewGroup = { newGroup = true },
                             onAnnouncements = { page = Page.ANNOUNCEMENTS },
@@ -311,6 +316,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             onReport = { page = Page.REPORT },
                             onAbout = { page = Page.ABOUT },
                             onErase = { chatViewModel.panicClearAllData() },
+                            onTurnOff = { turnOffAsk = true },
                         )
                     }
                 }
@@ -319,6 +325,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         }
     }
     whatsNew?.let { v -> WhatsNewDialog(v) { whatsNew = null } }
+    if (turnOffAsk) TurnOffDialog { turnOffAsk = false }
     if (helpList) HelpListSheet(help, MoshRuntime.myLocation.collectAsState().value, clockNow,
         onFind = { peer -> helpList = false; goFind(peer, false) }, onDismiss = { helpList = false })
     // Sheets that open over any screen: adding a friend by QR code, and a private chat.
@@ -380,6 +387,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
 private fun YouScreen(
     name: String, onMyCode: () -> Unit, onFriends: () -> Unit, onLocation: () -> Unit, onMaps: () -> Unit,
     onNetwork: () -> Unit, onProblems: () -> Unit, onPreferences: () -> Unit, onReport: () -> Unit, onAbout: () -> Unit, onErase: () -> Unit,
+    onTurnOff: () -> Unit,
 ) {
     val prefs = MoshRuntime.prefs
     val cs = MaterialTheme.colorScheme
@@ -430,6 +438,8 @@ private fun YouScreen(
                     if (prefs.letFriendsRing) "rings on" else "rings quiet",
                     if (prefs.readReceipts) "read receipts on" else "read receipts off",
                 ).joinToString(" · "), Icons.Outlined.Tune, onPreferences)
+                MoshActionRow("Turn off MoshGrid", "Friends can't find you or send you Help until you turn it back on.",
+                    Icons.Outlined.PowerSettingsNew, onTurnOff)
             }
             YouSection("Privacy and help") {
                 MoshActionRow("Help improve MoshGrid", listOf(

@@ -185,6 +185,7 @@ fun ChatsHome(
     onNetwork: () -> Unit,
     onFriends: () -> Unit,
     onSettings: () -> Unit,
+    onTurnOff: () -> Unit = {},
     onOpenGroup: (String) -> Unit = {},
     onNewGroup: () -> Unit = {},
     onAnnouncements: () -> Unit = {},
@@ -253,6 +254,7 @@ fun ChatsHome(
                             DropdownMenuItem(text = { Text("Friends") }, onClick = { menu = false; onFriends() })
                             DropdownMenuItem(text = { Text("Network") }, onClick = { menu = false; onNetwork() })
                             DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
+                            DropdownMenuItem(text = { Text("Turn off MoshGrid") }, onClick = { menu = false; onTurnOff() })
                         }
                     }
                 }

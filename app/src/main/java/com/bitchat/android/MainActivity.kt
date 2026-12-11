@@ -51,6 +51,10 @@ import kotlinx.coroutines.launch
 
 class MainActivity : OrientationAwareActivity() {
 
+    private companion object {
+        const val KEY_WAS_OFF = "moshgrid_was_off"
+    }
+
     private lateinit var permissionManager: PermissionManager
     private lateinit var onboardingCoordinator: OnboardingCoordinator
     private lateinit var bluetoothStatusManager: BluetoothStatusManager
@@ -71,6 +75,12 @@ class MainActivity : OrientationAwareActivity() {
     /** MoshGrid: a friend request notification was tapped. */
     private val openFriendsRequest = androidx.compose.runtime.mutableStateOf<Long?>(null)
 
+    /** MoshGrid: the service notification's "Turn off" was tapped: open on the "Turn off MoshGrid?" question. */
+    private val askTurnOffRequest = androidx.compose.runtime.mutableStateOf<Long?>(null)
+
+    /** Opened while turned off: only the "MoshGrid is off" screen exists; nothing else was set up. */
+    private var turnedOffScreen = false
+
     private fun takeOpenFindRequest(intent: Intent?) {
         // MoshGrid: an invite link (moshgrid://add#… or https://moshgrid.vercel.app/add#…).
         intent?.data?.let { uri ->
@@ -89,6 +99,10 @@ class MainActivity : OrientationAwareActivity() {
         if (intent?.action == com.bitchat.android.mosh.MoshSocials.ACTION_SHOW) com.bitchat.android.mosh.MoshSocials.requestShare()
         if (intent?.getBooleanExtra(com.bitchat.android.mosh.MoshInvites.EXTRA_OPEN_REQUESTS, false) == true) {
             openFriendsRequest.value = System.nanoTime()
+        }
+        if (intent?.getBooleanExtra(com.bitchat.android.mosh.TurnOff.EXTRA_ASK_TURN_OFF, false) == true) {
+            intent.removeExtra(com.bitchat.android.mosh.TurnOff.EXTRA_ASK_TURN_OFF)
+            askTurnOffRequest.value = System.nanoTime()
         }
         intent?.getStringExtra(com.bitchat.android.mosh.GroupNotifier.EXTRA_OPEN_GROUP)?.let { openGroupRequest.value = it to System.nanoTime() }
         val peer = intent?.getStringExtra(com.bitchat.android.mosh.HelpNotifier.EXTRA_OPEN_FIND) ?: return
@@ -118,7 +132,14 @@ class MainActivity : OrientationAwareActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) takeOpenFindRequest(intent)
+        // Turned off (1.8): opening MoshGrid does not turn it back on. Before anything below creates the
+        // mesh, the chat model (and with it the outbox) or starts the service.
+        if (com.bitchat.android.mosh.TurnOff.isOff(this)) {
+            showTurnedOff()
+            return
+        }
+        // Just turned on from the off screen: the intent that opened the app hasn't been handled yet.
+        if (savedInstanceState == null || savedInstanceState.getBoolean(KEY_WAS_OFF, false)) takeOpenFindRequest(intent)
         // An observer, not onStart(): inside onStart() the lifecycle still reads CREATED, so the
         // best-effort start would only defer itself again. Every time the app comes to the front,
         // not just on create: a service started from the background (after a reboot or update)
@@ -408,6 +429,7 @@ class MainActivity : OrientationAwareActivity() {
                     openFind = openFindRequest.value,
                     openGroup = openGroupRequest.value,
                     openFriends = openFriendsRequest.value,
+                    askTurnOff = askTurnOffRequest.value,
                 )
             }
             
@@ -689,6 +711,38 @@ class MainActivity : OrientationAwareActivity() {
         mainViewModel.updateOnboardingState(OnboardingState.ERROR)
     }
 
+    /** "MoshGrid is off · Turn on". The process was killed when it was turned off, so nothing here is running. */
+    private fun showTurnedOff() {
+        turnedOffScreen = true
+        enableEdgeToEdge()
+        setContent {
+            BitchatTheme {
+                Scaffold(modifier = Modifier.fillMaxSize(), containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().padding(innerPadding)) {
+                        com.bitchat.android.ui.mosh.TurnedOffScreen(
+                            turningOff = com.bitchat.android.service.AppShutdownCoordinator.inProgress,
+                            onTurnOn = ::turnOn,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun turnOn() {
+        lifecycleScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.bitchat.android.mosh.TurnOff.turnOn(application) }
+            com.bitchat.android.BitchatApplication.startRadios(application)
+            // The normal start: onboarding checks, mesh, chats. The intent that opened the app is handled then.
+            recreate()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (turnedOffScreen) outState.putBoolean(KEY_WAS_OFF, true)
+    }
+
     private fun startMeshForegroundServiceBestEffort() {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             pendingMeshForegroundServiceStart = true
@@ -818,6 +872,7 @@ class MainActivity : OrientationAwareActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (turnedOffScreen) return
         takeOpenFindRequest(intent)
         
         // Check if this is a quit request from the notification
@@ -839,12 +894,14 @@ class MainActivity : OrientationAwareActivity() {
     
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (turnedOffScreen) return
         // A friend's invite copied before installing: picked up once, on the first launch.
         if (hasFocus) runCatching { com.bitchat.android.mosh.InviteClipboard.checkOnce(this) }
     }
 
     override fun onResume() {
         super.onResume()
+        if (turnedOffScreen) return
         // Revoke stale live-location work before any resumed UI can use cached channels.
         LocationChannelManager.getInstance(applicationContext).syncPermissionState()
 
