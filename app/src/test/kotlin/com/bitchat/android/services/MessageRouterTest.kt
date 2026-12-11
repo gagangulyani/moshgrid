@@ -443,6 +443,24 @@ class MessageRouterTest {
     }
 
     @Test
+    fun `a Bluetooth send marks the message sent, one grey tick`() {
+        AppStateStore.addPrivateMessage(peerID, storedMessage("msg-ble", DeliveryStatus.Sending))
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true) }
+        assertEquals(MessageRouter.RouteResult.MESH, router.sendPrivate("hi", peerID, "peer", "msg-ble"))
+        assertEquals(DeliveryStatus.Sent, statusOf("msg-ble"))
+    }
+
+    @Test
+    fun `send again on a red message clears it and restarts the 90 s wait`() {
+        AppStateStore.addPrivateMessage(peerID, storedMessage("msg-red", DeliveryStatus.Failed("synthetic")))
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true) }
+        fakeTime += 3_600_000
+        router.sendAgain("msg-red", peerID, "hi", "peer")
+        assertEquals(DeliveryStatus.Sent, statusOf("msg-red"))
+        assertEquals(fakeTime, router.waitingSince("msg-red"))
+    }
+
+    @Test
     fun `a message already delivered is not sent again`() {
         AppStateStore.addPrivateMessage(peerID, storedMessage("msg-delivered", DeliveryStatus.Sending))
         var links = snapshot(bleReady = true)

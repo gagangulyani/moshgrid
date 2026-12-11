@@ -1448,7 +1448,7 @@ private fun ConversationRow(
             ) {
                 if (conversation.latestMessageIsOutgoing && conversation.draft.isNullOrBlank()) {
                     conversation.latestDeliveryStatus?.let { status ->
-                        DeliveryStatusIcon(status = status, sentAtMs = conversation.latestMessageAt)
+                        DeliveryStatusIcon(status = status)
                     }
                 }
                 Text(

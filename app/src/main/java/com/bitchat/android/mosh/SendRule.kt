@@ -33,15 +33,47 @@ fun shouldSend(last: LocationUpdate?, current: LocationUpdate, nowMs: Long): Boo
     return distanceM(last.lat, last.lon, current.lat, current.lon) > SEND_MIN_MOVE_M
 }
 
-enum class Tick { CLOCK, ONE_GREY, TWO_GREY, TWO_BLUE, NOT_CONFIRMED }
+enum class Tick { CLOCK, ONE_GREY, TWO_GREY, TWO_BLUE, NOT_SENT }
 
-const val NOT_CONFIRMED_AFTER_MS = 600_000L
-
-/** Message status icon. "Sent" that never got a receipt within 10 minutes shows as Not confirmed. */
-fun tickFor(status: DeliveryStatus?, sentAtMs: Long, nowMs: Long): Tick = when (status) {
+/**
+ * Message status icon: a clock while nothing has left the phone, one grey tick once it was handed to any path,
+ * two when the friend's phone has it, blue when seen. Red only when it could not be sent; time alone never turns it red.
+ */
+fun tickFor(status: DeliveryStatus?): Tick = when (status) {
     null, is DeliveryStatus.Sending -> Tick.CLOCK
-    is DeliveryStatus.Sent -> if (nowMs - sentAtMs > NOT_CONFIRMED_AFTER_MS) Tick.NOT_CONFIRMED else Tick.ONE_GREY
+    is DeliveryStatus.Sent -> Tick.ONE_GREY
     is DeliveryStatus.Delivered, is DeliveryStatus.PartiallyDelivered -> Tick.TWO_GREY
     is DeliveryStatus.Read -> Tick.TWO_BLUE
-    is DeliveryStatus.Failed -> Tick.NOT_CONFIRMED
+    is DeliveryStatus.Failed -> Tick.NOT_SENT
 }
+
+/** The small line under my own 1:1 message, if any. */
+enum class StatusLine { NONE, STILL_TRYING, NOT_SENT }
+
+const val STILL_TRYING_AFTER_MS = 90_000L
+
+/**
+ * [waitingSinceMs]: when the outbox took the message (written, or the last Send again); null when the outbox
+ * no longer holds it. Grey "still trying" after 90 s without Delivered; red only for a message that failed.
+ */
+fun statusLineFor(status: DeliveryStatus?, waitingSinceMs: Long?, nowMs: Long): StatusLine = when (status) {
+    is DeliveryStatus.Failed -> StatusLine.NOT_SENT
+    null, is DeliveryStatus.Sending, is DeliveryStatus.Sent ->
+        if (waitingSinceMs != null && nowMs - waitingSinceMs >= STILL_TRYING_AFTER_MS) StatusLine.STILL_TRYING else StatusLine.NONE
+    else -> StatusLine.NONE
+}
+
+fun statusLineText(line: StatusLine): String? = when (line) {
+    StatusLine.NONE -> null
+    StatusLine.STILL_TRYING -> "Not delivered yet · still trying"
+    StatusLine.NOT_SENT -> "Not sent · Tap to try again"
+}
+
+const val ARRIVED_LATE_AFTER_MS = 10 * 60_000L
+
+/** A received 1:1 message that reached this phone more than 10 minutes after it was written. */
+fun arrivedLate(writtenAtMs: Long, receivedAtMs: Long?): Boolean =
+    receivedAtMs != null && receivedAtMs - writtenAtMs > ARRIVED_LATE_AFTER_MS
+
+/** [time] formats a time of day (injected for tests). */
+fun arrivedLateText(writtenAtMs: Long, time: (Long) -> String): String = "sent ${time(writtenAtMs)} · arrived late"

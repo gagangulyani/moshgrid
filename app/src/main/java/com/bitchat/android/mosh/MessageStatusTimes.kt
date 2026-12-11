@@ -58,7 +58,7 @@ object MessageStatusTimes {
  */
 fun statusPanelText(tick: Tick, name: String, sentAtMs: Long, failed: Boolean, time: (Long) -> String): String = when {
     failed -> "Not sent. Check Bluetooth or Internet, then tap Send again."
-    tick == Tick.NOT_CONFIRMED -> "Sent at ${time(sentAtMs)}, but $name's phone hasn't said it got it. " +
+    tick == Tick.NOT_SENT -> "Sent at ${time(sentAtMs)}, but $name's phone hasn't said it got it. " +
         "Their phone may be off, or out of Bluetooth range with no internet. If their MoshGrid is older than 1.5, ask them to update."
     else -> ""
 }

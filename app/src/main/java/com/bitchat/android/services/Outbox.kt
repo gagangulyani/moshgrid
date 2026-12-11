@@ -37,6 +37,9 @@ class Outbox(private val clock: () -> Long) {
         val tried: MutableSet<RoutePath> = mutableSetOf(),
         var nextTryAt: Long = createdAt
     ) {
+        // Written, or the last Send again: the status line's 90 s count from here. Not saved.
+        var waitingSince: Long = createdAt
+
         fun pending() = Pending(id, conversationId, content, nickname, sends)
     }
 
@@ -69,10 +72,15 @@ class Outbox(private val clock: () -> Long) {
         val now = clock()
         val e = entries[id] ?: Entry(id, conversationId, content, nickname, now, now + TTL_MS).also { entries[id] = it }
         e.expiresAt = now + TTL_MS
+        e.waitingSince = now
         e.tried.clear()
         e.nextTryAt = now
         return true
     }
+
+    /** When the outbox took [id] (written, or the last Send again); null when it isn't waiting here. */
+    @Synchronized
+    fun waitingSince(id: String): Long? = entries[id]?.waitingSince
 
     /** Entries whose next try is now, oldest first. */
     @Synchronized

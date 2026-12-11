@@ -29,14 +29,14 @@ class MessageStatusTimesTest {
     }
 
     @Test fun not_confirmed_text_names_friend_and_old_apps() {
-        val t = statusPanelText(Tick.NOT_CONFIRMED, "Priya", sentAtMs = 0, failed = false, time = { "21:08" })
+        val t = statusPanelText(Tick.NOT_SENT, "Priya", sentAtMs = 0, failed = false, time = { "21:08" })
         assertTrue(t, t.contains("Sent at 21:08"))
         assertTrue(t, t.contains("Priya's phone hasn't said it got it"))
         assertTrue(t, t.contains("older than 1.5"))
     }
 
     @Test fun failed_says_not_sent() {
-        val t = statusPanelText(Tick.NOT_CONFIRMED, "Priya", sentAtMs = 0, failed = true, time = { "21:08" })
+        val t = statusPanelText(Tick.NOT_SENT, "Priya", sentAtMs = 0, failed = true, time = { "21:08" })
         assertTrue(t, t.startsWith("Not sent"))
         assertFalse(t, t.contains("hasn't said"))
     }

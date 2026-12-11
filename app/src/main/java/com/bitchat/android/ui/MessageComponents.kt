@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Schedule
@@ -82,6 +83,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -537,7 +539,7 @@ fun MessageItem(
                             .align(Alignment.TopEnd)
                             .padding(top = 2.dp)
                     ) {
-                        DeliveryStatusIcon(status = status, sentAtMs = message.timestamp.time)
+                        DeliveryStatusIcon(status = status)
                     }
                 }
             }
@@ -555,7 +557,7 @@ fun MessageItem(
                         .padding(top = 2.dp, end = 4.dp),
                     contentAlignment = Alignment.CenterEnd
                 ) {
-                    DeliveryStatusIcon(status = status, sentAtMs = message.timestamp.time)
+                    DeliveryStatusIcon(status = status)
                 }
             }
         }
@@ -1017,6 +1019,12 @@ private fun BubbleTextMessageLayout(
     var statusOpen by remember(message.id) { mutableStateOf(false) }
     // The row's detector outlives recompositions: always call the newest callback (newest delivery status).
     val currentLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
+    // MoshGrid 1.8: a line under my 1:1 message: grey "still trying" after 90 s, red "Not sent" with a "!" beside it.
+    val statusLine = if (isSelf && message.isPrivate) rememberStatusLine(message) else com.bitchat.android.mosh.StatusLine.NONE
+    val notSent = statusLine == com.bitchat.android.mosh.StatusLine.NOT_SENT
+    val tryAgain: (() -> Unit)? = if (notSent && chatActions != null && message.type == BitchatMessageType.Message) {
+        { chatActions.sendAgain(message) }
+    } else null
 
     Column(
         // Long-press anywhere on the row (padding, time, ticks), not only on the text (WhatsApp).
@@ -1058,143 +1066,160 @@ private fun BubbleTextMessageLayout(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .align(if (isSelf) Alignment.CenterEnd else Alignment.CenterStart)
-                    .widthIn(max = maxBubbleWidth)
-                    .background(color = bubbleColor, shape = bubbleShape)
-                    .then(
-                        if (broadcastLabel != null) {
-                            Modifier.border(1.dp, com.bitchat.android.ui.mosh.broadcastEdge(), bubbleShape)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            Row(
+                modifier = Modifier.align(if (isSelf) Alignment.CenterEnd else Alignment.CenterStart),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // With a quote, the bubble is as wide as the wider of the quote and the text.
-                Column(
-                    modifier = if (quote != null) Modifier.width(IntrinsicSize.Max) else Modifier,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                if (notSent) NotSentMark(onClick = tryAgain)
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = maxBubbleWidth)
+                        .background(color = bubbleColor, shape = bubbleShape)
+                        .then(
+                            if (broadcastLabel != null) {
+                                Modifier.border(1.dp, com.bitchat.android.ui.mosh.broadcastEdge(), bubbleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    // The sender's name heads the first bubble of their run, like classic group
-                    // messengers, instead of floating above it. Own bubbles never show a name —
-                    // the end side is attribution enough. Continuation bubbles skip it too.
-                    if (showSender && !isSelf) {
-                        AnnotatedClickableText(
-                            text = senderText,
-                            annotationTags = listOf("nickname_click"),
-                            onAnnotationClick = { tag, item ->
-                                if (tag == "nickname_click" && !isSelf && onNicknameClick != null) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onNicknameClick.invoke(item)
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                            onLongPress = onLongPress,
-                            fontFamily = BitchatFontFamily,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MessageSenderTextStyle,
-                        )
-                    }
-                    if (broadcastLabel != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Campaign,
-                                contentDescription = null,
-                                tint = com.bitchat.android.ui.mosh.MoshColors.Amber,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = broadcastLabel,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = com.bitchat.android.ui.mosh.MoshColors.Amber,
-                            )
-                        }
-                    }
-
-                    if (quote != null) {
-                        QuoteBox(
-                            quote,
-                            onLongPress = onLongPress,
-                            accent = if (quote.name == "You") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.fillMaxWidth().widthIn(max = with(density) { textCapPx.toDp() }).padding(bottom = 4.dp),
-                        )
-                    }
-                    Box(
-                        modifier = if (isSelf && metaPlan != null) {
-                            if (quote != null) Modifier.widthIn(min = with(density) { metaPlan!!.widthPx.toDp() }).fillMaxWidth()
-                            else Modifier.width(with(density) { metaPlan!!.widthPx.toDp() })
-                        } else {
-                            Modifier
-                        }
+                    // With a quote, the bubble is as wide as the wider of the quote and the text.
+                    Column(
+                        modifier = if (quote != null) Modifier.width(IntrinsicSize.Max) else Modifier,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        AnnotatedClickableText(
-                            text = bodyText,
-                            annotationTags = listOf("geohash_click", "url_click"),
-                            onAnnotationClick = { tag, item ->
-                                when (tag) {
-                                    "geohash_click" -> {
-                                        navigateToGeohash(context, item)
+                        // The sender's name heads the first bubble of their run, like classic group
+                        // messengers, instead of floating above it. Own bubbles never show a name —
+                        // the end side is attribution enough. Continuation bubbles skip it too.
+                        if (showSender && !isSelf) {
+                            AnnotatedClickableText(
+                                text = senderText,
+                                annotationTags = listOf("nickname_click"),
+                                onAnnotationClick = { tag, item ->
+                                    if (tag == "nickname_click" && !isSelf && onNicknameClick != null) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onNicknameClick.invoke(item)
                                         true
+                                    } else {
+                                        false
                                     }
-
-                                    "url_click" -> {
-                                        openMessageUrl(context, item)
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        true
-                                    }
-
-                                    else -> false
-                                }
-                            },
-                            onLongPress = onLongPress,
-                            onPlainTap = if (canOpenStatus) ({ statusOpen = !statusOpen }) else null,
-                            modifier = Modifier.padding(
-                                bottom = if (metaPlan?.reserveOwnLine == true) {
-                                    with(density) { clusterSize.height.toDp() }
-                                } else {
-                                    0.dp
-                                }
-                            ),
-                            fontFamily = BitchatFontFamily,
-                            softWrap = true,
-                            overflow = TextOverflow.Visible,
-                            style = MessageBodyTextStyle.copy(color = MaterialTheme.colorScheme.onSurface),
-                            onTextLayout = { bodyLayout = it },
-                        )
-
-                        if (isSelf) {
+                                },
+                                onLongPress = onLongPress,
+                                fontFamily = BitchatFontFamily,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MessageSenderTextStyle,
+                            )
+                        }
+                        if (broadcastLabel != null) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .onSizeChanged { clusterSize = it }
-                                    .graphicsLayer { alpha = if (metaPlan != null) 1f else 0f },
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(bottom = 4.dp),
                             ) {
-                                Text(
-                                    text = formatTextMessageMetadata(message, timeFormatter),
-                                    fontFamily = BitchatFontFamily,
+                                Icon(
+                                    imageVector = Icons.Outlined.Campaign,
+                                    contentDescription = null,
+                                    tint = com.bitchat.android.ui.mosh.MoshColors.Amber,
+                                    modifier = Modifier.size(16.dp),
                                 )
-                                // MoshGrid: WhatsApp-style ticks right after the time, inside the bubble.
-                                if (message.isPrivate) message.deliveryStatus?.let { status ->
-                                    Spacer(Modifier.width(4.dp))
-                                    DeliveryStatusIcon(status = status, sentAtMs = message.timestamp.time)
+                                Text(
+                                    text = broadcastLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = com.bitchat.android.ui.mosh.MoshColors.Amber,
+                                )
+                            }
+                        }
+
+                        if (quote != null) {
+                            QuoteBox(
+                                quote,
+                                onLongPress = onLongPress,
+                                accent = if (quote.name == "You") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.fillMaxWidth().widthIn(max = with(density) { textCapPx.toDp() }).padding(bottom = 4.dp),
+                            )
+                        }
+                        Box(
+                            modifier = if (isSelf && metaPlan != null) {
+                                if (quote != null) Modifier.widthIn(min = with(density) { metaPlan!!.widthPx.toDp() }).fillMaxWidth()
+                                else Modifier.width(with(density) { metaPlan!!.widthPx.toDp() })
+                            } else {
+                                Modifier
+                            }
+                        ) {
+                            AnnotatedClickableText(
+                                text = bodyText,
+                                annotationTags = listOf("geohash_click", "url_click"),
+                                onAnnotationClick = { tag, item ->
+                                    when (tag) {
+                                        "geohash_click" -> {
+                                            navigateToGeohash(context, item)
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            true
+                                        }
+
+                                        "url_click" -> {
+                                            openMessageUrl(context, item)
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            true
+                                        }
+
+                                        else -> false
+                                    }
+                                },
+                                onLongPress = onLongPress,
+                                onPlainTap = if (canOpenStatus) ({ statusOpen = !statusOpen }) else null,
+                                modifier = Modifier.padding(
+                                    bottom = if (metaPlan?.reserveOwnLine == true) {
+                                        with(density) { clusterSize.height.toDp() }
+                                    } else {
+                                        0.dp
+                                    }
+                                ),
+                                fontFamily = BitchatFontFamily,
+                                softWrap = true,
+                                overflow = TextOverflow.Visible,
+                                style = MessageBodyTextStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                                onTextLayout = { bodyLayout = it },
+                            )
+
+                            if (isSelf) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .onSizeChanged { clusterSize = it }
+                                        .graphicsLayer { alpha = if (metaPlan != null) 1f else 0f },
+                                ) {
+                                    Text(
+                                        text = formatTextMessageMetadata(message, timeFormatter),
+                                        fontFamily = BitchatFontFamily,
+                                    )
+                                    // MoshGrid: WhatsApp-style ticks right after the time, inside the bubble.
+                                    // Not sent: the red "!" outside the bubble says it instead.
+                                    if (message.isPrivate && !notSent) message.deliveryStatus?.let { status ->
+                                        Spacer(Modifier.width(4.dp))
+                                        DeliveryStatusIcon(status = status)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+        com.bitchat.android.mosh.statusLineText(statusLine)?.let { text ->
+            Text(
+                text = text,
+                fontSize = 12.sp,
+                color = if (notSent) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(top = 2.dp, end = 4.dp)
+                    .then(if (tryAgain != null) Modifier.clickable(role = Role.Button, onClick = tryAgain) else Modifier)
+                    .padding(vertical = 4.dp),
+            )
         }
         // MoshGrid: the status panel a tap opens (steps and times; Not confirmed explained).
         if (canOpenStatus && statusOpen) {
@@ -1378,8 +1403,8 @@ private fun redeemCashu(context: Context, token: String, preferWallet: Boolean) 
 /** Waiting colour from the design (amber), readable on both themes. */
 private val MoshAmber = com.bitchat.android.ui.mosh.MoshColors.Amber
 
-private fun deliveryCheckColors(status: DeliveryStatus?, colorScheme: ColorScheme, sentAtMs: Long = 0L, nowMs: Long = 0L): Pair<Color, Color> {
-    // MoshGrid ticks: one grey = sent, two grey = delivered, two blue = seen, red = not confirmed.
+private fun deliveryCheckColors(status: DeliveryStatus?, colorScheme: ColorScheme): Pair<Color, Color> {
+    // MoshGrid ticks: one grey = sent, two grey = delivered, two blue = seen, red = not sent.
     // Amber reads on black; on a light background a darker amber keeps contrast.
     val faint = if (colorScheme.background.luminance() < 0.5f) MoshAmber else Color(0xFF8A5A00)
     val grey = colorScheme.onSurfaceVariant
@@ -1388,12 +1413,12 @@ private fun deliveryCheckColors(status: DeliveryStatus?, colorScheme: ColorSchem
     // Read receipts off: friends' "seen" shows as delivered (WhatsApp).
     val receiptsOn = !com.bitchat.android.mosh.MoshRuntime.isInitialised || com.bitchat.android.mosh.MoshRuntime.prefs.readReceipts
     val shown = status?.let { com.bitchat.android.mosh.ReadReceiptPolicy.shown(it, receiptsOn) }
-    return when (com.bitchat.android.mosh.tickFor(shown, sentAtMs = sentAtMs, nowMs = nowMs)) {
+    return when (com.bitchat.android.mosh.tickFor(shown)) {
         com.bitchat.android.mosh.Tick.CLOCK -> faint to faint
         com.bitchat.android.mosh.Tick.ONE_GREY -> grey to hidden
         com.bitchat.android.mosh.Tick.TWO_GREY -> grey to grey
         com.bitchat.android.mosh.Tick.TWO_BLUE -> seen to seen
-        com.bitchat.android.mosh.Tick.NOT_CONFIRMED -> colorScheme.error to colorScheme.error
+        com.bitchat.android.mosh.Tick.NOT_SENT -> colorScheme.error to colorScheme.error
     }
 }
 
@@ -1407,22 +1432,11 @@ private fun deliveryCheckRank(status: DeliveryStatus): Int = when (status) {
 }
 
 @Composable
-fun DeliveryStatusIcon(status: DeliveryStatus, sentAtMs: Long = 0L, showLabel: Boolean = false) {
+fun DeliveryStatusIcon(status: DeliveryStatus, showLabel: Boolean = false) {
     val colorScheme = MaterialTheme.colorScheme
-    // MoshGrid: a message still "sent" 10 minutes later turns into "Not confirmed".
-    var nowMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(status, sentAtMs) {
-        while (status is DeliveryStatus.Sent && sentAtMs > 0L) {
-            nowMs = System.currentTimeMillis()
-            kotlinx.coroutines.delay(30_000)
-        }
-    }
-    val tick = com.bitchat.android.mosh.tickFor(status, sentAtMs = sentAtMs, nowMs = if (sentAtMs > 0L) nowMs else 0L)
-    val notConfirmed = tick == com.bitchat.android.mosh.Tick.NOT_CONFIRMED
-    LaunchedEffect(notConfirmed) {
-        if (notConfirmed && sentAtMs > 0L) com.bitchat.android.mosh.monitor.Counters.shared.once("not_confirmed", sentAtMs.toString())
-    }
-    val (firstTarget, secondTarget) = deliveryCheckColors(status, colorScheme, sentAtMs, if (sentAtMs > 0L) nowMs else 0L)
+    // MoshGrid 1.8: time alone never changes the tick (see tickFor).
+    val tick = com.bitchat.android.mosh.tickFor(status)
+    val (firstTarget, secondTarget) = deliveryCheckColors(status, colorScheme)
     val first by animateColorAsState(
         targetValue = firstTarget,
         animationSpec = tween(BitchatMotion.QUICK_MS),
@@ -1449,14 +1463,14 @@ fun DeliveryStatusIcon(status: DeliveryStatus, sentAtMs: Long = 0L, showLabel: B
         com.bitchat.android.mosh.Tick.CLOCK -> Icons.Outlined.Schedule
         com.bitchat.android.mosh.Tick.ONE_GREY -> Icons.Filled.Done
         com.bitchat.android.mosh.Tick.TWO_GREY, com.bitchat.android.mosh.Tick.TWO_BLUE -> Icons.Filled.DoneAll
-        com.bitchat.android.mosh.Tick.NOT_CONFIRMED -> Icons.Outlined.ErrorOutline
+        com.bitchat.android.mosh.Tick.NOT_SENT -> Icons.Outlined.ErrorOutline
     }
     val word = when (tick) {
         com.bitchat.android.mosh.Tick.CLOCK -> "Waiting to send"
         com.bitchat.android.mosh.Tick.ONE_GREY -> "Sent"
         com.bitchat.android.mosh.Tick.TWO_GREY -> "Delivered"
         com.bitchat.android.mosh.Tick.TWO_BLUE -> "Seen"
-        com.bitchat.android.mosh.Tick.NOT_CONFIRMED -> if (status is DeliveryStatus.Failed) "Not sent" else "Not confirmed"
+        com.bitchat.android.mosh.Tick.NOT_SENT -> "Not sent"
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1472,9 +1486,54 @@ fun DeliveryStatusIcon(status: DeliveryStatus, sentAtMs: Long = 0L, showLabel: B
             tint = color,
             modifier = Modifier.size(if (showLabel) 15.dp else 13.dp)
         )
-        // MoshGrid: icon only in the bubble; tapping the message explains it.
+        // MoshGrid: icon only in the bubble; a line under it explains a message that is late or not sent.
         if (showLabel) {
             Text(text = word, fontSize = 13.sp, color = color)
         }
+    }
+}
+
+/**
+ * Which line goes under my own 1:1 message. Re-checked every few seconds while it waits, because the
+ * 90 s mark and the outbox (which holds it until Delivered or 24 h) change without a status change.
+ */
+@Composable
+private fun rememberStatusLine(message: BitchatMessage): com.bitchat.android.mosh.StatusLine {
+    val status = message.deliveryStatus
+    var nowMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    var waitingSince by remember(message.id) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(message.id, status) {
+        while (true) {
+            waitingSince = com.bitchat.android.services.MessageRouter.tryGetInstance()?.waitingSince(message.id)
+            nowMs = System.currentTimeMillis()
+            if (status != null && status !is DeliveryStatus.Sending && status !is DeliveryStatus.Sent) break
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
+    val line = com.bitchat.android.mosh.statusLineFor(status, waitingSince, nowMs)
+    LaunchedEffect(line) {
+        if (line == com.bitchat.android.mosh.StatusLine.STILL_TRYING) {
+            com.bitchat.android.mosh.monitor.Counters.shared.once("dm_still_trying", message.id)
+        }
+    }
+    return line
+}
+
+/** The red "!" beside a message that was not sent (outside the bubble, like WhatsApp). Tap tries again. */
+@Composable
+private fun NotSentMark(onClick: (() -> Unit)?) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .semantics { contentDescription = if (onClick != null) "Not sent. Try again" else "Not sent" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Error,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }

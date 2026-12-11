@@ -54,8 +54,8 @@ fun MessageStatusPanel(message: BitchatMessage, actions: ChatPeerActions) {
     val cs = MaterialTheme.colorScheme
     val status = message.deliveryStatus ?: return
     val sent = message.timestamp.time
-    val tick = tickFor(status, sentAtMs = sent, nowMs = System.currentTimeMillis())
-    val red = tick == Tick.NOT_CONFIRMED
+    val tick = tickFor(status)
+    val red = tick == Tick.NOT_SENT
     var more by remember(message.id) { mutableStateOf(false) }
     Column(
         Modifier.padding(top = 4.dp, end = 2.dp).widthIn(max = 300.dp)

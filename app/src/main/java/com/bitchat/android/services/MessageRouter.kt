@@ -139,6 +139,9 @@ class MessageRouter private constructor(
         if (outbox.size != before) persist()
     }
 
+    /** When the outbox took [messageID] (for the "still trying" line); null when it isn't waiting. */
+    fun waitingSince(messageID: String): Long? = outbox.waitingSince(messageID)
+
     /** Stop retrying these messages (deleted on this phone). */
     fun forget(messageIDs: Set<String>) { outbox.forget(messageIDs); persist() }
 
@@ -240,8 +243,8 @@ class MessageRouter private constructor(
         outbox.sent(messageID, path)
         if (pending.sends == 0) persist()
         com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_sent_" + path.name.lowercase())
-        // Handed to the relay: no mesh ack will move it off "Sending". Never downgrades Delivered/Read.
-        if (path == RoutePath.INTERNET) AppStateStore.updatePrivateMessageStatus(messageID, DeliveryStatus.Sent)
+        // Left the phone on some path: one grey tick. Never downgrades Delivered/Read.
+        AppStateStore.updatePrivateMessageStatus(messageID, DeliveryStatus.Sent)
         Log.d(TAG, "Routed PM via $path msg_id=${messageID.take(8)}… (copy ${pending.sends + 1})")
         return path
     }

@@ -17,6 +17,18 @@ class OutboxTest {
     private fun add(id: String = "m1", conv: String = "c1") = box.add(id, conv, "hi", "Jo")
     private fun dueIds() = box.due().map { it.id }
 
+    @Test fun `waiting since is when it was written, and Send again starts it over`() {
+        add()
+        assertEquals(1_000_000L, box.waitingSince("m1"))
+        box.sent("m1", BLUETOOTH)
+        now += 120_000
+        assertEquals(1_000_000L, box.waitingSince("m1"))
+        box.resend("m1", "c1", "hi", "Jo")
+        assertEquals(1_120_000L, box.waitingSince("m1"))
+        box.confirmed("m1")
+        assertNull(box.waitingSince("m1"))
+    }
+
     @Test fun `a message that never left the phone is always due`() {
         add()
         assertEquals(listOf("m1"), dueIds())
