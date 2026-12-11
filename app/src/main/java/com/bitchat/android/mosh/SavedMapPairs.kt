@@ -1,5 +1,6 @@
 package com.bitchat.android.mosh
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
@@ -11,15 +12,29 @@ import com.google.gson.JsonParser
  */
 object SavedMapPairs {
     /** [latest]: saved with tiles under planet/latest (1.8, see [OpenFreeMapHttp]); older maps need saving again. */
-    data class Label(val name: String, val at: Long, val lightOf: Long?, val latest: Boolean = true)
+    data class Label(val name: String, val at: Long, val lightOf: Long?, val latest: Boolean = true, val part: Part? = null)
 
-    fun encode(name: String, at: Long, lightOf: Long? = null): ByteArray =
+    /** Part [index] of [of] of a city saved in several downloads (W7.3, [CitySave]); [area] is the whole city. */
+    data class Part(val index: Int, val of: Int, val area: GeoBox)
+
+    fun encode(name: String, at: Long, lightOf: Long? = null, part: Part? = null): ByteArray =
         JsonObject().apply {
             addProperty("name", name)
             addProperty("at", at)
             if (lightOf != null) addProperty("light_of", lightOf)
             addProperty("tiles", "latest")
+            if (part != null) {
+                addProperty("part", part.index)
+                addProperty("parts", part.of)
+                add("area", JsonArray().apply { listOf(part.area.south, part.area.west, part.area.north, part.area.east).forEach { add(it) } })
+            }
         }.toString().toByteArray()
+
+    private fun part(o: JsonObject): Part? = runCatching {
+        val a = o.getAsJsonArray("area")?.takeIf { it.size() == 4 }?.map { it.asDouble } ?: return null
+        val p = Part(o.get("part").asInt, o.get("parts").asInt, GeoBox(a[0], a[1], a[2], a[3]))
+        p.takeIf { it.index in 1..it.of && it.area.valid }
+    }.getOrNull()
 
     fun decode(bytes: ByteArray): Label? = runCatching {
         val o = JsonParser.parseString(String(bytes)).asJsonObject
@@ -28,6 +43,7 @@ object SavedMapPairs {
             at = o.get("at")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L,
             lightOf = o.get("light_of")?.takeIf { it.isJsonPrimitive }?.asLong,
             latest = o.get("tiles")?.takeIf { it.isJsonPrimitive }?.asString == "latest",
+            part = part(o),
         )
     }.getOrNull()
 

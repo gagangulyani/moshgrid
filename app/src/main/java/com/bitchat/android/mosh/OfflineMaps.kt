@@ -25,6 +25,8 @@ data class SavedMap(
     val lightReady: Boolean = false,
     /** Saved with planet/latest tiles (1.8). False for older maps: their tiles sit under a dated folder. */
     val latest: Boolean = true,
+    /** Part of a city saved in several downloads ("London, part 1 of 3"); null for a plain map. */
+    val part: SavedMapPairs.Part? = null,
 ) {
     /** Saved before 1.8: offline it may draw blank once OpenFreeMap switches data, so it should be saved again. */
     val needsUpdate: Boolean get() = !latest

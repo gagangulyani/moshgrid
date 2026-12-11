@@ -57,4 +57,15 @@ class SavedMapPairsTest {
         assertFalse(SavedMapPairs.decode("""{"name":"Camp","at":7}""".toByteArray())!!.latest)
         assertFalse(SavedMapPairs.decode("""{"name":"Camp","at":7,"light_of":3}""".toByteArray())!!.latest)
     }
+
+    @Test
+    fun `a city part keeps its number and the whole city area`() {
+        val area = GeoBox(0.3, 0.05, 0.7, 0.45)
+        val m = SavedMapPairs.decode(SavedMapPairs.encode("Alpha", 7L, part = SavedMapPairs.Part(2, 3, area)))!!
+        assertEquals(SavedMapPairs.Part(2, 3, area), m.part)
+        assertTrue(m.latest)
+        assertNull(SavedMapPairs.decode(SavedMapPairs.encode("Camp", 7L))!!.part)
+        // A broken part reads as a plain map.
+        assertNull(SavedMapPairs.decode("""{"name":"Camp","at":7,"part":2,"parts":3,"area":[1,2]}""".toByteArray())!!.part)
+    }
 }
