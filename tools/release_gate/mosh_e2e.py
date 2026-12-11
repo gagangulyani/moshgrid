@@ -1873,6 +1873,68 @@ def sc_fallback_to_internet(r: Run):
         b.bluetooth(True)
 
 
+def _my_status(a: Phone, b: Phone, msg_id: str) -> str:
+    return next((x.get("status", "") for x in a.hook("chat_media", peer=b.peer_id).get("messages", [])
+                 if x.get("id") == msg_id), "")
+
+
+def sc_send_again_no_duplicate(r: Run):
+    """1.8: Send again re-sends the same message (same id): B gets it once and A's chat shows it once."""
+    a, b = r.a, r.b
+    text = f"e2eagain{run_token()}"
+    # Over the relay only, with B offline, so the copies pile up until B is back.
+    a.bluetooth(False)
+    b.network(False)
+    try:
+        r.check("B is offline", wait(lambda: not b.online(), 120))
+        open_chat(a, b)
+        a.tap("Message"); a.type_text(text); time.sleep(0.5); a.tap("Send"); time.sleep(2)
+        a.sh("input keyevent 4")
+        first = a.hook("dm_send_again", peer=b.peer_id, contains=text)
+        second = a.hook("dm_send_again", peer=b.peer_id, contains=text)
+        msg_id = first.get("msg_id", "")
+        r.check("Send again keeps the same id", bool(msg_id) and second.get("msg_id") == msg_id, (first, second))
+        r.check("A's chat shows the message once", a.hook("dm_has", contains=text).get("count") == 1)
+        b.network(True)
+        r.check("B receives it", wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 180))
+        time.sleep(20)  # every copy the relay held has arrived by now
+        r.check("B has it once", b.hook("dm_has", contains=text).get("count") == 1, b.hook("dm_has", contains=text))
+        r.check("A's chat still shows it once", a.hook("dm_has", contains=text).get("count") == 1)
+        r.check("A's message shows delivered", wait(lambda: _my_status(a, b, msg_id) in ("Delivered", "Read"), 60, 5),
+                _my_status(a, b, msg_id))
+        r.check("A's outbox is empty", wait(lambda: a.hook("outbox").get("size") == 0, 30, 3), a.hook("outbox"))
+    finally:
+        b.network(True)
+        a.bluetooth(True)
+
+
+def sc_retry_after_reconnect(r: Run):
+    """1.8: a message with no route waits in the outbox, survives A's app restart, and goes once the relay is back."""
+    a, b = r.a, r.b
+    text = f"e2eretry{run_token()}"
+    a.bluetooth(False)
+    r.relay.stop()
+    try:
+        r.check("A sees the relay gone", wait(lambda: not a.online(), 120))
+        open_chat(a, b)
+        a.tap("Message"); a.type_text(text); time.sleep(0.5); a.tap("Send"); time.sleep(2)
+        a.sh("input keyevent 4")
+        r.check("the message waits in A's outbox", (a.hook("outbox").get("size") or 0) >= 1, a.hook("outbox"))
+        a.stop()
+        a.launch()
+        r.check("it is still waiting after A restarts", wait(lambda: (a.hook("outbox").get("size") or 0) >= 1, 60, 3),
+                a.hook("outbox"))
+        time.sleep(10)
+        r.check("nothing reached B while the relay was down", b.hook("dm_has", contains=text).get("has") is not True)
+        r.relay.start()
+        r.check("B receives it after the relay returns", wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 240))
+        r.check("B has it once", b.hook("dm_has", contains=text).get("count") == 1)
+        r.check("A's outbox empties once B confirms", wait(lambda: a.hook("outbox").get("size") == 0, 120, 5), a.hook("outbox"))
+    finally:
+        r.relay.start()
+        a.bluetooth(True)
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -1926,6 +1988,8 @@ SCENARIOS = {
     "radios_off_never_block": sc_radios_off_never_block,
     "invite_picture_share": sc_invite_picture_share,
     "fallback_to_internet": sc_fallback_to_internet,
+    "send_again_no_duplicate": sc_send_again_no_duplicate,
+    "retry_after_reconnect": sc_retry_after_reconnect,
     "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
     "broadcast_to_two": sc_broadcast_to_two,  # adds synthetic demo friends too
     "wipe": sc_wipe,                     # destructive, needs mesh_lab setup afterwards
@@ -2026,16 +2090,18 @@ AREAS = [
                                           "no_false_alarm_after_replay", "full_screen_alerts"]),
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
-                                            "chat_page", "status_panel", "unread_counts", "photo_over_internet", "voice_over_internet"]),
+                                            "chat_page", "status_panel", "unread_counts", "photo_over_internet", "voice_over_internet",
+                                            "send_again_no_duplicate"]),
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "status_panel", "receiver_offline"]),
     (("Group",), ["group_both_ways", "group_ring"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
      ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_walk_direction", "notification_opens_find"]),
-    (("nostr/", "MessageRouter", "Relay", "Network", "SendRule"),
+    (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
-      "internet_switch"]),
+      "internet_switch", "send_again_no_duplicate", "retry_after_reconnect"]),
+    (("MessageStatusPanel",), ["status_panel", "send_again_no_duplicate"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
      ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),

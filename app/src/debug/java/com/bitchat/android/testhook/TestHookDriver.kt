@@ -77,8 +77,25 @@ object TestHookDriver {
             // instead of opening the chat screen every few seconds.)
             "dm_has" -> {
                 val contains = intent.requiredString("contains")
-                val hit = AppStateStore.privateMessages.value.values.flatten().any { it.content.contains(contains) }
-                ok("dm_has").put("has", hit)
+                val count = AppStateStore.privateMessages.value.values.flatten().count { it.content.contains(contains) }
+                ok("dm_has").put("has", count > 0).put("count", count)
+            }
+            // Debug only (1.8 E2E): "Send again" on my message containing [contains], through the same router call
+            // as the status panel's button (same id, through the outbox).
+            "dm_send_again" -> {
+                val conv = com.bitchat.android.services.ContactDirectory.canonicalConversationId(intent.requiredString("peer"))
+                val contains = intent.requiredString("contains")
+                val m = AppStateStore.privateMessages.value[conv].orEmpty().lastOrNull { it.content.contains(contains) }
+                val router = com.bitchat.android.services.MessageRouter.tryGetInstance()
+                if (m == null || router == null) err("dm_send_again", if (m == null) "no such message" else "no router") else {
+                    val route = router.sendAgain(m.id, conv, m.content, m.recipientNickname ?: "")
+                    ok("dm_send_again").put("msg_id", m.id).put("route", route.name)
+                }
+            }
+            // Debug only (1.8 E2E): how many of my messages wait in the outbox for a receipt.
+            "outbox" -> {
+                val router = com.bitchat.android.services.MessageRouter.tryGetInstance()
+                if (router == null) err("outbox", "no router") else ok("outbox").put("size", router.outbox.size)
             }
             // Saved street maps (debug only; E2E uses a small synthetic box in open ocean).
             "maps_save" -> withContext(Dispatchers.Main) {
