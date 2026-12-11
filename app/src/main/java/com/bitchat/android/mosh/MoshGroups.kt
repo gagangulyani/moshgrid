@@ -170,6 +170,17 @@ object MoshGroups {
         return true
     }
 
+    /**
+     * 1.8 "Delete for everyone" on my text message (docs/MOSH_DELETE.md): it loses its text here, and a delete goes
+     * to every member under its own id, retried like a message until each one's receipt. False if not possible.
+     */
+    fun deleteForEveryone(groupId: String, messageId: String): Boolean {
+        val m = store.deleteForEveryone(groupId, messageId, UUID.randomUUID().toString(), System.currentTimeMillis()) ?: return false
+        val g = store.group(groupId) ?: return false
+        store.recipients(groupId).forEach { deliver(g, m, it, allowInternet = true) }
+        return true
+    }
+
     /** Clear chat: the group's messages go from this phone only, with its notification. Membership is unchanged. */
     fun clearChat(groupId: String) {
         store.clearMessages(groupId)
@@ -212,8 +223,12 @@ object MoshGroups {
                 if (store.applyMessage(fromKey, p, System.currentTimeMillis())) {
                     val sender = store.group(p.groupId)?.roster?.members?.firstOrNull { it.noiseKeyHex == fromKey } ?: return
                     send(GroupReceipt(p.groupId, p.messageId, read = false, atMs = System.currentTimeMillis()), sender)
+                    val g = store.group(p.groupId) ?: return
+                    // A text its sender already deleted (the delete came first) is acked but never shown.
+                    val shown = g.messages.any { it.id == p.messageId && it.fromKeyHex == fromKey && it.kind == GroupMessage.TEXT }
                     if (_open.value == p.groupId) markSeen(p.groupId)
-                    else if (wasNew && p.kind == GroupMessage.TEXT && store.group(p.groupId)?.muted != true) GroupNotifier.show(context, store.group(p.groupId) ?: return, sender.name, p.text)
+                    else if (wasNew && p.kind == GroupMessage.DELETE) GroupNotifier.refresh(context, g)
+                    else if (wasNew && shown && !g.muted) GroupNotifier.show(context, g, sender.name, p.text)
                 }
             }
             is GroupReceipt -> store.applyReceipt(fromKey, p)

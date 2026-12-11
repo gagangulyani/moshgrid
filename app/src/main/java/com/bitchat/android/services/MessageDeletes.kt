@@ -46,7 +46,9 @@ object MessageDeletes {
     /** Where it is saved; tests swap in their own before [init]. */
     internal var storeFactory: (Context) -> DeleteStore = { ctx -> SecureDeleteStore { SecureIdentityStateManager(ctx) } }
     /** Called after a friend's delete removed a message here: (conversation, message id). Notifications listen. */
-    @Volatile var onApplied: ((Context, String, String) -> Unit)? = null
+    @Volatile var onApplied: ((Context, String, String) -> Unit)? = { ctx, conversation, id ->
+        com.bitchat.android.ui.NotificationManager.forgetMessage(ctx, conversation, id)
+    }
 
     val outbox = DeleteOutbox { clock() }
     val early = EarlyDeletes { clock() }

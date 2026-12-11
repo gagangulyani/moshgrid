@@ -266,7 +266,7 @@ class WifiAwareMeshService(private val context: Context) : MeshService, Transpor
                     val nick = try { meshCore.getPeerNickname(senderPeerID) } catch (_: Exception) { null } ?: senderPeerID
                     val preview = com.bitchat.android.ui.NotificationTextUtils.buildPrivateMessagePreview(message)
                     serviceNotificationManager.setAppBackgroundState(true)
-                    serviceNotificationManager.showPrivateMessageNotification(senderPeerID, nick, preview)
+                    serviceNotificationManager.showPrivateMessageNotification(senderPeerID, nick, preview, message.id)
                 }
             } catch (_: Exception) { }
         }

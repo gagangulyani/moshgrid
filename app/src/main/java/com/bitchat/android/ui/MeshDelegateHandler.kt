@@ -91,7 +91,8 @@ class MeshDelegateHandler(
                         notificationManager.showPrivateMessageNotification(
                             senderPeerID = senderPeerID,
                             senderNickname = senderNickname,
-                            messageContent = preview
+                            messageContent = preview,
+                            messageID = message.id
                         )
                     }
                 }

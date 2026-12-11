@@ -80,6 +80,15 @@ class NotificationManager(
                 NotificationManagerCompat.from(context).cancel(canonicalID.hashCode())
             }
         }
+
+        /**
+         * MoshGrid 1.8: the sender deleted [messageID] for everyone. Its line leaves the chat's notification
+         * (quietly rebuilt), or the notification goes when it was the only one.
+         */
+        fun forgetMessage(context: Context, conversationID: String, messageID: String) {
+            val managers = synchronized(liveManagers) { liveManagers.toList() }
+            managers.forEach { it.forgetMessage(conversationID, messageID) }
+        }
     }
 
     private val systemNotificationManager =
@@ -106,7 +115,9 @@ class NotificationManager(
         val senderPeerID: String,
         val senderNickname: String, 
         val messageContent: String,
-        val timestamp: Long
+        val timestamp: Long,
+        /** MoshGrid 1.8: so a message deleted for everyone can leave the notification. */
+        val messageID: String? = null
     )
 
     data class GeohashNotification(
@@ -179,7 +190,7 @@ class NotificationManager(
     /**
      * Show a notification for a private message with proper grouping and state awareness
      */
-    fun showPrivateMessageNotification(senderPeerID: String, senderNickname: String, messageContent: String) {
+    fun showPrivateMessageNotification(senderPeerID: String, senderNickname: String, messageContent: String, messageID: String? = null) {
         val conversationID = ContactDirectory.canonicalConversationId(senderPeerID)
         // MoshGrid sends no name in clear, so the sender's nickname is usually blank: use the friend's name.
         // The name from the QR scan wins: a nickname in a packet can be anyone's.
@@ -206,7 +217,8 @@ class NotificationManager(
             senderPeerID = conversationID,
             senderNickname = senderNickname,
             messageContent = messageContent,
-            timestamp = System.currentTimeMillis()
+            timestamp = System.currentTimeMillis(),
+            messageID = messageID
         )
 
         // Add to pending notifications for this sender
@@ -221,7 +233,23 @@ class NotificationManager(
         }
     }
 
-    private fun showNotificationForSender(senderPeerID: String) {
+    /** See the companion's [forgetMessage]. Only touches a notification that is still showing. */
+    fun forgetMessage(conversationID: String, messageID: String) {
+        val canonicalID = ContactDirectory.canonicalConversationId(conversationID)
+        pendingNotifications.keys
+            .filter { ContactDirectory.canonicalConversationId(it) == canonicalID }
+            .forEach { key ->
+                val list = pendingNotifications[key] ?: return@forEach
+                if (!list.removeAll { it.messageID == messageID }) return@forEach
+                val showing = runCatching { systemNotificationManager.activeNotifications.any { it.id == key.hashCode() } }.getOrDefault(true)
+                when {
+                    list.isEmpty() -> clearNotificationsForSender(key)
+                    showing -> showNotificationForSender(key, quiet = true)
+                }
+            }
+    }
+
+    private fun showNotificationForSender(senderPeerID: String, quiet: Boolean = false) {
         val notifications = pendingNotifications[senderPeerID] ?: return
         if (notifications.isEmpty()) return
 
@@ -283,6 +311,7 @@ class NotificationManager(
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setShowWhen(true)
             .setWhen(latestNotification.timestamp)
+            .setSilent(quiet)
 
         val markReadIntent = Intent(context, ConversationNotificationReceiver::class.java).apply {
             action = ACTION_MARK_CONVERSATION_READ

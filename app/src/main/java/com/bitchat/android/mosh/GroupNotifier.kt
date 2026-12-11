@@ -23,7 +23,7 @@ object GroupNotifier {
 
     private fun id(groupId: String) = 0x47000 + (groupId.hashCode() and 0xFFF)
 
-    fun show(context: Context, g: Group, from: String, text: String) {
+    fun show(context: Context, g: Group, from: String, text: String, quiet: Boolean = false) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching {
@@ -41,11 +41,27 @@ object GroupNotifier {
                 .setContentText(MessageMarkup.preview(text).let { t -> if (unread > 1) "$from: $t ($unread new)" else "$from: $t" })
                 .setContentIntent(open)
                 .setAutoCancel(true)
+                .setSilent(quiet)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle("New group message").build())
                 .build()
             NotificationManagerCompat.from(context).notify(id(g.id), n)
+        }.onFailure { MoshMonitor.failed("notify_failed", it) }
+    }
+
+    /**
+     * 1.8: a message was deleted for everyone. If this group's notification is showing, show the newest unread
+     * text that is left (quietly), or take the notification away when none is left.
+     */
+    fun refresh(context: Context, g: Group) {
+        runCatching {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.activeNotifications.none { it.id == id(g.id) }) return
+            val last = g.messages.lastOrNull { !it.seen && it.kind == GroupMessage.TEXT && it.status.isEmpty() }
+            if (last == null || g.muted) { cancel(context, g.id); return }
+            val from = g.roster.members.firstOrNull { it.noiseKeyHex == last.fromKeyHex }?.name ?: "Someone"
+            show(context, g, from, last.text, quiet = true)
         }.onFailure { MoshMonitor.failed("notify_failed", it) }
     }
 

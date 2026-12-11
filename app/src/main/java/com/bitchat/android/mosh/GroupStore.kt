@@ -133,11 +133,57 @@ class GroupStore(
         }
         if (g.closed || fromKeyHex == myKeyHex() || g.roster.members.none { it.noiseKeyHex == fromKeyHex }) return false
         if (g.messages.any { it.id == m.messageId && it.fromKeyHex == fromKeyHex }) return true // repeat: ack again
+        if (m.kind == GroupMessage.DELETE) return applyDelete(g, fromKeyHex, m, nowMs)
+        // Its sender deleted it before it got here (the delete is kept): drop it, but ack it.
+        if (m.kind == GroupMessage.TEXT && g.messages.any { it.kind == GroupMessage.DELETE && it.fromKeyHex == fromKeyHex && it.text == m.messageId }) return true
         val stored = StoredGroupMessage(m.messageId, fromKeyHex, m.kind, m.text, m.sentAtMs, nowMs,
             seen = m.kind == GroupMessage.LEFT)
         val left = if (m.kind == GroupMessage.LEFT) g.left + fromKeyHex else g.left
         put(g.copy(left = left, messages = (g.messages + stored).sortedBy { it.receivedAtMs }.takeLast(MAX_MESSAGES)))
         return true
+    }
+
+    /**
+     * 1.8 delete for everyone (docs/MOSH_DELETE.md): [m].text is the id of a message its sender wrote. That
+     * message keeps its place with no text ([GroupMessage.DELETED]). The delete itself is kept, hidden, so a
+     * repeat is acked and a late copy of the message (or one that hadn't come yet) is dropped.
+     */
+    private fun applyDelete(g: Group, fromKeyHex: String, m: GroupMessage, nowMs: Long): Boolean {
+        val target = g.messages.firstOrNull { it.id == m.text && it.fromKeyHex == fromKeyHex }
+        // Someone else's message with that id, or not a text: refused.
+        if (target == null && g.messages.any { it.id == m.text && it.kind != GroupMessage.DELETE }) return false
+        if (target != null && target.kind != GroupMessage.TEXT && target.kind != GroupMessage.DELETED) return false
+        val record = StoredGroupMessage(m.messageId, fromKeyHex, GroupMessage.DELETE, m.text, m.sentAtMs,
+            target?.receivedAtMs ?: nowMs, seen = true)
+        val kept = g.messages.map { if (it === target) it.copy(kind = GroupMessage.DELETED, text = "") else it }
+        put(g.copy(messages = (kept + record).sortedBy { it.receivedAtMs }.takeLast(MAX_MESSAGES)))
+        return true
+    }
+
+    /** My text message [targetId] deleted for everyone: kept with no text, and a delete for each member. Null if not mine/sendable. */
+    @Synchronized
+    fun deleteForEveryone(groupId: String, targetId: String, deleteId: String, nowMs: Long): GroupMessage? {
+        val g = group(groupId) ?: return null
+        val me = myKeyHex() ?: return null
+        val target = g.messages.firstOrNull { it.id == targetId && it.fromKeyHex == me && it.kind == GroupMessage.TEXT } ?: return null
+        val to = recipients(groupId)
+        if (g.closed || to.isEmpty()) return null
+        val m = GroupMessage(groupId, deleteId, GroupMessage.DELETE, targetId, nowMs)
+        MoshCodec.encode(m)
+        val status = to.associate { it.noiseKeyHex to MemberStatus(GroupDelivery.WAITING, nowMs) }
+        val record = StoredGroupMessage(deleteId, me, GroupMessage.DELETE, targetId, nowMs, target.receivedAtMs, status, seen = true)
+        val kept = g.messages.map { if (it === target) it.copy(kind = GroupMessage.DELETED, text = "") else it }
+        put(g.copy(messages = (kept + record).sortedBy { it.receivedAtMs }.takeLast(MAX_MESSAGES)))
+        return m
+    }
+
+    /** For my deleted message [targetId]: how many members acked its delete, of how many it went to. Null if none. */
+    fun deleteProgress(groupId: String, targetId: String): Pair<Int, Int>? {
+        val g = group(groupId) ?: return null
+        val me = myKeyHex() ?: return null
+        val record = g.messages.firstOrNull { it.kind == GroupMessage.DELETE && it.fromKeyHex == me && it.text == targetId } ?: return null
+        val live = record.status.filterKeys { it !in g.left }
+        return live.values.count { it.state >= GroupDelivery.DELIVERED } to live.size
     }
 
     /** Adds my message with every recipient waiting. Null if I can't send to this group. */
@@ -223,7 +269,8 @@ class GroupStore(
     fun undelivered(sinceMs: Long): List<Triple<Group, StoredGroupMessage, GroupMember>> {
         val me = myKeyHex() ?: return emptyList()
         return _groups.value.filter { !it.closed }.flatMap { g ->
-            g.messages.filter { it.fromKeyHex == me && it.sentAtMs >= sinceMs }.flatMap { m ->
+            // A message I deleted for everyone isn't sent again (its delete is).
+            g.messages.filter { it.fromKeyHex == me && it.sentAtMs >= sinceMs && it.kind != GroupMessage.DELETED }.flatMap { m ->
                 m.status.filter { it.value.state < GroupDelivery.DELIVERED && it.key !in g.left }.mapNotNull { (k, _) ->
                     g.roster.members.firstOrNull { it.noiseKeyHex == k }?.let { Triple(g, m, it) }
                 }
