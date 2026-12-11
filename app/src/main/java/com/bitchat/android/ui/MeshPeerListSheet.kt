@@ -1974,7 +1974,7 @@ fun PrivateChatSheet(
                     } else androidx.compose.runtime.CompositionLocalProvider(
                         LocalChatPeerActions provides ChatPeerActions(
                             name = displayName,
-                            sendAgain = { m -> viewModel.sendPrivateChatSheetMessage(peerID, m.content) { } },
+                            sendAgain = { m -> viewModel.sendAgain(peerID, m) },
                             // While my own Help is on, everyone who could answer is already alerted.
                             ring = if (moshFriend != null && onRing != null && com.bitchat.android.mosh.MoshRuntime.help.activeAlertId == null)
                                 ({ onRing(moshFriend.peerID) }) else null,
