@@ -248,7 +248,8 @@ object MoshUpdater {
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 // Android's status code (3 = cancelled, 5 = conflict, 7 = incompatible...) says why; nothing personal.
-                MoshMonitor.event(context, "update_failed", e = IllegalStateException("install status $status"))
+                // It goes as the event's number ("update_failed 3"): reports drop exception messages.
+                MoshMonitor.event(context, "update_failed", status, IllegalStateException("install status $status"))
                 if (u != null) _state.value = State.Failed(u, if (msg?.contains("abort", true) == true) "Update cancelled." else "Android didn't install the update.")
             }
         }
