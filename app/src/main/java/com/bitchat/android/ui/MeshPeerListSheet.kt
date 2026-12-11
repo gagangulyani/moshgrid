@@ -2024,7 +2024,8 @@ fun PrivateChatSheet(
                         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp))
                     }
                     actionFor?.let { m ->
-                        val mine = m.sender == nickname || m.senderPeerID == viewModel.meshServiceFacade.myPeerID
+                        // By peer id, not nickname: a friend using my name must not get Delete for everyone on theirs.
+                        val mine = com.bitchat.android.mosh.DeletedMessage.isMine(m, viewModel.meshServiceFacade.myPeerID)
                         val actions = LocalChatPeerActions.current
                         val deleted = com.bitchat.android.mosh.DeletedMessage.isDeleted(m)
                         // 1.8: a message deleted for everyone can only be deleted from this phone.

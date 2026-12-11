@@ -22,6 +22,9 @@ object DeletedMessage {
 
     fun text(mine: Boolean): String = if (mine) "You deleted this message" else "This message was deleted"
 
+    /** My own 1:1 message: by my peer id (stable, from my identity key), never by nickname (a friend can use mine). */
+    fun isMine(m: BitchatMessage, myPeerID: String): Boolean = m.senderPeerID == myPeerID
+
     /** Only my own text messages, in 1:1 chats, not already deleted. */
     fun canDeleteForEveryone(m: BitchatMessage, mine: Boolean): Boolean =
         mine && m.isPrivate && m.type == BitchatMessageType.Message && m.sender != "system" && !isDeleted(m)

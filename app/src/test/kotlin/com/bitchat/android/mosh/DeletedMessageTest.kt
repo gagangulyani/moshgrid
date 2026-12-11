@@ -54,4 +54,13 @@ class DeletedMessageTest {
     @Test fun `only a private message can read as deleted`() {
         assertFalse(DeletedMessage.isDeleted(m(content = DeletedMessage.MARK, private = false)))
     }
+
+    @Test fun `mine is decided by peer id, not nickname`() {
+        val me = "1111222233334444"
+        // A friend who calls themselves "Ana" too: not mine, so no Delete for everyone.
+        val theirs = m(sender = "Ana").copy(senderPeerID = "contact_jo")
+        assertFalse(DeletedMessage.isMine(theirs, me))
+        assertFalse(DeletedMessage.canDeleteForEveryone(theirs, DeletedMessage.isMine(theirs, me)))
+        assertTrue(DeletedMessage.isMine(m(sender = "someone else").copy(senderPeerID = me), me))
+    }
 }

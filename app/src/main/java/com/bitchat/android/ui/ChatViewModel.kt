@@ -1216,7 +1216,8 @@ class ChatViewModel(
      * delete goes to the friend, retried until their phone acks it.
      */
     fun deleteForEveryone(peerID: String, message: BitchatMessage) {
-        if (!com.bitchat.android.mosh.DeletedMessage.canDeleteForEveryone(message, mine = true)) return
+        val mine = com.bitchat.android.mosh.DeletedMessage.isMine(message, mesh.myPeerID)
+        if (!com.bitchat.android.mosh.DeletedMessage.canDeleteForEveryone(message, mine)) return
         val canonical = ContactDirectory.canonicalConversationId(peerID)
         com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh).deleteForEveryone(message.id, canonical)
         viewModelScope.launch {
