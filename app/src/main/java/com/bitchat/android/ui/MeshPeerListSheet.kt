@@ -1974,7 +1974,7 @@ fun PrivateChatSheet(
                     } else androidx.compose.runtime.CompositionLocalProvider(
                         LocalChatPeerActions provides ChatPeerActions(
                             name = displayName,
-                            sendAgain = { m -> viewModel.sendMessage(m.content) { } },
+                            sendAgain = { m -> viewModel.sendPrivateChatSheetMessage(peerID, m.content) { } },
                             // While my own Help is on, everyone who could answer is already alerted.
                             ring = if (moshFriend != null && onRing != null && com.bitchat.android.mosh.MoshRuntime.help.activeAlertId == null)
                                 ({ onRing(moshFriend.peerID) }) else null,
@@ -2063,7 +2063,7 @@ fun PrivateChatSheet(
                                     // The real name, not "You": the other phone reads this line (and resolves it itself).
                                     replyQuote(if (r.sender == nickname) nickname else displayName, r) + "\n"
                                 } ?: ""
-                                viewModel.sendMessage(quote + messageText.text.trim()) { accepted ->
+                                viewModel.sendPrivateChatSheetMessage(peerID, quote + messageText.text.trim()) { accepted ->
                                     if (accepted) {
                                         replyTo = null
                                         messageText =
