@@ -42,6 +42,7 @@ class MessageRouter private constructor(
     companion object {
         private const val TAG = "MessageRouter"
         private const val OUTBOX_TICK_MS = AppConstants.Router.OUTBOX_TICK_MS
+        private const val ORPHAN_SCAN_GAP_MS = 60_000L
         private val HANDSHAKE_RETRY_BACKOFF_MS = AppConstants.Router.HANDSHAKE_RETRY_BACKOFF_MS
 
         @Volatile private var INSTANCE: MessageRouter? = null
@@ -443,8 +444,32 @@ class MessageRouter private constructor(
      * the internet came back or the network changed, send what is due (same id, best path now),
      * and re-initiate handshakes (with backoff) for friends in range with no session yet.
      */
+    // My messages as stored (for [adoptOrphans]); injectable for tests
+    internal var storedChats: () -> Map<String, List<com.bitchat.android.model.BitchatMessage>> = { AppStateStore.privateMessages.value }
+    private var lastOrphanScanAt = Long.MIN_VALUE / 2
+
+    /**
+     * Upgrade from 1.7.x (no outbox then): my text messages left at Sending / Sent with no outbox entry go
+     * back in the outbox under the same id, or show Not sent when older than 24 h ([OrphanSends]).
+     * Runs on the first tick, then once a minute (chats load from the database later).
+     */
+    private fun adoptOrphans() {
+        val now = clock()
+        if (now - lastOrphanScanAt < ORPHAN_SCAN_GAP_MS) return
+        lastOrphanScanAt = now
+        val pick = OrphanSends.pick(storedChats(), mesh.myPeerID, { outbox.waitingSince(it) != null }, now)
+        if (pick.requeue.isEmpty() && pick.fail.isEmpty()) return
+        pick.requeue.forEach { o ->
+            com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_orphan_requeued")
+            outbox.add(o.id, o.conversationId, o.content, o.nickname).forEach(::expire)
+        }
+        pick.fail.forEach { expire(it) }
+        persist()
+    }
+
     @Synchronized
     internal fun tickOutbox() {
+        adoptOrphans()
         val expired = outbox.takeExpired()
         if (expired.isNotEmpty()) {
             expired.forEach {

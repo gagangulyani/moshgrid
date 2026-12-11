@@ -109,6 +109,27 @@ class MessageRouterTest {
     }
 
     @Test
+    fun `a message left sending by an older version goes back in the outbox on a tick, same id`() {
+        peerOffline()
+        val old = com.bitchat.android.model.BitchatMessage(id = "legacy-1", sender = "me", content = "see you at the bar",
+            timestamp = Date(fakeTime - 5 * 60_000), isPrivate = true, recipientNickname = "peer",
+            senderPeerID = myPeerID, deliveryStatus = DeliveryStatus.Sending)
+        AppStateStore.addPrivateMessage(peerID, old)
+        router.tickOutbox()
+        assertEquals(1, router.outbox.size)
+        assertTrue(router.waitingSince("legacy-1") != null)
+        assertEquals("legacy-1", disk.records.single().id)
+
+        // A day-old one that never got an outbox entry shows Not sent (Tap to try again) instead.
+        val stale = old.copy(id = "legacy-2", timestamp = Date(fakeTime - Outbox.TTL_MS - 1))
+        AppStateStore.addPrivateMessage(peerID, stale)
+        fakeTime += 61_000
+        router.tickOutbox()
+        assertTrue(AppStateStore.privateMessageStatuses(setOf("legacy-2"))["legacy-2"] is DeliveryStatus.Failed)
+        assertEquals(1, router.outbox.size)
+    }
+
+    @Test
     fun `queued message flushes after peer returns and session establishes`() {
         peerOffline()
         val result = router.sendPrivate("hello", peerID, "peer", "msg-1")

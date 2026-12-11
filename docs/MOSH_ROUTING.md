@@ -88,6 +88,11 @@ or 24 hours pass (`Outbox.TTL_MS`). Photos, voice and files are not in it (see N
   with fixed `@SerializedName` names). After a restart every saved message is due at once. The
   router starts with the mesh service, so this does not wait for the chat screen.
   Panic wipe and "Erase everything" delete it. Deleting a chat, or a message "for me", stops its tries.
+- **Upgrade from 1.7.x** (no outbox then, `OrphanSends`): on the first outbox tick and then once a
+  minute, my 1:1 text messages still at Sending or Sent with no outbox entry and older than 2 min go
+  back in the outbox under the same ID (fresh 24 h), so they retry and get the "still trying" line;
+  older than 24 h they turn Failed ("Not sent · Tap to try again") instead. Photos, voice notes,
+  deleted messages and geohash DMs are left alone. Counter `dm_orphan_requeued`.
 - Timers use the wall clock (the outbox outlives a reboot). "Turn off MoshGrid" (`TurnOff`) keeps
   the outbox on disk and runs nothing while off; Turn on moves every saved deadline by the time spent
   off (`MessageRouter.extendSavedDeadlines`, before the router starts), so time off does not count
