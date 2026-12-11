@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SignalCellularAlt
@@ -178,6 +179,8 @@ private data class ChatRow(
     val hasMessages: Boolean = false,
     /** [com.bitchat.android.mosh.HiddenChats] key, for Delete chat. */
     val hideKey: String = "",
+    /** Notifications muted (1.8: 1:1 chats too). */
+    val muted: Boolean = false,
 )
 
 /** Home: MoshGrid title, network button, ⋮ menu, search, one row per friend, and the add-friend button. */
@@ -215,8 +218,11 @@ fun ChatsHome(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     val groups by com.bitchat.android.mosh.MoshGroups.store.groups.collectAsState()
-    val rows = remember(conversations, friends, groups) {
-        (buildRows(friends, conversations) + groupRows(groups)).sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
+    // Mute changes don't touch the conversations list's identity; collect them so rows recompute.
+    val mutedAlways by chatViewModel.mutedChats.collectAsState()
+    val mutedUntil by chatViewModel.mutedChatsUntil.collectAsState()
+    val rows = remember(conversations, friends, groups, mutedAlways, mutedUntil) {
+        (buildRows(friends, conversations) { chatViewModel.chatMutedUntil(it) != null } + groupRows(groups)).sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
     }
     var chip by remember { mutableStateOf(0) }
     val locations by MoshRuntime.store.locations.collectAsState()
@@ -409,14 +415,16 @@ fun ChatsHome(
     }
 }
 
-private fun buildRows(friends: List<com.bitchat.android.mosh.Friend>, conversations: List<ConversationSummary>): List<ChatRow> {
+private fun buildRows(friends: List<com.bitchat.android.mosh.Friend>, conversations: List<ConversationSummary>,
+                      isMuted: (String) -> Boolean = { false }): List<ChatRow> {
     val rows = friends.map { f ->
         val canonical = runCatching { ContactDirectory.canonicalConversationId(f.peerID) }.getOrDefault(f.peerID)
         val c = conversations.firstOrNull { it.conversationID == canonical || it.conversationID == f.peerID || f.peerID in it.identityAliases }
         ChatRow(f.peerID, c?.conversationID ?: canonical, f.displayName, f.status == FriendStatus.FRIEND,
             c?.latestMessagePreview, c?.latestMessageIsOutgoing == true, c?.latestDeliveryStatus, c?.latestMessageAt ?: 0L, c?.unreadCount ?: 0,
             noiseKeyHex = f.noiseKeyHex.lowercase(), hasMessages = c != null,
-            hideKey = com.bitchat.android.mosh.HiddenChats.personKey(f.noiseKeyHex))
+            hideKey = com.bitchat.android.mosh.HiddenChats.personKey(f.noiseKeyHex),
+            muted = isMuted(c?.conversationID ?: canonical))
     }
     // Talked-to friends first, newest on top; the rest by name.
     return rows.sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
@@ -436,7 +444,7 @@ private fun groupRows(groups: List<com.bitchat.android.mosh.Group>): List<ChatRo
         } else null
         ChatRow(g.id, g.id, g.roster.name, mutual = !g.closed, preview = last?.text, outgoing = mine, status = status,
             at = g.lastAtMs, unread = g.unread, isGroup = true, sender = who, hasMessages = last != null,
-            hideKey = com.bitchat.android.mosh.HiddenChats.groupKey(g.id))
+            hideKey = com.bitchat.android.mosh.HiddenChats.groupKey(g.id), muted = g.muted)
     }
 }
 
@@ -468,6 +476,8 @@ private fun ChatRowItem(r: ChatRow, onLongClick: (() -> Unit)? = null, onClick: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
+                if (r.muted) Icon(Icons.Outlined.NotificationsOff, contentDescription = "Muted", tint = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 6.dp).size(16.dp))
                 if (r.at > 0) Text(timeLabel(r.at), fontSize = 13.sp,
                     color = if (r.unread > 0) cs.primary else cs.onSurfaceVariant,
                     fontWeight = if (r.unread > 0) FontWeight.Bold else FontWeight.Normal)

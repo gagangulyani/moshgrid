@@ -1225,6 +1225,38 @@ def _chat_send(p, to, text: str):
     time.sleep(1)
 
 
+def sc_mute_chat(r: Run):
+    """1.8 (W5.4): ⋮ Mute notifications (8 hours) on a 1:1 chat: the chat says so, Chats shows the muted icon, a
+    message to backgrounded A doesn't notify; Unmute brings notifications back."""
+    a, b = r.a, r.b
+    tok = run_token()
+    muted_text, back_text = f"e2emuted{tok}", f"e2eunmuted{tok}"
+
+    def notified(text: str) -> bool:
+        return text in a.sh("dumpsys notification --noredact")
+
+    try:
+        open_chat(a, b)
+        r.check("chat ⋮ offers Mute notifications", a.tap("More options") and a.tap("Mute notifications"))
+        r.check("A picks 8 hours", a.tap("For 8 hours"))
+        r.check("the chat says it is muted", wait(lambda: any(t.startswith("Muted until ") for t in a.texts()), 5), a.texts()[:12])
+        a.sh("input keyevent 4"); time.sleep(1)
+        r.check("Chats shows the muted icon", "Muted" in a.texts())
+        a.sh("input keyevent 3"); time.sleep(2)
+        _chat_send(b, a, muted_text)
+        r.check("A gets the message", wait(lambda: a.hook("dm_has", contains=muted_text).get("has") is True, 120))
+        time.sleep(5)
+        r.check("no notification for the muted chat", not notified(muted_text))
+    finally:
+        open_chat(a, b)
+        unmuted = a.tap("More options") and a.tap("Unmute notifications")
+        a.sh("input keyevent 4"); time.sleep(1)
+    r.check("A unmutes", unmuted)
+    a.sh("input keyevent 3"); time.sleep(2)
+    _chat_send(b, a, back_text)
+    r.check("after unmuting the message notifies again", wait(lambda: notified(back_text), 120, 3))
+
+
 def _home_chats(p):
     p.launch()
     p.tap("Chats")
@@ -2388,6 +2420,7 @@ SCENARIOS = {
     "full_screen_alerts": sc_full_screen_alerts,
     "ring_in_use": sc_ring_in_use,
     "unread_counts": sc_unread_counts,
+    "mute_chat": sc_mute_chat,
     "site_shots": sc_site_shots,
     "find_flash": sc_find_flash,
     "find_found": sc_find_found,
@@ -2526,7 +2559,8 @@ AREAS = [
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "message_status", "receiver_offline"]),
     (("Group",), ["group_both_ways", "group_ring", "group_compass"]),
-    (("HiddenChats", "ConversationListPreferences", "HomeScreens"), ["clear_and_delete_chat", "chat_long_press"]),
+    (("HiddenChats", "ConversationListPreferences", "HomeScreens"), ["clear_and_delete_chat", "chat_long_press", "mute_chat"]),
+    (("MuteCopy", "NotificationManager"), ["mute_chat"]),
     (("BubbleColors",), ["chat_formatting", "messages_both_ways", "group_both_ways", "photo_over_internet"]),
     (("OfflineMaps", "SavedMapPairs", "OpenFreeMapHttp", "OfflineMapMath", "CitySave"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),

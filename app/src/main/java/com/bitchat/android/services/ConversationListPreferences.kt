@@ -33,7 +33,11 @@ internal class ConversationListPreferences private constructor(
 
     companion object {
         private const val PINNED_KEY = "conversation_pinned_v1"
+        /** Muted "always" (the 1.7 key; its meaning is unchanged). */
         private const val MUTED_KEY = "conversation_muted_v1"
+        /** 1.8: muted for a while: JSON object conversation id -> end time in ms (not Gson). */
+        private const val MUTED_UNTIL_KEY = "conversation_muted_until_v1"
+        const val MUTE_8H_MS = 8 * 3_600_000L
         private const val DRAFTS_KEY = "conversation_drafts_v1"
         /** 1.8: chats deleted from Chats (keys from mosh.HiddenChats), until a new message. */
         private const val HIDDEN_KEY = "conversation_hidden_v1"
@@ -56,6 +60,9 @@ internal class ConversationListPreferences private constructor(
     val pinned: StateFlow<Set<String>> = _pinned.asStateFlow()
     private val _muted = MutableStateFlow(loadSet(MUTED_KEY))
     val muted: StateFlow<Set<String>> = _muted.asStateFlow()
+    private val _mutedUntil = MutableStateFlow(loadUntil(System.currentTimeMillis()))
+    /** Timed mutes (end time in ms). Ended ones may linger until the next change; [isMuted] checks the time. */
+    val mutedUntilMap: StateFlow<Map<String, Long>> = _mutedUntil.asStateFlow()
     private val _drafts = MutableStateFlow(loadDrafts())
     val drafts: StateFlow<Map<String, String>> = _drafts.asStateFlow()
     // Own keys (not conversation ids): stored as given, lower case, never canonicalized.
@@ -79,12 +86,38 @@ internal class ConversationListPreferences private constructor(
     }
 
     fun toggleMuted(conversationID: String) {
-        _muted.value = _muted.value.toggle(normalize(conversationID))
+        if (isMuted(conversationID)) unmute(conversationID) else muteAlways(conversationID)
+    }
+
+    fun muteAlways(conversationID: String) {
+        val key = normalize(conversationID)
+        setUntil(_mutedUntil.value - key)
+        _muted.value = _muted.value + key
         saveSet(MUTED_KEY, _muted.value)
     }
 
-    fun isMuted(conversationID: String): Boolean =
-        normalize(conversationID) in _muted.value
+    /** Muted until [untilMs] (1.8: "For 8 hours"). */
+    fun muteUntil(conversationID: String, untilMs: Long) {
+        val key = normalize(conversationID)
+        if (key in _muted.value) { _muted.value = _muted.value - key; saveSet(MUTED_KEY, _muted.value) }
+        setUntil(_mutedUntil.value + (key to untilMs))
+    }
+
+    fun unmute(conversationID: String) {
+        val key = normalize(conversationID)
+        if (key in _muted.value) { _muted.value = _muted.value - key; saveSet(MUTED_KEY, _muted.value) }
+        if (key in _mutedUntil.value) setUntil(_mutedUntil.value - key)
+    }
+
+    fun isMuted(conversationID: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+        mutedUntil(conversationID, nowMs) != null
+
+    /** When the mute ends: [Long.MAX_VALUE] for always, null when not muted. */
+    fun mutedUntil(conversationID: String, nowMs: Long = System.currentTimeMillis()): Long? {
+        val key = normalize(conversationID)
+        if (key in _muted.value) return Long.MAX_VALUE
+        return _mutedUntil.value[key]?.takeIf { it > nowMs }
+    }
 
     fun isPinned(conversationID: String): Boolean =
         normalize(conversationID) in _pinned.value
@@ -112,6 +145,7 @@ internal class ConversationListPreferences private constructor(
         saveSet(PINNED_KEY, _pinned.value)
         saveSet(MUTED_KEY, _muted.value)
         saveDrafts(_drafts.value)
+        if (key in _mutedUntil.value) setUntil(_mutedUntil.value - key)
     }
 
     /**
@@ -134,6 +168,8 @@ internal class ConversationListPreferences private constructor(
             _muted.value = canonicalMuted
             saveSet(MUTED_KEY, canonicalMuted)
         }
+        val canonicalUntil = _mutedUntil.value.entries.associate { (k, v) -> normalize(k) to v }
+        if (canonicalUntil != _mutedUntil.value) setUntil(canonicalUntil)
         if (canonicalDrafts != _drafts.value) {
             val bounded = boundDrafts(canonicalDrafts)
             _drafts.value = bounded
@@ -144,6 +180,7 @@ internal class ConversationListPreferences private constructor(
     fun clearInMemory() {
         _pinned.value = emptySet()
         _muted.value = emptySet()
+        _mutedUntil.value = emptyMap()
         _drafts.value = emptyMap()
         _hidden.value = emptySet()
     }
@@ -152,6 +189,7 @@ internal class ConversationListPreferences private constructor(
         val cleared = stateManager.clearSecureValuesSynchronously(
             PINNED_KEY,
             MUTED_KEY,
+            MUTED_UNTIL_KEY,
             DRAFTS_KEY,
             HIDDEN_KEY
         )
@@ -168,6 +206,19 @@ internal class ConversationListPreferences private constructor(
 
     private fun saveSet(key: String, values: Set<String>) {
         stateManager.storeSecureValue(key, JSONArray(values.sorted()).toString())
+    }
+
+    private fun loadUntil(nowMs: Long): Map<String, Long> = runCatching {
+        val json = JSONObject(stateManager.getSecureValue(MUTED_UNTIL_KEY) ?: return emptyMap())
+        buildMap {
+            json.keys().forEach { key -> json.optLong(key, 0L).takeIf { it > nowMs }?.let { put(normalize(key), it) } }
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun setUntil(values: Map<String, Long>) {
+        _mutedUntil.value = values
+        if (values.isEmpty()) stateManager.removeSecureValue(MUTED_UNTIL_KEY)
+        else stateManager.storeSecureValue(MUTED_UNTIL_KEY, JSONObject().apply { values.forEach { (k, v) -> put(k, v) } }.toString())
     }
 
     private fun loadDrafts(): Map<String, String> = runCatching {

@@ -1960,6 +1960,21 @@ fun PrivateChatSheet(
 
                     HorizontalDivider(thickness = 1.dp, color = colorScheme.outlineVariant)
 
+                    // MoshGrid 1.8: muted chat (⋮ Mute notifications), as in groups.
+                    if (asPage) {
+                        val mutedAlways by viewModel.mutedChats.collectAsState()
+                        val mutedUntilMap by viewModel.mutedChatsUntil.collectAsState()
+                        val muteContext = androidx.compose.ui.platform.LocalContext.current
+                        val muteLine = remember(peerID, mutedAlways, mutedUntilMap) {
+                            com.bitchat.android.mosh.MuteCopy.line(viewModel.chatMutedUntil(peerID)) {
+                                android.text.format.DateFormat.getTimeFormat(muteContext).format(java.util.Date(it))
+                            }
+                        }
+                        if (muteLine != null) Text(muteLine, fontSize = 13.sp, color = colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
+                    }
+
                     // Messages list
                     var forceScrollToBottom by remember { mutableStateOf(false) }
                     // MoshGrid 1.6: long-press actions (like WhatsApp), the message being replied to, and the photo viewer.
@@ -2173,6 +2188,7 @@ fun PrivateChatSheet(
                         if (asPage && onProfile != null) {
                             var menuOpen by remember { mutableStateOf(false) }
                             var removal by remember { mutableStateOf<com.bitchat.android.mosh.ChatRemoval?>(null) }
+                            var muting by remember { mutableStateOf(false) }
                             Box {
                                 ConversationHeaderAction(onClick = { menuOpen = true }, contentDescription = "More options") {
                                     Icon(Icons.Filled.MoreVert, contentDescription = null,
@@ -2181,6 +2197,10 @@ fun PrivateChatSheet(
                                 androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                     androidx.compose.material3.DropdownMenuItem(text = { Text("View profile") },
                                         onClick = { menuOpen = false; onProfile(moshFriend?.peerID ?: peerID) })
+                                    // 1.8: mute this chat's notifications (8 hours or always).
+                                    val muted = remember(menuOpen) { viewModel.chatMutedUntil(peerID) != null }
+                                    androidx.compose.material3.DropdownMenuItem(text = { Text(if (muted) "Unmute notifications" else "Mute notifications") },
+                                        onClick = { menuOpen = false; if (muted) viewModel.unmuteChat(peerID) else muting = true })
                                     // 1.8: same as the Chats long-press. Only this phone.
                                     androidx.compose.material3.DropdownMenuItem(text = { Text("Clear chat") },
                                         onClick = { menuOpen = false; removal = com.bitchat.android.mosh.ChatRemoval.CLEAR })
@@ -2188,6 +2208,26 @@ fun PrivateChatSheet(
                                         onClick = { menuOpen = false; removal = com.bitchat.android.mosh.ChatRemoval.DELETE })
                                 }
                             }
+                            if (muting) androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { muting = false },
+                                title = { Text("Mute ${moshFriend?.displayName ?: displayName}?") },
+                                text = {
+                                    Column {
+                                        Text("Their messages won't notify you. Rings and alerts still come.")
+                                        com.bitchat.android.mosh.MuteCopy.CHOICES.forEach { (label, length) ->
+                                            Text(label, fontSize = 17.sp, color = colorScheme.onSurface,
+                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                                        muting = false
+                                                        viewModel.muteChat(peerID, length?.let { System.currentTimeMillis() + it })
+                                                    }
+                                                    .padding(top = 14.dp))
+                                        }
+                                    }
+                                },
+                                confirmButton = {},
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { muting = false }) { Text("Cancel") } },
+                            )
                             removal?.let { action ->
                                 val (title, body, ok) = com.bitchat.android.mosh.ChatRemovalCopy.of(action,
                                     moshFriend?.displayName ?: displayName, com.bitchat.android.mosh.ChatRemovalCopy.Kind.PERSON)

@@ -371,14 +371,16 @@ class ChatViewModel(
         baseConversations,
         conversationListPreferences.pinned,
         conversationListPreferences.muted,
+        conversationListPreferences.mutedUntilMap,
         conversationListPreferences.drafts
-    ) { summaries, pinned, muted, drafts ->
+    ) { summaries, pinned, muted, mutedUntil, drafts ->
+        val now = System.currentTimeMillis()
         sortConversationSummaries(
             summaries.map { summary ->
                 val key = summary.conversationID.lowercase()
                 summary.copy(
                     isPinned = key in pinned,
-                    isMuted = key in muted,
+                    isMuted = key in muted || (mutedUntil[key] ?: 0L) > now,
                     draft = drafts[key]
                 )
             }
@@ -877,6 +879,17 @@ class ChatViewModel(
     internal fun toggleConversationMuted(conversationID: String) {
         conversationListPreferences.toggleMuted(conversationID)
     }
+
+    /** MoshGrid 1.8: mute a 1:1 chat's notifications until [untilMs], or always when null. */
+    fun muteChat(peerID: String, untilMs: Long?) {
+        if (untilMs == null) conversationListPreferences.muteAlways(peerID) else conversationListPreferences.muteUntil(peerID, untilMs)
+    }
+    fun unmuteChat(peerID: String) = conversationListPreferences.unmute(peerID)
+    /** When this chat's mute ends: Long.MAX_VALUE = always, null = not muted. */
+    fun chatMutedUntil(peerID: String): Long? = conversationListPreferences.mutedUntil(peerID)
+    /** Change signals for mute state (read the state itself with [chatMutedUntil]). */
+    internal val mutedChats: StateFlow<Set<String>> get() = conversationListPreferences.muted
+    internal val mutedChatsUntil: StateFlow<Map<String, Long>> get() = conversationListPreferences.mutedUntilMap
 
     internal fun conversationDraft(conversationID: String?): String =
         conversationID

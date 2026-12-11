@@ -111,6 +111,70 @@ class ConversationListPreferencesTest {
         assertTrue(preferences().hidden.value.isEmpty())
     }
 
+    @Test
+    fun `mute for 8 hours lasts until its end, across restarts`() {
+        val now = System.currentTimeMillis()
+        val until = now + ConversationListPreferences.MUTE_8H_MS
+        preferences().muteUntil("contact_alice", until)
+
+        val restored = preferences()
+        assertTrue(restored.isMuted("contact_alice", now))
+        assertTrue(restored.isMuted("CONTACT_ALICE", until - 1))
+        assertFalse(restored.isMuted("contact_alice", until))
+        assertEquals(until, restored.mutedUntil("contact_alice", now))
+        assertNull(restored.mutedUntil("contact_alice", until))
+        // Not in the "always" set: the old 1.7 key keeps meaning "always".
+        assertTrue(restored.muted.value.isEmpty())
+    }
+
+    @Test
+    fun `always and timed replace each other, unmute clears both`() {
+        val now = 1_000_000L
+        val p = preferences()
+        p.muteUntil("contact_alice", now + 60_000)
+        p.muteAlways("contact_alice")
+        assertEquals(Long.MAX_VALUE, p.mutedUntil("contact_alice", now + 120_000))
+        assertTrue(p.mutedUntilMap.value.isEmpty())
+
+        p.muteUntil("contact_alice", now + 60_000)
+        assertTrue(p.muted.value.isEmpty())
+        assertEquals(now + 60_000, p.mutedUntil("contact_alice", now))
+
+        p.unmute("contact_alice")
+        assertFalse(p.isMuted("contact_alice", now))
+        assertFalse(preferences().isMuted("contact_alice", now))
+    }
+
+    @Test
+    fun `toggle on a timed mute unmutes`() {
+        val now = System.currentTimeMillis()
+        val p = preferences()
+        p.muteUntil("contact_alice", now + 3_600_000)
+        p.toggleMuted("contact_alice")
+        assertFalse(p.isMuted("contact_alice"))
+    }
+
+    @Test
+    fun `timed mutes are cleared by chat removal and panic clear`() {
+        val now = System.currentTimeMillis()
+        val p = preferences()
+        p.muteUntil("contact_alice", now + 3_600_000)
+        p.muteUntil("contact_bob", now + 3_600_000)
+        p.removeConversation("contact_alice")
+        assertFalse(preferences().isMuted("contact_alice"))
+        assertTrue(preferences().isMuted("contact_bob"))
+
+        p.clearAll()
+        assertTrue(p.mutedUntilMap.value.isEmpty())
+        assertFalse(preferences().isMuted("contact_bob"))
+    }
+
+    @Test
+    fun `ended timed mutes are dropped when loading`() {
+        preferences().muteUntil("contact_alice", 5L)
+        assertTrue(preferences().mutedUntilMap.value.isEmpty())
+    }
+
     private fun preferences(
         canonicalize: (String) -> String = ContactDirectory::canonicalConversationId
     ): ConversationListPreferences {
