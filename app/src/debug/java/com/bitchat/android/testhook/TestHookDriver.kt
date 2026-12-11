@@ -674,6 +674,8 @@ object TestHookDriver {
                     .put("continuous_scan", profile.ble.continuousScan)
                     .put("announce_ms", profile.meshAnnouncementIntervalMs)
                     .put("background", profile.isBackground)
+                    .also { val (on, left, starts) = pm.wakeState()
+                        it.put("wake_on", on).put("wake_left_ms", left).put("wake_starts", starts) }
             }
             // Debug only (1.8, plan W6.2): Wi-Fi distance has no switch and is off; the two-phone RTT test turns it
             // on here (in memory, until the app restarts). Extra "on": true/false; omitted, only reports.

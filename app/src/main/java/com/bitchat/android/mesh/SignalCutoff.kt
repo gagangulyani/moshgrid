@@ -38,4 +38,12 @@ class FriendIdCache(
         }
         return peerID in ids
     }
+
+    companion object {
+        /** MoshGrid's friends (any status but "not a friend"), on the phone's monotonic clock. */
+        fun moshFriends() = FriendIdCache(clock = { android.os.SystemClock.elapsedRealtime() }) {
+            val runtime = com.bitchat.android.mosh.MoshRuntime
+            if (runtime.isInitialised) runtime.friends.friends().map { it.peerID }.toSet() else emptySet()
+        }
+    }
 }

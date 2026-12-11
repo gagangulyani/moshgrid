@@ -47,6 +47,7 @@ class UnifiedMeshService(
     val nearbyMoshPhones: kotlinx.coroutines.flow.StateFlow<Int> = _nearbyMoshPhones
     private val powerManager = PowerManager.getInstance(context.applicationContext)
     private var announcementJob: Job? = null
+    private var wakeAnnounceJob: Job? = null
 
     override val myPeerID: String
         get() = bluetooth.myPeerID
@@ -80,11 +81,22 @@ class UnifiedMeshService(
     override fun stopServices() {
         announcementJob?.cancel()
         announcementJob = null
+        wakeAnnounceJob?.cancel()
+        wakeAnnounceJob = null
         try { bluetooth.stopServices() } catch (_: Exception) { }
         try { WifiAwareController.stop() } catch (_: Exception) { }
     }
 
     private fun startAnnouncementScheduler() {
+        if (wakeAnnounceJob?.isActive != true) {
+            // Wake on contact (W2.2): announce once when a boost starts, so the friend's phone (which hears it
+            // relayed) boosts too.
+            wakeAnnounceJob = serviceScope.launch {
+                powerManager.profile.map { it.wakeBoost }.distinctUntilChanged().collect { on ->
+                    if (on) sendBroadcastAnnounce()
+                }
+            }
+        }
         if (announcementJob?.isActive == true) return
         announcementJob = serviceScope.launch {
             powerManager.profile

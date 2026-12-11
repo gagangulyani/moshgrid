@@ -80,10 +80,7 @@ class BluetoothGattClientManager(
     }
 
     // Friends' peer IDs, for the signal cutoff exemption (read at most every 10 s).
-    private val friendIds = FriendIdCache(clock = { android.os.SystemClock.elapsedRealtime() }) {
-        val runtime = com.bitchat.android.mosh.MoshRuntime
-        if (runtime.isInitialised) runtime.friends.friends().map { it.peerID }.toSet() else emptySet()
-    }
+    private val friendIds = FriendIdCache.moshFriends()
 
     // Scan management
     private var scanCallback: ScanCallback? = null
@@ -460,7 +457,12 @@ class BluetoothGattClientManager(
         if (connectionTracker.isDeviceConnected(deviceAddress)) {
             return
         }
-        
+
+        // A friend's advert with no link to them: scan without pauses for a minute (wake on contact, W2.2).
+        (peerID ?: connectionTracker.addressPeerMap[deviceAddress])?.let { id ->
+            if (friendIds.isFriend(id)) powerManager.onFriendHeard(id, PowerManager.WakeTrigger.ADVERT)
+        }
+
         // Check if connection attempt is allowed
         if (!connectionTracker.isConnectionAttemptAllowed(deviceAddress)) {
             return

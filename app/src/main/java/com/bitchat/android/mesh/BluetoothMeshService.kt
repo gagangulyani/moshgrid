@@ -52,6 +52,7 @@ class BluetoothMeshService(private val context: Context) : TransportBridgeServic
     // My peer identification - derived from persisted Noise identity fingerprint (first 16 hex chars)
     val myPeerID: String = encryptionService.getIdentityFingerprint().take(16)
     private val peerManager = PeerManager()
+    private val wakeFriendIds = FriendIdCache.moshFriends()
     private val fragmentManager = FragmentManager()
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val readReceiptRetrySender = RetryingControlPacketSender(serviceScope)
@@ -536,6 +537,14 @@ class BluetoothMeshService(private val context: Context) : TransportBridgeServic
             
             override fun updatePeerLastSeen(peerID: String) {
                 peerManager.updatePeerLastSeen(peerID)
+                // A friend's packet relayed by other phones (no link to them): they're somewhere in this mesh,
+                // so scan without pauses for a minute and announce (wake on contact, W2.2).
+                if (wakeFriendIds.isFriend(peerID) &&
+                    !connectionManager.addressPeerMap.containsValue(peerID) &&
+                    peerID !in com.bitchat.android.services.AppStateStore.getDirectPeers()
+                ) {
+                    PowerManager.getInstance(context).onFriendHeard(peerID, PowerManager.WakeTrigger.PACKET)
+                }
             }
             
             override fun getPeerNickname(peerID: String): String? {

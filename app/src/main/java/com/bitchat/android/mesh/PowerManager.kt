@@ -73,7 +73,9 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
         val ble: BleSchedule,
         val meshAnnouncementIntervalMs: Long,
         val wifiAware: WifiAwareSchedule,
-        val nostr: NostrSchedule
+        val nostr: NostrSchedule,
+        /** Wake on contact is running ([WakeBoostPolicy]): scan without pauses, announce once when it starts. */
+        val wakeBoost: Boolean = false
     )
 
     companion object {
@@ -119,6 +121,47 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
     /** When "At a gig" ends (wall clock ms), or null while it is off. */
     val atAGigUntil: StateFlow<Long?> = _atAGigUntil.asStateFlow()
     private var gigTimer: kotlinx.coroutines.Job? = null
+
+    enum class WakeTrigger(val counter: String) { ADVERT("wake_boost_advert"), PACKET("wake_boost_packet") }
+
+    private val wake = WakeBoostPolicy()
+    private var wakeTimer: kotlinx.coroutines.Job? = null
+    @Volatile private var wakeStarts = 0
+
+    /**
+     * Wake on contact (W2.2): a friend with no direct link to us was heard ([trigger]: their advert, or a packet of
+     * theirs relayed by other phones). Starts a 60 s continuous scan unless [WakeBoostPolicy] says no.
+     */
+    fun onFriendHeard(peerID: String, trigger: WakeTrigger) {
+        if (shutdown) return
+        val blocked = WakeBoostPolicy.isBlocked(
+            off = com.bitchat.android.mosh.TurnOff.isOff(appContext),
+            atAGig = _atAGigUntil.value != null,
+            batteryPercent = batteryLevel
+        )
+        val now = android.os.SystemClock.elapsedRealtime()
+        when (wake.onFriendHeard(peerID, now, blocked)) {
+            WakeBoostPolicy.Decision.STARTED -> {
+                wakeStarts++
+                gigEvent(appContext, trigger.counter)
+                wakeTimer?.cancel()
+                wakeTimer = scope.launch {
+                    kotlinx.coroutines.delay(((wake.endsAt() ?: now) - now).coerceAtLeast(0L))
+                    refreshProfile()
+                }
+                refreshProfile()
+            }
+            WakeBoostPolicy.Decision.HOURLY_CAP -> gigEvent(appContext, "wake_boost_capped")
+            else -> Unit
+        }
+    }
+
+    /** For the debug hook: whether a boost runs, ms left, boosts since the app started. */
+    fun wakeState(): Triple<Boolean, Long, Int> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val left = if (wake.isActive(now)) (wake.endsAt() ?: now) - now else 0L
+        return Triple(left > 0L, left, wakeStarts)
+    }
 
     /**
      * Close-range Find: scan and advertise at full speed while the panel (or a friend's flash) is on
@@ -181,6 +224,8 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             AppStateStore.directPeers
                 .collect { peers ->
                     hasDirectPeers = peers.isNotEmpty()
+                    wake.linked(peers, android.os.SystemClock.elapsedRealtime())
+                        .forEach { _ -> gigEvent(appContext, "wake_linked") }
                     refreshProfile()
                 }
         }
@@ -333,6 +378,7 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             appendLine("App In Background: ${current.isBackground}")
             appendLine("Has Direct Peers: ${current.hasDirectPeers}")
             appendLine("At a gig until: ${_atAGigUntil.value ?: "off"}")
+            appendLine("Wake boost: ${current.wakeBoost}")
             appendLine("BLE Scan: ${current.ble.scanOnMs}ms ON / ${current.ble.scanOffMs}ms OFF")
             appendLine("Max Connections: ${current.ble.maxConnections}")
         }
@@ -346,7 +392,8 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             isBackground = isAppInBackground,
             hasDirectPeers = hasDirectPeers,
             closeRangeBoost = closeRangeBoost.active,
-            atAGig = gigStillOn()
+            atAGig = gigStillOn(),
+            wakeBoost = wake.isActive(android.os.SystemClock.elapsedRealtime())
         )
         if (_profile.value != next) {
             Log.i(
@@ -382,7 +429,8 @@ internal object PowerProfileResolver {
         isBackground: Boolean,
         hasDirectPeers: Boolean,
         closeRangeBoost: Boolean = false,
-        atAGig: Boolean = false
+        atAGig: Boolean = false,
+        wakeBoost: Boolean = false
     ): PowerManager.RuntimePerformanceProfile {
         val batteryBand = when {
             batteryLevel <= AppConstants.Power.CRITICAL_BATTERY_PERCENT ->
@@ -407,8 +455,8 @@ internal object PowerProfileResolver {
         }
 
         val ble = when {
-            // At a gig: one filtered scan that never pauses; the scan mode stays the mode's own.
-            atAGig ->
+            // At a gig or wake on contact: one filtered scan that never pauses; the scan mode stays the mode's own.
+            atAGig || wakeBoost ->
                 PowerManager.BleSchedule(Long.MAX_VALUE, 0L, true)
             isBackground && hasDirectPeers ->
                 PowerManager.BleSchedule(
@@ -483,7 +531,8 @@ internal object PowerProfileResolver {
             ble = ble,
             meshAnnouncementIntervalMs = announcementInterval,
             wifiAware = wifi,
-            nostr = nostr
+            nostr = nostr,
+            wakeBoost = wakeBoost
         )
     }
 

@@ -170,18 +170,40 @@ class PowerProfileResolverTest {
         assertFalse(plain.ble.continuousScan)
     }
 
+    @Test
+    fun `wake boost scans without pauses in the background and changes nothing else`() {
+        val wake = resolve(battery = 60, background = true, wake = true)
+        val plain = resolve(battery = 60, background = true)
+        assertTrue(wake.ble.continuousScan)
+        assertTrue(wake.wakeBoost)
+        assertFalse(plain.wakeBoost)
+        assertEquals(plain.mode, wake.mode)
+        assertEquals(plain.meshAnnouncementIntervalMs, wake.meshAnnouncementIntervalMs)
+        assertEquals(plain.wifiAware, wake.wifiAware)
+        assertEquals(plain.nostr, wake.nostr)
+    }
+
+    @Test
+    fun `wake boost in the foreground drops the 8 s on 2 s off cycle`() {
+        val wake = resolve(battery = 60, background = false, wake = true)
+        assertTrue(wake.ble.continuousScan)
+        assertEquals(PowerManager.PowerMode.BALANCED, wake.mode)
+    }
+
     private fun resolve(
         battery: Int,
         background: Boolean,
         peers: Boolean = false,
         boost: Boolean = false,
-        gig: Boolean = false
+        gig: Boolean = false,
+        wake: Boolean = false
     ) = PowerProfileResolver.resolve(
         batteryLevel = battery,
         isCharging = false,
         isBackground = background,
         hasDirectPeers = peers,
         closeRangeBoost = boost,
-        atAGig = gig
+        atAGig = gig,
+        wakeBoost = wake
     )
 }
