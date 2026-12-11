@@ -81,7 +81,8 @@ Limits: ids 1..64 bytes, group and member names up to 64 bytes (the app writes a
 ## Storage
 
 Groups live in MoshGrid's encrypted preferences (the same file as Help and friends' last
-locations), at most 500 messages per group, and are erased by the panic wipe.
+locations), at most 500 messages per group (hidden delete records for a message not here don't count: at
+most 50 per member, newest kept), and are erased by the panic wipe.
 
 ## Testing
 

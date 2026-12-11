@@ -34,7 +34,8 @@ data class Group(
 ) {
     val id: String get() = roster.groupId
     val unread: Int get() = messages.count { !it.seen && it.kind == GroupMessage.TEXT && it.status.isEmpty() }
-    val lastAtMs: Long get() = messages.lastOrNull()?.receivedAtMs ?: roster.updatedAtMs
+    // Hidden delete records (1.8) don't count: an early delete must not move the group up the list.
+    val lastAtMs: Long get() = messages.lastOrNull { it.kind != GroupMessage.DELETE }?.receivedAtMs ?: roster.updatedAtMs
 }
 
 /** Everything the store keeps, as written to disk. */
@@ -139,7 +140,7 @@ class GroupStore(
         val stored = StoredGroupMessage(m.messageId, fromKeyHex, m.kind, m.text, m.sentAtMs, nowMs,
             seen = m.kind == GroupMessage.LEFT)
         val left = if (m.kind == GroupMessage.LEFT) g.left + fromKeyHex else g.left
-        put(g.copy(left = left, messages = (g.messages + stored).sortedBy { it.receivedAtMs }.takeLast(MAX_MESSAGES)))
+        put(g.copy(left = left, messages = trim(g.messages + stored)))
         return true
     }
 
@@ -156,7 +157,7 @@ class GroupStore(
         val record = StoredGroupMessage(m.messageId, fromKeyHex, GroupMessage.DELETE, m.text, m.sentAtMs,
             target?.receivedAtMs ?: nowMs, seen = true)
         val kept = g.messages.map { if (it === target) it.copy(kind = GroupMessage.DELETED, text = "") else it }
-        put(g.copy(messages = (kept + record).sortedBy { it.receivedAtMs }.takeLast(MAX_MESSAGES)))
+        put(g.copy(messages = trim(kept + record)))
         return true
     }
 
@@ -173,7 +174,7 @@ class GroupStore(
         val status = to.associate { it.noiseKeyHex to MemberStatus(GroupDelivery.WAITING, nowMs) }
         val record = StoredGroupMessage(deleteId, me, GroupMessage.DELETE, targetId, nowMs, target.receivedAtMs, status, seen = true)
         val kept = g.messages.map { if (it === target) it.copy(kind = GroupMessage.DELETED, text = "") else it }
-        put(g.copy(messages = (kept + record).sortedBy { it.receivedAtMs }.takeLast(MAX_MESSAGES)))
+        put(g.copy(messages = trim(kept + record)))
         return m
     }
 
@@ -196,8 +197,7 @@ class GroupStore(
         val m = GroupMessage(groupId, messageId, kind, text, nowMs)
         MoshCodec.encode(m)
         val status = to.associate { it.noiseKeyHex to MemberStatus(GroupDelivery.WAITING, nowMs) }
-        put(g.copy(messages = (g.messages + StoredGroupMessage(messageId, me, kind, text, nowMs, nowMs, status, seen = true))
-            .takeLast(MAX_MESSAGES)))
+        put(g.copy(messages = trim(g.messages + StoredGroupMessage(messageId, me, kind, text, nowMs, nowMs, status, seen = true), sort = false)))
         return m
     }
 
@@ -289,6 +289,22 @@ class GroupStore(
         return true
     }
 
+    /**
+     * The last [MAX_MESSAGES] shown messages, plus the hidden delete records: those whose message is kept
+     * ride along; early ones (no message here) don't count against the 500 and are capped per member
+     * ([MAX_EARLY_DELETES_PER_MEMBER], newest kept), so a member can't push the chat's history out.
+     */
+    private fun trim(all: List<StoredGroupMessage>, sort: Boolean = true): List<StoredGroupMessage> {
+        val ordered = if (sort) all.sortedBy { it.receivedAtMs } else all
+        val shown = ordered.filter { it.kind != GroupMessage.DELETE }.takeLast(MAX_MESSAGES)
+        val keptIds = shown.mapTo(HashSet()) { it.fromKeyHex to it.id }
+        val (attached, early) = ordered.filter { it.kind == GroupMessage.DELETE }.partition { (it.fromKeyHex to it.text) in keptIds }
+        val keep = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<StoredGroupMessage, Boolean>())
+        keep += shown; keep += attached
+        early.groupBy { it.fromKeyHex }.values.forEach { keep += it.takeLast(MAX_EARLY_DELETES_PER_MEMBER) }
+        return ordered.filter { it in keep }
+    }
+
     private fun put(g: Group) {
         _groups.value = (_groups.value.filterNot { it.id == g.id } + g).sortedByDescending { it.lastAtMs }
         save()
@@ -299,6 +315,7 @@ class GroupStore(
     companion object {
         const val MAX_MESSAGES = 500
         const val MAX_ORPHANS = 50
+        const val MAX_EARLY_DELETES_PER_MEMBER = 50
     }
 }
 

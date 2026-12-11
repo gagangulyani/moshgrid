@@ -87,4 +87,39 @@ class GroupDeleteTest {
         s.deleteForEveryone("g-1", "m-2", "d-2", 20)
         assertNull("already deleted", s.deleteForEveryone("g-1", "m-2", "d-3", 21))
     }
+
+    @Test fun `a flood of early deletes doesn't push messages out of the chat`() {
+        val s = store()
+        repeat(10) { s.applyMessage(priya.noiseKeyHex, text("m-$it", "msg $it"), 11L + it) }
+        repeat(GroupStore.MAX_MESSAGES + 100) { s.applyMessage(jo.noiseKeyHex, del("d-$it", "nothing-$it"), 100L + it) }
+        assertEquals(10, s.msgs().count { it.kind == GroupMessage.TEXT })
+        val early = s.msgs().filter { it.kind == GroupMessage.DELETE }
+        assertTrue("early=${early.size}", early.size <= GroupStore.MAX_EARLY_DELETES_PER_MEMBER)
+        // The newest early deletes are the ones kept.
+        assertTrue(early.any { it.id == "d-${GroupStore.MAX_MESSAGES + 99}" })
+    }
+
+    @Test fun `one member's early deletes can't push out another's`() {
+        val s = store()
+        s.applyMessage(priya.noiseKeyHex, del("p-1", "later"), 50)
+        repeat(GroupStore.MAX_EARLY_DELETES_PER_MEMBER + 10) { s.applyMessage(jo.noiseKeyHex, del("d-$it", "x-$it"), 100L + it) }
+        assertTrue(s.msgs().any { it.id == "p-1" })
+        // Priya's message that came later is still dropped.
+        assertTrue(s.applyMessage(priya.noiseKeyHex, text("later"), 900))
+        assertTrue(s.msgs().none { it.kind == GroupMessage.TEXT })
+    }
+
+    @Test fun `someone not in the group can't store a delete`() {
+        val s = store()
+        val stranger = key('d')
+        assertFalse(s.applyMessage(stranger, del("d-1", "m-1"), 30))
+        assertTrue(s.msgs().isEmpty())
+    }
+
+    @Test fun `early deletes don't move the group up the list`() {
+        val s = store()
+        s.applyMessage(priya.noiseKeyHex, text("m-1"), 11)
+        s.applyMessage(jo.noiseKeyHex, del("d-1", "x"), 500)
+        assertEquals(11L, s.group("g-1")!!.lastAtMs)
+    }
 }

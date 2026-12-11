@@ -56,7 +56,10 @@ the wire: it is how a deleted message is kept on the phone. Golden vector in `Me
   and internet) has its leading NULs dropped before it is stored (`DeletedMessage.cleanIncoming`), and
   only private rows can read as deleted.
 - **Group** (`GroupStore.applyDelete`): the target must be the same member's text message in that group.
-  It becomes kind 3 with no text, in place; the delete itself is kept (hidden) next to it.
+  It becomes kind 3 with no text, in place; the delete itself is kept (hidden) next to it. Only current
+  members' deletes are taken. A delete whose message isn't here (early) is kept apart from the 500 shown
+  messages: at most 50 per member, newest kept, so a member can't push the chat's history out, and it
+  doesn't move the group up the Chats list.
 - **Late copies** of the original (relay copy after a Bluetooth delete): 1:1, the row still holds the
   id, so the copy is a duplicate (`AppStateStore` seen ids) and the text never comes back; group, the
   kept delete drops it. Either way the copy is acked.
