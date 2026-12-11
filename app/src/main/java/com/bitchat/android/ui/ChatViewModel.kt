@@ -1174,6 +1174,20 @@ class ChatViewModel(
     }
 
     /**
+     * MoshGrid 1.8 "Delete for everyone" on my own 1:1 text message (docs/MOSH_DELETE.md): it stops sending if it
+     * was still waiting, its text goes from this phone (the bubble says "You deleted this message"), and the
+     * delete goes to the friend, retried until their phone acks it.
+     */
+    fun deleteForEveryone(peerID: String, message: BitchatMessage) {
+        if (!com.bitchat.android.mosh.DeletedMessage.canDeleteForEveryone(message, mine = true)) return
+        val canonical = ContactDirectory.canonicalConversationId(peerID)
+        com.bitchat.android.services.MessageRouter.getInstance(getApplication(), mesh).deleteForEveryone(message.id, canonical)
+        viewModelScope.launch {
+            com.bitchat.android.services.AppStateStore.replacePrivateMessageContent(message.id, com.bitchat.android.mosh.DeletedMessage.MARK)
+        }
+    }
+
+    /**
      * MoshGrid 1.8 "Send again": the same message (same id) goes through the outbox again. Never a new
      * message, so the friend can't get it twice.
      */

@@ -1993,12 +1993,18 @@ fun PrivateChatSheet(
                         },
                         onCancelTransfer = { msg -> viewModel.cancelMediaSend(msg.id) },
                         onImageClick = { _, all, index -> viewer = all to index },
-                        onReply = { m -> if (m.sender != "system") replyTo = m },
+                        onReply = { m -> if (m.sender != "system" && !com.bitchat.android.mosh.DeletedMessage.isDeleted(m)) replyTo = m },
                     )
                     actionFor?.let { m ->
                         val mine = m.sender == nickname || m.senderPeerID == viewModel.meshServiceFacade.myPeerID
                         val actions = LocalChatPeerActions.current
-                        MessageActionsSheet(
+                        val deleted = com.bitchat.android.mosh.DeletedMessage.isDeleted(m)
+                        // 1.8: a message deleted for everyone can only be deleted from this phone.
+                        if (deleted) MessageActionsSheet(
+                            preview = com.bitchat.android.mosh.DeletedMessage.text(mine), copyText = null,
+                            onDismiss = { actionFor = null }, onReply = null,
+                            onDelete = { viewModel.deleteMessageForMe(m.id) }, info = null,
+                        ) else MessageActionsSheet(
                             // A reply's own text, without its quote line (WhatsApp copies only the reply).
                             preview = if (m.type == com.bitchat.android.model.BitchatMessageType.Message)
                                 com.bitchat.android.mosh.MessageMarkup.plain(com.bitchat.android.mosh.ReplyQuote.parse(m.content)?.body ?: m.content)
@@ -2011,7 +2017,10 @@ fun PrivateChatSheet(
                             info = if (mine && m.deliveryStatus != null) ({ MessageInfo(m, displayName) }) else null,
                             onTryAgain = if (mine && actions != null && m.type == com.bitchat.android.model.BitchatMessageType.Message &&
                                 com.bitchat.android.mosh.tickFor(m.deliveryStatus) == com.bitchat.android.mosh.Tick.NOT_SENT)
-                                ({ actions.sendAgain(m) }) else null)
+                                ({ actions.sendAgain(m) }) else null,
+                            onDeleteForEveryone = if (com.bitchat.android.mosh.DeletedMessage.canDeleteForEveryone(m, mine))
+                                ({ viewModel.deleteForEveryone(peerID, m) }) else null,
+                            everyoneBody = com.bitchat.android.mosh.DeletedMessage.confirmBody(displayName))
                     }
                     }
                     viewer?.let { (paths, index) ->

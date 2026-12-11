@@ -55,7 +55,12 @@ val LocalJumpTo = staticCompositionLocalOf<((String) -> Unit)?> { null }
 val LocalReplyTo = staticCompositionLocalOf<((BitchatMessage) -> Unit)?> { null }
 
 /** What a message reads as when quoted. */
-fun quotedText(m: BitchatMessage): String = when (m.type) {
+fun quotedText(m: BitchatMessage): String = when {
+    com.bitchat.android.mosh.DeletedMessage.isDeleted(m) -> "Deleted message"
+    else -> quotedTextOfType(m)
+}
+
+private fun quotedTextOfType(m: BitchatMessage): String = when (m.type) {
     BitchatMessageType.Image -> "Photo"
     BitchatMessageType.Audio -> "Voice note"
     else -> m.content

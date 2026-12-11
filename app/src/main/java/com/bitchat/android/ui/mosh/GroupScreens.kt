@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -199,23 +200,34 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     // The quote line that goes on the wire, and what the reply bar shows ("You" for my own message).
     var replyTo by remember(groupId) { mutableStateOf<Pair<String, String>?>(null) }
     longFor?.let { (m, who) ->
+        val mine = m.fromKeyHex == MoshGroups.myKeyHex()
+        // 1.8: a message deleted for everyone can only be deleted from this phone.
+        if (m.kind == GroupMessage.DELETED) com.bitchat.android.ui.MessageActionsSheet(
+            preview = com.bitchat.android.mosh.DeletedMessage.text(mine), copyText = null, onDismiss = { longFor = null },
+            onReply = null, onDelete = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) }, info = null)
+        else {
         val ownText = com.bitchat.android.mosh.ReplyQuote.parse(m.text)?.body ?: m.text
         com.bitchat.android.ui.MessageActionsSheet(preview = com.bitchat.android.mosh.MessageMarkup.plain(ownText), copyText = ownText, onDismiss = { longFor = null },
             onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) },
             onDelete = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) },
-            info = null, onInfo = if (m.fromKeyHex == MoshGroups.myKeyHex()) ({ info = m }) else null)
+            info = null, onInfo = if (mine) ({ info = m }) else null,
+            onDeleteForEveryone = if (mine && m.kind == GroupMessage.TEXT && !g.closed) ({ MoshGroups.deleteForEveryone(groupId, m.id) }) else null,
+            everyoneBody = com.bitchat.android.mosh.DeletedMessage.groupConfirmBody(g.roster.name))
+        }
     }
     if (ringSheet) GroupRingSheet(groupId, g.roster.name) { ringSheet = false }
     var confirm by remember { mutableStateOf<String?>(null) } // "clear" or "leave"
     val list = rememberLazyListState()
+    // 1.8: deletes for everyone are kept with the messages but never shown themselves.
+    val shown = remember(g.messages) { g.messages.filter { it.kind != GroupMessage.DELETE } }
     // Replies: each quote resolved against a real earlier message in this group (a typed "↩ name:" gets no box).
     val quotes = remember(g.messages) { groupQuotes(g, me) }
     val jumpScope = androidx.compose.runtime.rememberCoroutineScope()
     val jumpTo: (String) -> Unit = { key ->
-        val i = g.messages.indexOfFirst { it.fromKeyHex + it.id == key }
+        val i = shown.indexOfFirst { it.fromKeyHex + it.id == key }
         if (i >= 0) jumpScope.launch { list.animateScrollToItem(i) }
     }
-    LaunchedEffect(g.messages.size) { if (g.messages.isNotEmpty()) list.animateScrollToItem(g.messages.size - 1) }
+    LaunchedEffect(shown.size) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
 
     Column(Modifier.fillMaxSize().background(cs.background).imePadding()) {
         GroupTopBar(onBack) {
@@ -257,16 +269,18 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (g.messages.isEmpty()) item {
+            if (shown.isEmpty()) item {
                 Text(if (g.roster.creatorKeyHex == me) "You made this group. Say hi." else "No messages here. Say hi.",
                     color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp))
             }
-            itemsIndexed(g.messages, key = { _, it -> it.fromKeyHex + it.id }) { i, m ->
+            itemsIndexed(shown, key = { _, it -> it.fromKeyHex + it.id }) { i, m ->
                 val name = g.roster.members.firstOrNull { it.noiseKeyHex == m.fromKeyHex }?.name ?: "Someone"
-                if (startsNewDay(g.messages.getOrNull(i - 1)?.sentAtMs, m.sentAtMs)) DayPill(DayLabels.label(m.sentAtMs))
+                if (startsNewDay(shown.getOrNull(i - 1)?.sentAtMs, m.sentAtMs)) DayPill(DayLabels.label(m.sentAtMs))
                 when {
                     m.kind == GroupMessage.LEFT -> Text("$name left", fontSize = 13.sp, color = cs.onSurfaceVariant,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    m.kind == GroupMessage.DELETED -> DeletedBubble(m, if (m.fromKeyHex == me) null else name to avatarColor(m.fromKeyHex),
+                        mine = m.fromKeyHex == me, g = g, onLong = { longFor = m to name })
                     m.fromKeyHex == me -> Bubble(m, null, mine = true, onLong = { longFor = m to "You" },
                         quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) }) { info = m }
                     else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { longFor = m to name },
@@ -274,7 +288,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 }
             }
         }
-        FloatingDayPill(list, topAtMs = { list.layoutInfo.visibleItemsInfo.minOfOrNull { it.index }?.let { g.messages.getOrNull(it)?.sentAtMs } },
+        FloatingDayPill(list, topAtMs = { list.layoutInfo.visibleItemsInfo.minOfOrNull { it.index }?.let { shown.getOrNull(it)?.sentAtMs } },
             modifier = Modifier.align(Alignment.TopCenter))
         }
         if (g.closed) {
@@ -443,6 +457,41 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
                 Text(hhmm(m.sentAtMs), fontSize = 11.sp, color = com.bitchat.android.ui.theme.BubbleColors.time(cs))
                 if (mine) Ticks(overallDelivery(m.status))
             }
+        }
+    }
+}
+
+/**
+ * 1.8: a group message deleted for everyone: grey italic, no text. Under mine, where its delete is:
+ * "Waiting for 2 of 5" until every member's phone has it, then "Deleted for everyone".
+ */
+@Composable
+private fun DeletedBubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Boolean, g: Group, onLong: () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val cs = MaterialTheme.colorScheme
+    val status = if (mine) MoshGroups.store.deleteProgress(g.id, m.id)?.let { (acked, total) ->
+        com.bitchat.android.mosh.DeletedMessage.groupStatusLine(acked, total) } else null
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom) {
+        if (from != null) {
+            MoshAvatar(from.first, m.fromKeyHex, 30.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+            Column(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp)).background(com.bitchat.android.ui.theme.BubbleColors.of(cs, mine))
+                .combinedClickable(onLongClickLabel = "Message actions", onClick = {},
+                    onLongClick = { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong() })
+                .padding(horizontal = 14.dp, vertical = 8.dp)) {
+                if (from != null) Text(from.first, color = readableOn(com.bitchat.android.ui.theme.BubbleColors.of(cs, mine), from.second),
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Outlined.Block, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                    Text(com.bitchat.android.mosh.DeletedMessage.text(mine), fontSize = 16.sp, color = cs.onSurfaceVariant,
+                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                    Text(hhmm(m.sentAtMs), fontSize = 11.sp, color = com.bitchat.android.ui.theme.BubbleColors.time(cs))
+                }
+            }
+            status?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 4.dp)) }
         }
     }
 }

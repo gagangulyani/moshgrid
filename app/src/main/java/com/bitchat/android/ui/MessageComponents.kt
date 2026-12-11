@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Schedule
@@ -605,6 +606,18 @@ private fun SpamVerdict.debugLabel(): String = when (this) {
         modifier: Modifier = Modifier
     ) {
     val palette = LocalBitchatPalette.current
+
+    // MoshGrid 1.8: deleted for everyone (by me or by the sender): no text left, only who deleted it.
+    if (com.bitchat.android.mosh.DeletedMessage.isDeleted(message)) {
+        DeletedMessageBubble(
+            message = message,
+            isSelf = message.isFromSelf(currentUserNickname, meshService.myPeerID),
+            timeFormatter = timeFormatter,
+            onLongPress = { onMessageLongPress?.invoke(message) },
+            modifier = modifier,
+        )
+        return
+    }
 
     // Image special rendering
     if (message.type == BitchatMessageType.Image) {
@@ -1231,6 +1244,51 @@ private fun BubbleTextMessageLayout(
                     .then(if (tryAgain != null) Modifier.clickable(role = Role.Button, onClick = tryAgain) else Modifier)
                     .padding(vertical = 4.dp),
             )
+        }
+    }
+}
+
+/**
+ * MoshGrid 1.8: a message deleted for everyone. Grey italic "This message was deleted" (theirs) or "You deleted
+ * this message" (mine); under mine, where the delete is: "Waiting for Jo", "Deleted for Jo" or "Couldn't reach Jo".
+ */
+@Composable
+private fun DeletedMessageBubble(
+    message: BitchatMessage,
+    isSelf: Boolean,
+    timeFormatter: SimpleDateFormat,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cs = MaterialTheme.colorScheme
+    val states by com.bitchat.android.services.MessageDeletes.states.collectAsState()
+    val name = LocalChatPeerActions.current?.name?.takeIf { it.isNotBlank() } ?: "them"
+    val status = if (isSelf && message.isPrivate) com.bitchat.android.mosh.DeletedMessage.statusLine(states[message.id], name) else null
+    val currentLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
+    Column(
+        modifier = modifier.fillMaxWidth().pointerInput(message.id) { detectTapGestures(onLongPress = { currentLongPress() }) },
+        horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
+    ) {
+        Row(
+            modifier = Modifier.background(moshBubbleColor(isSelf), MoshBubbleShape).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Block, contentDescription = null, tint = cs.onSurfaceVariant,
+                modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = com.bitchat.android.mosh.DeletedMessage.text(isSelf),
+                style = MessageBodyTextStyle.copy(color = cs.onSurfaceVariant, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = timeFormatter.format(message.timestamp),
+                fontSize = 12.sp,
+                color = com.bitchat.android.ui.theme.BubbleColors.time(cs),
+            )
+        }
+        status?.let {
+            Text(it, fontSize = 12.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 4.dp))
         }
     }
 }

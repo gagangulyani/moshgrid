@@ -173,6 +173,8 @@ private fun isNostrConversationKey(value: String): Boolean =
     value.startsWith("nostr_") || value.startsWith("nostr:")
 
 private fun BitchatMessage.conversationPreview(): String {
+    // MoshGrid 1.8: deleted for everyone (by either side).
+    if (com.bitchat.android.mosh.DeletedMessage.isDeleted(this)) return "Message deleted"
     val preview = when (type) {
         BitchatMessageType.File -> content
             .substringAfterLast('/')

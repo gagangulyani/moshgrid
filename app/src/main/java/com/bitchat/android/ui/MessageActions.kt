@@ -46,24 +46,29 @@ fun replyQuote(name: String, m: BitchatMessage): String =
     "↩ $name: " + com.bitchat.android.mosh.ReplyQuote.snippetOf(quotedText(m))
 
 /**
- * Long-press on a message (1.6, like WhatsApp): Try again (mine, not sent), Reply, Copy, Message info (mine), Delete for me.
- * [info] is null for messages that aren't mine.
+ * Long-press on a message (1.6, like WhatsApp): Try again (mine, not sent), Reply, Copy, Message info (mine), Delete.
+ * [info] is null for messages that aren't mine. [onReply] is null for a deleted message (only Delete for me is left).
+ * 1.8: [onDeleteForEveryone] (my own text messages) adds "Delete for everyone" after Delete, confirmed with
+ * [everyoneBody] (who it goes to and that they may have seen it).
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MessageActionsSheet(
-    preview: String, copyText: String?, onDismiss: () -> Unit, onReply: () -> Unit, onDelete: () -> Unit,
+    preview: String, copyText: String?, onDismiss: () -> Unit, onReply: (() -> Unit)?, onDelete: () -> Unit,
     info: (@Composable () -> Unit)?,
     /** Instead of [info] inline: open the info elsewhere (group chats have their own receipts sheet). */
     onInfo: (() -> Unit)? = null,
     /** Set for my own message that was not sent: send it again, same message. */
     onTryAgain: (() -> Unit)? = null,
+    onDeleteForEveryone: (() -> Unit)? = null,
+    everyoneBody: String = "",
 ) {
     val cs = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var showInfo by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
+    var askEveryone by remember { mutableStateOf(false) }
     com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -72,14 +77,28 @@ fun MessageActionsSheet(
                 maxLines = 3, overflow = TextOverflow.Ellipsis, fontSize = 15.sp,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.14f)).padding(12.dp))
             if (showInfo && info != null) { info(); return@Column }
+            if (askEveryone && onDeleteForEveryone != null) {
+                Text(com.bitchat.android.mosh.DeletedMessage.CONFIRM_TITLE, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 8.dp))
+                Text(everyoneBody, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Action(Icons.Outlined.Delete, "Delete for everyone", cs.error) { onDeleteForEveryone(); onDismiss() }
+                Action(null, "Cancel") { askEveryone = false }
+                return@Column
+            }
             if (askDelete) {
-                Text("Delete this message from this phone? It stays on the other phone.", fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
-                Action(Icons.Outlined.Delete, "Delete for me", cs.error) { onDelete(); onDismiss() }
+                if (onDeleteForEveryone != null) {
+                    Text("Delete this message?", fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    Action(Icons.Outlined.Delete, "Delete for everyone", cs.error) { askEveryone = true }
+                    Action(Icons.Outlined.Delete, "Delete for me", cs.error) { onDelete(); onDismiss() }
+                } else {
+                    Text("Delete this message from this phone? It stays on the other phone.", fontSize = 15.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    Action(Icons.Outlined.Delete, "Delete for me", cs.error) { onDelete(); onDismiss() }
+                }
                 Action(null, "Cancel") { askDelete = false }
                 return@Column
             }
             if (onTryAgain != null) Action(Icons.Outlined.Refresh, "Try again", cs.error) { onTryAgain(); onDismiss() }
-            Action(Icons.AutoMirrored.Filled.Reply, "Reply") { onReply(); onDismiss() }
+            if (onReply != null) Action(Icons.AutoMirrored.Filled.Reply, "Reply") { onReply(); onDismiss() }
             if (copyText != null) Action(Icons.Outlined.ContentCopy, "Copy") {
                 clipboard.setText(AnnotatedString(copyText))
                 android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
