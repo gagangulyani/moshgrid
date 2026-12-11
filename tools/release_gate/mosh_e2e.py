@@ -975,7 +975,7 @@ def sc_added_back_before_name(r: Run):
 
 
 def sc_chat_long_press(r: Run):
-    """Long-pressing a chat in Chats offers Delete chat and Remove friend, and Delete asks first."""
+    """Long-pressing a chat in Chats offers Clear chat, Delete chat and Remove friend, and Delete asks first."""
     p = r.a
     p.launch()
     p.tab("Chats")
@@ -983,11 +983,12 @@ def sc_chat_long_press(r: Run):
     r.check("long-press a chat", p.long_press(r.b.name))
     time.sleep(1.5)
     tx = p.texts()
-    r.check("menu has Delete chat and Remove friend", "Delete chat" in tx and "Remove friend" in tx, tx[:12])
+    r.check("menu has Clear chat, Delete chat and Remove friend",
+            "Clear chat" in tx and "Delete chat" in tx and "Remove friend" in tx, tx[:12])
     p.tap("Delete chat")
     time.sleep(1)
     tx = p.texts()
-    r.check("delete asks first", any("Delete this chat?" in t for t in tx), tx[:12])
+    r.check("delete asks first", f"Delete chat with {r.b.name}?" in tx, tx[:12])
     p.tap("Cancel")
     time.sleep(1)
 
@@ -1965,6 +1966,77 @@ def sc_send_again_no_duplicate(r: Run):
         a.bluetooth(True)
 
 
+def sc_clear_and_delete_chat(r: Run):
+    """1.8 (W5.2): Clear chat (chat ⋮) empties the chat and keeps it on Chats. Delete chat (Chats long-press) takes
+    it off Chats; a late copy of a deleted message (B re-sends the same id) doesn't bring it back; a new one does."""
+    a, b = r.a, r.b
+    tok = run_token()
+    first, second, third = f"e2eclear{tok}", f"e2edelete{tok}", f"e2eback{tok}"
+
+    def send_from_b(text: str):
+        open_chat(b, a)
+        b.tap("Message"); b.type_text(text); time.sleep(0.5); b.tap("Send"); time.sleep(1)
+        b.sh("input keyevent 4"); time.sleep(1)
+
+    def arrived(text: str) -> bool:
+        return a.hook("dm_has", contains=text).get("has") is True
+
+    def on_chats() -> bool:
+        a.launch(); a.tab("Chats"); time.sleep(1.5)
+        return b.name in a.texts()
+
+    try:
+        # Clear chat from inside the chat.
+        send_from_b(first)
+        r.check("A gets B's message", wait(lambda: arrived(first), 120))
+        open_chat(a, b)
+        r.check("chat ⋮ offers Clear chat", a.tap("More options") and a.tap("Clear chat"))
+        time.sleep(1)
+        tx = a.texts()
+        r.check("clear asks first, in plain words",
+                f"Clear chat with {b.name}?" in tx and "Messages are removed from this phone only." in tx, tx[:12])
+        a.tap("Clear chat", last=True)
+        time.sleep(1.5)
+        r.check("the chat is empty", not arrived(first) and "No messages here. Say hi." in a.texts(), a.texts()[:12])
+        a.sh("input keyevent 4"); time.sleep(1)
+        r.check("a cleared chat stays on Chats", on_chats(), a.texts()[:16])
+
+        # Delete chat from Chats.
+        send_from_b(second)
+        r.check("A gets B's next message", wait(lambda: arrived(second), 120))
+        r.check("Chats lists B", on_chats())
+        r.check("long-press B's chat", a.long_press(b.name))
+        time.sleep(1.5)
+        r.check("long-press offers Clear chat and Delete chat", "Clear chat" in a.texts() and "Delete chat" in a.texts(), a.texts()[:12])
+        a.tap("Delete chat")
+        time.sleep(1)
+        tx = a.texts()
+        r.check("delete asks first, in plain words", f"Delete chat with {b.name}?" in tx and any(
+            t.startswith("Messages are removed from this phone only.") for t in tx), tx[:12])
+        a.tap("Delete chat", last=True)
+        time.sleep(1.5)
+        r.check("the message is gone", not arrived(second))
+        r.check("the chat is off Chats", not on_chats(), a.texts()[:16])
+
+        # A late copy (same id, re-sent by B) must not bring it back.
+        again = b.hook("dm_send_again", peer=a.peer_id, contains=second)
+        r.check("B re-sends the deleted message (same id)", bool(again.get("msg_id")), again)
+        r.check("A answered the late copy (B's outbox empties)", wait(lambda: b.hook("outbox").get("size") == 0, 120, 3),
+                b.hook("outbox"))
+        time.sleep(5)
+        r.check("the late copy is not shown", not arrived(second))
+        r.check("the late copy doesn't bring the chat back", not on_chats(), a.texts()[:16])
+
+        # A new message does.
+        send_from_b(third)
+        r.check("A gets B's new message", wait(lambda: arrived(third), 120))
+        r.check("a new message brings the chat back", wait(on_chats, 20, 3), a.texts()[:16])
+    finally:
+        if not on_chats():  # leave the chat on Chats for later scenarios
+            send_from_b(f"e2erestore{tok}")
+            wait(on_chats, 120, 5)
+
+
 def sc_retry_after_reconnect(r: Run):
     """1.8: a message with no route waits in the outbox, survives A's app restart, and goes once the relay is back."""
     a, b = r.a, r.b
@@ -2185,6 +2257,7 @@ SCENARIOS = {
     "fallback_to_internet": sc_fallback_to_internet,
     "send_again_no_duplicate": sc_send_again_no_duplicate,
     "retry_after_reconnect": sc_retry_after_reconnect,
+    "clear_and_delete_chat": sc_clear_and_delete_chat,
     "internet_not_answering": sc_internet_not_answering,
     "turn_off_stays_off": sc_turn_off_stays_off,
     "at_a_gig": sc_at_a_gig,
@@ -2289,10 +2362,12 @@ AREAS = [
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
                                             "chat_page", "message_status", "unread_counts", "photo_over_internet", "voice_over_internet",
-                                            "send_again_no_duplicate"]),
+                                            "send_again_no_duplicate", "clear_and_delete_chat"]),
     (("PrivateChatManager", "MeshDelegateHandler", "AppStateStore", "ReadReceipts", "ChatFocus", "ConversationSummary",
       "NotificationManager"), ["messages_both_ways", "unread_counts", "message_status", "receiver_offline"]),
     (("Group",), ["group_both_ways", "group_ring"]),
+    (("HiddenChats", "ConversationListPreferences", "HomeScreens"), ["clear_and_delete_chat", "chat_long_press"]),
+    (("BubbleColors",), ["chat_formatting", "messages_both_ways", "group_both_ways", "photo_over_internet"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
      ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find"]),
