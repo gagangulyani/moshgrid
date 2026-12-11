@@ -53,6 +53,19 @@ object MoshFindSession {
         ensureLoop()
     }
 
+    /** "Ring again" on the Finding page: a new search, so their phone alerts again. False when not offered yet. */
+    @Synchronized fun ringAgain(peer: String): Boolean {
+        if (!MoshRuntime.isInitialised || MoshRuntime.friends.status(peer) != FriendStatus.FRIEND) return false
+        book.ringAgain(peer) ?: return false
+        com.bitchat.android.mosh.monitor.Counters.shared.inc("find_ring_again")
+        // After "not now" the "Finding Jo" notification was gone: it is a running search again.
+        MoshRuntime.appContextOrNull()?.let { notifySeeking(it, peer) }
+        publish(); pace()
+        sendDue()
+        ensureLoop()
+        return true
+    }
+
     /** Found (I tapped "Found Jo"), Stop on "Finding Jo", or the search ran out. Tells them they can move again. */
     @Synchronized fun endSeeking(peer: String, found: Boolean) {
         MoshRuntime.appContextOrNull()?.let { NotificationManagerCompat.from(it).cancel(seekId(peer)) }

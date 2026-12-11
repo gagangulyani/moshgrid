@@ -209,4 +209,37 @@ class FindSessionBookTest {
         assertEquals("Jo is staying put", FindSessionBook.statusLine("Jo", m.copy(state = FindSessionBook.Mine.STAYING), now))
         assertEquals("Jo: not now", FindSessionBook.statusLine("Jo", m.copy(state = FindSessionBook.Mine.NOT_NOW), now))
     }
+
+    @Test fun `ring again is offered after a minute, as a new search that rings them again`() {
+        val first = book.startMine("jo")
+        book.due()
+        assertNull("not in the first minute", book.ringAgain("jo"))
+        assertFalse(FindSessionBook.canRingAgain(book.mine("jo")!!, now + FindSessionBook.RING_AGAIN_AFTER_MS - 1))
+        now += FindSessionBook.RING_AGAIN_AFTER_MS
+        assertTrue(FindSessionBook.canRingAgain(book.mine("jo")!!, now))
+        val again = book.ringAgain("jo")!!
+        assertTrue(again != first)
+        assertEquals(again, book.mine("jo")!!.sessionId)
+        // Its start goes at once, under the new id.
+        assertEquals(listOf(again), book.due().map { it.session.sessionId })
+        // Rate-limited: not again inside the next minute.
+        now += FindSessionBook.RING_AGAIN_AFTER_MS - 1
+        assertNull(book.ringAgain("jo"))
+    }
+
+    @Test fun `the friend's phone alerts again for the new search`() {
+        val friend = FindSessionBook { now }
+        assertEquals(FindSessionBook.Ask.ALERT, friend.onAsk("me", FindSession("s1", FindSession.START, now)))
+        assertEquals(FindSessionBook.Ask.REPEAT, friend.onAsk("me", FindSession("s1", FindSession.START, now)))
+        assertEquals(FindSessionBook.Ask.ALERT, friend.onAsk("me", FindSession("s2", FindSession.START, now)))
+        assertEquals("s2", friend.pendingAsk("me"))
+    }
+
+    @Test fun `no ring again while they stay put, or with no search`() {
+        book.startMine("jo")
+        book.onAnswer("jo", FindSession(book.mine("jo")!!.sessionId, FindSession.ACCEPTED, now))
+        now += FindSessionBook.RING_AGAIN_AFTER_MS
+        assertNull(book.ringAgain("jo"))
+        assertNull(book.ringAgain("priya"))
+    }
 }

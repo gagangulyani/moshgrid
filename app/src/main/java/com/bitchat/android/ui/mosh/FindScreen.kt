@@ -104,6 +104,7 @@ import com.bitchat.android.mosh.directionWords
 import com.bitchat.android.mosh.distanceM
 import com.bitchat.android.mosh.guidance
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -1259,10 +1260,17 @@ private fun FindingView(
         // 1.8 (reverses 1.7.9, plan default): one line on how the ask is doing and their answer.
         // The search outlives this page, so it is stopped here (or from the "Finding <name>" notification).
         if (ask != null && peerID != null) {
+            val ringScope = androidx.compose.runtime.rememberCoroutineScope()
             Row(Modifier.fillMaxWidth().padding(start = 56.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(com.bitchat.android.mosh.FindSessionBook.statusLine(name, ask, now), fontSize = 15.sp,
                     color = if (flood) androidx.compose.material3.LocalContentColor.current else soft,
                     maxLines = 1, modifier = Modifier.weight(1f))
+                // 1.8 (W3.4): alert them again, as a new search; offered a minute after the last one started.
+                if (com.bitchat.android.mosh.FindSessionBook.canRingAgain(ask, now)) {
+                    androidx.compose.material3.TextButton(onClick = {
+                        ringScope.launch(kotlinx.coroutines.Dispatchers.Default) { com.bitchat.android.mosh.MoshFindSession.ringAgain(peerID) }
+                    }) { Text("Ring again") }
+                }
                 if (ask.state != com.bitchat.android.mosh.FindSessionBook.Mine.NOT_NOW) {
                     androidx.compose.material3.TextButton(onClick = {
                         com.bitchat.android.mosh.MoshFindSession.stopSeeking(context, peerID); onBack()

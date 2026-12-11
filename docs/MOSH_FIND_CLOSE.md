@@ -131,6 +131,12 @@ it (the seeker's search then reads "Sent to <name>", never "not reached").
   ask answerable (its `atMs` is the fresh one).
 - The Finding page shows one line (1.8, reverses 1.7.9): "Sending to <name>…" (first 20 s), "Sent to <name>",
   "Alert reached <name>'s phone", "<name> is staying put", "<name>: not now" (`FindSessionBook.statusLine`).
+- "Ring again" (1.8, W3.4) shows on that line a minute after the search (or the last ring again) started,
+  unless they're staying put. It starts a new search: a new session id, a fresh 15 minutes and the same
+  start schedule, so their phone alerts again (a 1.7.x phone too: it alerts once per session id). The old
+  search isn't stopped on their phone (a stop could arrive after the new start and, on 1.7.x, hide it);
+  the new ask replaces it. No wire change. At most once a minute (`FindSessionBook.ringAgain`,
+  `RING_AGAIN_AFTER_MS`); counter `find_ring_again`. After "not now" it asks again and "Finding <name>" is back.
 - The friend's phone rings like a call (1.7.7), full screen: "<name> is coming to find you" with Stay here /
   Not now (rings off in Settings, or the seeker silenced for the hour, gives a normal notification). A start
   older than 2 minutes (or more than 1 minute ahead) does nothing and, since 1.8, doesn't use up the search: a

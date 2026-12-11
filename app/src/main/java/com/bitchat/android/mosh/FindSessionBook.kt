@@ -88,6 +88,18 @@ class FindSessionBook(private val clock: () -> Long) {
         mine[peer]?.takeIf { it.state != Mine.NOT_NOW }?.sessionId
             ?: java.util.UUID.randomUUID().toString().take(12).also { mine[peer] = Mine(it, Mine.ASKING, clock()) }
 
+    /**
+     * "Ring again" (1.8, W3.4): a new search for [peer] with a new id, so their phone alerts again (also a 1.7.x
+     * phone: it rings once per search id). Only while they haven't said they're staying put, and not sooner than
+     * [RING_AGAIN_AFTER_MS] after the search (or the last ring again) started. Returns the new id, or null.
+     * The old search isn't stopped on their phone: the new ask replaces it there.
+     */
+    @Synchronized fun ringAgain(peer: String): String? {
+        val m = mine[peer] ?: return null
+        if (!canRingAgain(m, clock())) return null
+        return java.util.UUID.randomUUID().toString().take(12).also { mine[peer] = Mine(it, Mine.ASKING, clock()) }
+    }
+
     @Synchronized fun onAnswer(from: String, s: FindSession) {
         val m = mine[from]?.takeIf { it.sessionId == s.sessionId } ?: return
         mine[from] = when (s.kind) {
@@ -153,6 +165,11 @@ class FindSessionBook(private val clock: () -> Long) {
             val at = if (n < EARLY_MS.size) EARLY_MS[n] else EARLY_MS.last() + (n - EARLY_MS.size + 1) * 60_000L
             return at.takeIf { it < MAX_MS }
         }
+
+        /** "Ring again" shows this long after a search (or the last ring again) started: at most once a minute. */
+        const val RING_AGAIN_AFTER_MS = 60_000L
+
+        fun canRingAgain(m: Mine, nowMs: Long): Boolean = m.state != Mine.STAYING && nowMs - m.startedAtMs >= RING_AGAIN_AFTER_MS
 
         /** One line on the Finding page. 1.7.x phones never say "got it": after 20 s they read "Sent", never "not reached". */
         fun statusLine(name: String, m: Mine, nowMs: Long): String = when {
