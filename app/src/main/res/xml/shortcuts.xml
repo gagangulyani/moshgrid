@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long-press the app icon: "Show my socials" opens the Share tab on your code. -->
+<!-- Long-press the app icon: "Alert friends" opens the Alert screen (still hold 3 s to send);
+     "Show my socials" opens the Share tab on your code. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="alert"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_alert"
+        android:shortcutShortLabel="@string/shortcut_alert_short"
+        android:shortcutLongLabel="@string/shortcut_alert_long">
+        <intent
+            android:action="com.moshgrid.action.ALERT"
+            android:targetPackage="com.moshgrid.android"
+            android:targetClass="com.bitchat.android.MainActivity" />
+    </shortcut>
     <shortcut
         android:shortcutId="show_socials"
         android:enabled="true"

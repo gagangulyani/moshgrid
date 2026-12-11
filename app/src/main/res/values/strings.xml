@@ -9,6 +9,9 @@
     <string name="shortcut_socials_short" translatable="false">My socials</string>
     <string name="shortcut_socials_long" translatable="false">Show my socials code</string>
     <string name="tile_socials" translatable="false">My socials</string>
+    <string name="shortcut_alert_short" translatable="false">Alert friends</string>
+    <string name="shortcut_alert_long" translatable="false">Alert my friends</string>
+    <string name="tile_alert" translatable="false">Alert friends</string>
     <string name="permission_bluetooth_rationale">Bluetooth permission is required for peer-to-peer messaging without internet.</string>
     <string name="permission_location_rationale">Location permission is required to discover nearby devices via Bluetooth.</string>
     <string name="permission_notification_rationale">Notification permission is required to alert you of new messages.</string>

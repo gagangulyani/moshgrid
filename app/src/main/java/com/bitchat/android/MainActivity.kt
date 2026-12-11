@@ -97,6 +97,8 @@ class MainActivity : OrientationAwareActivity() {
         }
         // The app icon's "Show my socials" shortcut.
         if (intent?.action == com.bitchat.android.mosh.MoshSocials.ACTION_SHOW) com.bitchat.android.mosh.MoshSocials.requestShare()
+        // 1.8: the app icon's "Alert friends" shortcut and the Quick Settings tile open the Alert screen.
+        if (intent?.action == com.bitchat.android.mosh.AlertShortcut.ACTION) com.bitchat.android.mosh.AlertShortcut.request()
         if (intent?.getBooleanExtra(com.bitchat.android.mosh.MoshInvites.EXTRA_OPEN_REQUESTS, false) == true) {
             openFriendsRequest.value = System.nanoTime()
         }

@@ -173,6 +173,11 @@
                 <action android:name="com.moshgrid.action.SHOW_SOCIALS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- App icon shortcut and Quick Settings tile: Alert friends (opens the Alert screen). -->
+            <intent-filter>
+                <action android:name="com.moshgrid.action.ALERT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
@@ -197,6 +202,18 @@
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:theme="@style/Theme.BitchatAndroid" />
+
+        <!-- Quick Settings tile: Alert friends (opens the app on the Alert screen; sending still needs the hold). -->
+        <service
+            android:name=".mosh.AlertTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_alert_tile"
+            android:label="@string/tile_alert"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- Quick Settings tile: My socials. -->
         <service

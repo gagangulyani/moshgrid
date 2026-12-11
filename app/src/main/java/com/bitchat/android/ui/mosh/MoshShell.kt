@@ -145,6 +145,14 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     val goShare = { showHelp = false; groupOpen = null; tab = HomeTab.PEOPLE; page = Page.SOCIALS }
     LaunchedEffect(shareRequest) { if (shareRequest != 0L) goShare() }
     LaunchedEffect(openedCard) { if (openedCard != null) goShare() }
+    // 1.8: "Alert friends" from the app icon or the Quick Settings tile: the Alert screen over everything.
+    val alertRequest by com.bitchat.android.mosh.AlertShortcut.requests.collectAsState()
+    LaunchedEffect(alertRequest) {
+        if (alertRequest == 0L) return@LaunchedEffect
+        com.bitchat.android.mosh.AlertShortcut.taken()
+        chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat()
+        profileOpen = null; showHelp = true
+    }
     val help by MoshRuntime.store.activeHelp.collectAsState()
     var hiddenHelp by remember { mutableStateOf(emptyMap<String, Long>()) }
     val context = LocalContext.current

@@ -1754,6 +1754,19 @@ def sc_message_long_press(r: Run):
     a.sh("input keyevent 4")
 
 
+def sc_alert_shortcut(r: Run):
+    """1.8 (W5.4): the app icon's "Alert friends" shortcut / Quick Settings tile intent opens the Alert screen, also
+    from inside a chat, and sends nothing by itself (the hold is still needed)."""
+    a, b = r.a, r.b
+    open_chat(a, b)
+    a.sh(f"am start -a com.moshgrid.action.ALERT -n {PKG}/com.bitchat.android.MainActivity"); time.sleep(3)
+    r.check("the Alert screen opens over the chat", "Alert your friends" in a.texts(), a.texts()[:10])
+    time.sleep(5)
+    r.check("nothing was sent without the hold", not help_seen(r, b, a))
+    a.tap("Cancel"); time.sleep(1)
+    a.sh("input keyevent 4")
+
+
 def sc_alert_hold_to_send(r: Run):
     """1.7: the Alert button through the UI. Letting go after 1 s sends nothing; holding 3 s alerts B."""
     a, b = r.a, r.b
@@ -2506,6 +2519,7 @@ SCENARIOS = {
     "chat_formatting": sc_chat_formatting,
     "offline_light_map": sc_offline_light_map,
     "alert_hold_to_send": sc_alert_hold_to_send,
+    "alert_shortcut": sc_alert_shortcut,
     "qr_add_over_internet": sc_qr_add_over_internet,
     "safety_and_about": sc_safety_and_about,
     "short_invite_link": sc_short_invite_link,
@@ -2625,7 +2639,7 @@ def main():
 AREAS = [
     (("MoshRings", "Ring", "AlertScreen", "TakeOver", "MoshShell"), ["ring_over_internet", "group_ring", "full_screen_alerts",
                                                                      "ring_in_use"]),
-    (("Help", "Alert", "HelpNotifier"), ["alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
+    (("Help", "Alert", "HelpNotifier", "shortcuts.xml"), ["alert_shortcut", "alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
                                           "no_false_alarm_after_replay", "full_screen_alerts"]),
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
