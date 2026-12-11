@@ -79,6 +79,12 @@ class BluetoothGattClientManager(
         }
     }
 
+    // Friends' peer IDs, for the signal cutoff exemption (read at most every 10 s).
+    private val friendIds = FriendIdCache(clock = { android.os.SystemClock.elapsedRealtime() }) {
+        val runtime = com.bitchat.android.mosh.MoshRuntime
+        if (runtime.isInitialised) runtime.friends.friends().map { it.peerID }.toSet() else emptySet()
+    }
+
     // Scan management
     private var scanCallback: ScanCallback? = null
     
@@ -431,8 +437,11 @@ class BluetoothGattClientManager(
             )
         } catch (_: Exception) { }
         
-        // Power-aware RSSI filtering
-        if (rssi < powerManager.getRSSIThreshold()) {
+        // Power-aware RSSI filtering. Friends are exempt: their weak advert is the one to link to (W2.1).
+        val verdict = SignalCutoff.judge(rssi, powerManager.getRSSIThreshold()) {
+            friendIds.isFriend(peerID ?: connectionTracker.addressPeerMap[deviceAddress])
+        }
+        if (verdict == SignalCutoff.Verdict.IGNORE) {
             // Even if we skip connecting, still publish scan result to debug UI
             try {
                 DebugSettingsManager.getInstance().addScanResult(
@@ -468,6 +477,9 @@ class BluetoothGattClientManager(
         
         // Add pending connection and start connection
         if (connectionTracker.addPendingConnection(deviceAddress)) {
+            if (verdict == SignalCutoff.Verdict.CONNECT_FRIEND_BELOW_CUTOFF) {
+                runCatching { com.bitchat.android.mosh.MoshMonitor.event(context, "ble_friend_below_cutoff") }
+            }
             connectToDevice(device, rssi, peerID)
         }
     }
