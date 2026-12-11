@@ -61,11 +61,12 @@ object OfflineMaps {
     /** Loads MapLibre and applies the Internet switch. Call before showing any map. */
     fun ensure(context: Context) {
         // Before any map request: 4 at a time, named MoshGrid, tiles pinned to planet/latest (OpenFreeMapHttp).
+        // MapLibre must be started first: setting the client reads its context and throws otherwise.
+        MapLibre.getInstance(context.applicationContext)
         if (!clientSet) {
             org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(OpenFreeMapHttp.client(com.bitchat.android.BuildConfig.VERSION_NAME))
             clientSet = true
         }
-        MapLibre.getInstance(context.applicationContext)
         app = context.applicationContext
         applyInternet()
         if (regions.isEmpty()) refresh(context)
