@@ -45,4 +45,16 @@ class SavedMapPairsTest {
         assertFalse(SavedMapPairs.lightCovers(listOf(box to false), 0.5, 0.25))
         assertFalse(SavedMapPairs.lightCovers(listOf(box to true), 0.6, 0.25))
     }
+
+    @Test
+    fun `maps saved now are marked as using the planet latest tiles`() {
+        assertTrue(SavedMapPairs.decode(SavedMapPairs.encode("Camp", 7L))!!.latest)
+        assertTrue(SavedMapPairs.decode(SavedMapPairs.encode("Camp", 7L, lightOf = 3L))!!.latest)
+    }
+
+    @Test
+    fun `maps saved before 1_8 need an update - their tiles sit under a dated folder`() {
+        assertFalse(SavedMapPairs.decode("""{"name":"Camp","at":7}""".toByteArray())!!.latest)
+        assertFalse(SavedMapPairs.decode("""{"name":"Camp","at":7,"light_of":3}""".toByteArray())!!.latest)
+    }
 }

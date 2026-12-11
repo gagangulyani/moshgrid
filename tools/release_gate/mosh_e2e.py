@@ -1671,6 +1671,7 @@ def sc_offline_light_map(r: Run):
         def mine():
             return next((m for m in a.hook("maps_list").get("maps", []) if m.get("name") == "e2e_light"), {})
         r.check("the map saves", wait(lambda: mine() and mine().get("percent") is None, 240), mine())
+        r.check("a map saved now doesn't need an update (planet/latest tiles, 1.8)", mine().get("needs_update") is False, mine())
         r.check("its light copy is saved too", wait(lambda: mine().get("light_ready") is True, 120), mine())
         a.sh(f"am force-stop {PKG}"); a.launch(2)
         a.hook("maps_refresh")
@@ -2446,7 +2447,7 @@ AREAS = [
     (("Group",), ["group_both_ways", "group_ring", "group_compass"]),
     (("HiddenChats", "ConversationListPreferences", "HomeScreens"), ["clear_and_delete_chat", "chat_long_press"]),
     (("BubbleColors",), ["chat_formatting", "messages_both_ways", "group_both_ways", "photo_over_internet"]),
-    (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
+    (("OfflineMaps", "SavedMapPairs", "OpenFreeMapHttp", "OfflineMapMath"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
      ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find", "group_compass"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),

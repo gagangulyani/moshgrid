@@ -48,6 +48,9 @@ Limits: ids 1..64 bytes, group and member names up to 64 bytes (the app writes a
   roster arrives, then is checked against it; messages from non-members are dropped then.
 - **Repeats.** A message id from the same sender is stored once; a repeat is acknowledged again.
 - Location, meeting points and Help stay friend-only. Group membership never grants them.
+- The group's Find icon (1.8) opens the group compass: members who are friends and sent a location
+  in the last hour are dots on the Find compass; the rest are listed under it (not sharing, last
+  seen, hasn't added you yet, not your friend). Rules in `mosh/GroupCompass.kt`.
 
 ## Delivery and receipts (`MoshGroups`)
 

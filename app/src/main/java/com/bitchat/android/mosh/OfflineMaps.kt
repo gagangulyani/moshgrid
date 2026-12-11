@@ -23,7 +23,14 @@ data class SavedMap(
     val downloading: Boolean,
     /** Its hidden light copy is saved too, so the light map draws here with no signal. */
     val lightReady: Boolean = false,
-)
+    /** Saved with planet/latest tiles (1.8). False for older maps: their tiles sit under a dated folder. */
+    val latest: Boolean = true,
+) {
+    /** Saved before 1.8: offline it may draw blank once OpenFreeMap switches data, so it should be saved again. */
+    val needsUpdate: Boolean get() = !latest
+    /** Stopped at OpenFreeMap's 50 MB per download: can't continue, a smaller area is needed. */
+    val atSizeLimit: Boolean get() = percent != null && bytes >= OfflineMapMath.MAX_BYTES
+}
 
 /**
  * Street maps saved for offline use (MapLibre offline regions in the app's private storage).
@@ -47,8 +54,15 @@ object OfflineMaps {
     private var app: Context? = null
     private val ready get() = app != null
 
+    private var clientSet = false
+
     /** Loads MapLibre and applies the Internet switch. Call before showing any map. */
     fun ensure(context: Context) {
+        // Before any map request: 4 at a time, named MoshGrid, tiles pinned to planet/latest (OpenFreeMapHttp).
+        if (!clientSet) {
+            org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(OpenFreeMapHttp.client(com.bitchat.android.BuildConfig.VERSION_NAME))
+            clientSet = true
+        }
         MapLibre.getInstance(context.applicationContext)
         app = context.applicationContext
         applyInternet()
@@ -71,7 +85,7 @@ object OfflineMaps {
                 val all = offlineRegions.orEmpty()
                 all.forEach { r ->
                     val of = SavedMapPairs.decode(r.metadata)?.lightOf
-                    if (of == null) track(r, downloading = false) else trackLight(r, of)
+                    if (of == null) track(r, downloading = false, resumeIfStopped = true) else trackLight(r, of)
                 }
                 // A light copy whose map was deleted (e.g. the app closed mid-delete) goes too.
                 SavedMapPairs.orphans(regions.keys, lightOf).forEach { id -> lights[id]?.let { deleteRegion(it) }; lights.remove(id); lightOf.remove(id) }
@@ -103,13 +117,25 @@ object OfflineMaps {
         return true
     }
 
-    /** Continue a map that stopped part way (the app was closed, or signal dropped). */
+    /** Continue a map that stopped part way (the app was closed, or signal dropped). Not past 50 MB. */
     fun resume(id: Long) {
         val r = regions[id] ?: return
+        if (info[id]?.atSizeLimit == true) return
         info[id]?.let { info[id] = it.copy(downloading = true) }
         publish()
         r.setDownloadState(OfflineRegion.STATE_ACTIVE)
         lightOf.filterValues { it == id }.keys.forEach { lights[it]?.setDownloadState(OfflineRegion.STATE_ACTIVE) }
+    }
+
+    /**
+     * Saves a map made before 1.8 again, same area and name, then deletes the old one: its tiles sit
+     * under a dated OpenFreeMap folder that offline lookups no longer use. User-started (OpenFreeMap's terms).
+     */
+    fun saveAgain(context: Context, id: Long, onError: (String) -> Unit): Boolean {
+        val old = info[id] ?: return false
+        if (!save(context, old.name, old.box, onError)) return false
+        delete(context, id)
+        return true
     }
 
     fun delete(context: Context, id: Long) {
@@ -180,7 +206,7 @@ object OfflineMaps {
         }
         r.setObserver(object : OfflineRegion.OfflineRegionObserver {
             override fun onStatusChanged(status: OfflineRegionStatus) = done(status)
-            override fun onError(error: OfflineRegionError) { app?.let { MoshMonitor.event(it, "offline_map_error") } }
+            override fun onError(error: OfflineRegionError) { app?.let { MoshMonitor.event(it, MapChoice.errorEvent(error.reason)) } }
             override fun mapboxTileCountLimitExceeded(limit: Long) = Unit
         })
         r.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
@@ -189,20 +215,26 @@ object OfflineMaps {
         })
     }
 
-    private fun track(r: OfflineRegion, downloading: Boolean) {
+    /** [resumeIfStopped]: a map found part-saved (the app was closed mid-save) continues by itself with Internet on. */
+    private fun track(r: OfflineRegion, downloading: Boolean, resumeIfStopped: Boolean = false) {
         val label = SavedMapPairs.decode(r.metadata)
         val b = r.definition.bounds ?: return
         val box = GeoBox(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast)
         regions[r.id] = r
         info[r.id] = SavedMap(r.id, label?.name.orEmpty().ifBlank { "Saved map" }, label?.at ?: 0L,
-            box, 0L, if (downloading) 0 else null, downloading)
+            box, 0L, if (downloading) 0 else null, downloading, latest = label?.latest ?: true)
         r.setObserver(object : OfflineRegion.OfflineRegionObserver {
             override fun onStatusChanged(status: OfflineRegionStatus) = update(r.id, status)
-            override fun onError(error: OfflineRegionError) { app?.let { MoshMonitor.event(it, "offline_map_error") } }
+            override fun onError(error: OfflineRegionError) { app?.let { MoshMonitor.event(it, MapChoice.errorEvent(error.reason)) } }
             override fun mapboxTileCountLimitExceeded(limit: Long) = Unit
         })
         r.getStatus(object : OfflineRegion.OfflineRegionStatusCallback {
-            override fun onStatus(status: OfflineRegionStatus?) { status?.let { update(r.id, it) } }
+            override fun onStatus(status: OfflineRegionStatus?) {
+                status ?: return
+                update(r.id, status)
+                if (resumeIfStopped && !status.isComplete && status.downloadState == OfflineRegion.STATE_INACTIVE &&
+                    !MapChoice.overLimit(status.completedResourceSize, false) && MoshRuntime.isInitialised && MoshRuntime.prefs.internet) resume(r.id)
+            }
             override fun onError(error: String?) = Unit
         })
     }
@@ -214,7 +246,13 @@ object OfflineMaps {
             s.requiredResourceCount > 0 -> (s.completedResourceCount * 100 / s.requiredResourceCount).toInt().coerceIn(0, 99)
             else -> 0
         }
-        val downloading = !s.isComplete && s.downloadState == OfflineRegion.STATE_ACTIVE
+        // OpenFreeMap's terms: at most 50 MB per download. Stop there; what's saved stays usable.
+        val atLimit = MapChoice.overLimit(s.completedResourceSize, s.isComplete)
+        if (atLimit && s.downloadState == OfflineRegion.STATE_ACTIVE) {
+            regions[id]?.setDownloadState(OfflineRegion.STATE_INACTIVE)
+            app?.let { MoshMonitor.event(it, "offline_map_size_limit") }
+        }
+        val downloading = !s.isComplete && !atLimit && s.downloadState == OfflineRegion.STATE_ACTIVE
         if (s.isComplete && s.downloadState == OfflineRegion.STATE_ACTIVE) regions[id]?.setDownloadState(OfflineRegion.STATE_INACTIVE)
         // Finished maps without a light copy (new ones, and ones saved before 1.7.2) get one.
         if (s.isComplete) startLight(id)

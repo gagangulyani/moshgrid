@@ -227,16 +227,21 @@ fun FindScreen(
             }
             FindView.MAP -> {
                 val pins = buildPins(friends, locations, me, meeting, help, now, selected)
-                // Draw the venue around me, else around a friend; with nobody located yet, preview the first venue.
+                val saved by com.bitchat.android.mosh.OfflineMaps.maps.collectAsState()
+                // Nobody located yet: open on the newest saved map, else preview the first venue.
+                val openOn = com.bitchat.android.mosh.MapChoice.openOn(pins.isNotEmpty(), saved)
+                // Draw the venue around me, else around a friend.
                 val venue = VenueRegistry.around(pins.sortedByDescending { it.color == CYAN }.map { it.lat to it.lon }, venues)
-                    ?: venues.firstOrNull().takeIf { pins.isEmpty() }
+                    ?: venues.firstOrNull().takeIf { pins.isEmpty() && openOn == null }
                 var fitRequest by remember { mutableIntStateOf(0) }
                 var streetFailed by remember { mutableStateOf(false) }
-                val saved by com.bitchat.android.mosh.OfflineMaps.maps.collectAsState()
                 val internet = MoshRuntime.prefs.internet
-                // A saved map draws with no signal; with Internet off it is the only street map there is.
-                val savedHere = saved.any { m -> pins.any { (it.lat to it.lon) in m.box } }
-                val streetMap = venue == null && !streetFailed && (internet || savedHere)
+                // A failed load is tried again when signal comes back or Internet is switched (it used to stick).
+                val online = com.bitchat.android.mosh.TakeOver.isOnline(context)
+                LaunchedEffect(online, internet) { streetFailed = false }
+                // A saved map draws with no signal wherever the map is (not only around a pin); half-saved ones don't count.
+                val savedHere = com.bitchat.android.mosh.MapChoice.covers(pins.map { it.lat to it.lon }, saved)
+                val streetMap = com.bitchat.android.mosh.MapChoice.streetMap(venue != null, streetFailed, internet, saved)
                 val markers = mapMarkers(friends, locations, me, meeting, help.filterValues { !HelpRepeater.isLocationUnknown(it) },
                     now, MEETING, ME)
                 var mapPick by remember { mutableStateOf<String?>(null) }
@@ -250,7 +255,7 @@ fun FindScreen(
                 var about by remember { mutableStateOf(false) }
                 val picked = markers.firstOrNull { it.id == mapPick }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    VenueMap(venue = venue, pins = pins, markers = markers, picked = mapPick, fitRequest = fitRequest,
+                    VenueMap(venue = venue, pins = pins, markers = markers, picked = mapPick, fitRequest = fitRequest, openOn = openOn,
                         recenter = recenter, me = me, streetMap = streetMap, focusOn = focusOn, onFocused = { focusOn = null },
                         // Light street map only when it can really load: from a saved light copy, or online.
                         lightStreetOk = pins.any { com.bitchat.android.mosh.SavedMapPairs.lightCovers(saved.map { m -> m.box to m.lightReady }, it.lat, it.lon) } ||
@@ -258,6 +263,8 @@ fun FindScreen(
                         onStreetMapFailed = { if (venue == null) streetFailed = true }, onLongPress = { longPress = it },
                         onMarkerTap = { mapPick = it }, onMapTap = { mapPick = null })
                     if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
+                    else if (streetMap && !internet && pins.isNotEmpty() && !savedHere)
+                        MapChip("This area isn't saved", Modifier.align(Alignment.TopStart).padding(12.dp))
                     Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         if (pins.isNotEmpty()) MapChip("Show everyone", Modifier, bold = true, onClick = { fitRequest++ })
@@ -894,7 +901,7 @@ private fun buildPins(
 }
 
 @Composable
-private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, recenter: Int,
+private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, openOn: com.bitchat.android.mosh.GeoBox?, recenter: Int,
                      me: LocationUpdate?, streetMap: Boolean, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
                      focusOn: LatLng? = null, onFocused: () -> Unit = {}, lightStreetOk: Boolean = false,
                      onMarkerTap: (String) -> Unit, onMapTap: () -> Unit) {
@@ -1005,7 +1012,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
 
     // Frame everyone: when the venue changes, someone appears or disappears, or "Show everyone" is tapped.
     // Position updates alone do not move the camera, so it never fights the user's panning.
-    LaunchedEffect(styleReady, venue?.id, pins.size, fitRequest) {
+    LaunchedEffect(styleReady, venue?.id, pins.size, fitRequest, openOn) {
         val m = map ?: return@LaunchedEffect
         styleReady ?: return@LaunchedEffect
         val box = fitBox(pins.map { it.lat to it.lon })
@@ -1017,6 +1024,9 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
             m.moveCamera(CameraUpdateFactory.newLatLngBounds(
                 LatLngBounds.Builder().include(LatLng(venue.bbox[1], venue.bbox[0])).include(LatLng(venue.bbox[3], venue.bbox[2])).build(), 0))
             m.moveCamera(CameraUpdateFactory.zoomBy(1.5))
+        } else if (openOn != null) {
+            m.moveCamera(CameraUpdateFactory.newLatLngBounds(
+                LatLngBounds.Builder().include(LatLng(openOn.south, openOn.west)).include(LatLng(openOn.north, openOn.east)).build(), 0))
         }
     }
 

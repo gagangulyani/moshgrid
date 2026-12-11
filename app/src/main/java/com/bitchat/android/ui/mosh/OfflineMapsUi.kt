@@ -110,6 +110,8 @@ fun OfflineMapsScreen() {
             if (maps.isEmpty()) Text("No saved maps yet.", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             maps.forEach { m ->
                 SavedMapRow(m, onOpen = { goTo = m.box to ((goTo?.second ?: 0) + 1) }, onResume = { OfflineMaps.resume(m.id) }.takeIf { internet },
+                    onUpdate = { error = null; if (!OfflineMaps.saveAgain(context, m.id) { error = it }) error = "Couldn't save this map again." }
+                        .takeIf { internet },
                     onDelete = { deleting = m })
             }
         }
@@ -145,7 +147,7 @@ fun OfflineMapsScreen() {
 }
 
 @Composable
-private fun SavedMapRow(m: SavedMap, onOpen: () -> Unit, onResume: (() -> Unit)?, onDelete: () -> Unit) {
+private fun SavedMapRow(m: SavedMap, onOpen: () -> Unit, onResume: (() -> Unit)?, onUpdate: (() -> Unit)?, onDelete: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).clickable(onClick = onOpen)
         .padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,12 +155,16 @@ private fun SavedMapRow(m: SavedMap, onOpen: () -> Unit, onResume: (() -> Unit)?
             Text(m.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             val size = mb(m.bytes)
             Text(when {
+                // Saved before 1.8: OpenFreeMap's weekly data switch can leave it blank offline.
+                m.needsUpdate && !m.downloading -> "Needs update · $size"
+                m.atSizeLimit -> "Stopped at 50 MB, the most per map. Save a smaller area."
                 m.percent == null -> "Saved · $size" + if (m.savedAtMs > 0) " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(m.savedAtMs)) else ""
                 m.downloading -> "Saving… ${m.percent}% · $size"
                 else -> "Stopped at ${m.percent}%"
             }, fontSize = 13.sp, color = cs.onSurfaceVariant)
         }
-        if (m.percent != null && !m.downloading && onResume != null) TextButton(onClick = onResume) { Text("Continue") }
+        if (m.needsUpdate && !m.downloading && onUpdate != null) TextButton(onClick = onUpdate) { Text("Update") }
+        else if (m.percent != null && !m.downloading && !m.atSizeLimit && onResume != null) TextButton(onClick = onResume) { Text("Continue") }
         IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Delete, contentDescription = "Delete ${m.name}")
         }

@@ -10,13 +10,15 @@ import com.google.gson.JsonParser
  * light style's own file. Labels are hand-written JSON (not reflection) so R8 can't rename them.
  */
 object SavedMapPairs {
-    data class Label(val name: String, val at: Long, val lightOf: Long?)
+    /** [latest]: saved with tiles under planet/latest (1.8, see [OpenFreeMapHttp]); older maps need saving again. */
+    data class Label(val name: String, val at: Long, val lightOf: Long?, val latest: Boolean = true)
 
     fun encode(name: String, at: Long, lightOf: Long? = null): ByteArray =
         JsonObject().apply {
             addProperty("name", name)
             addProperty("at", at)
             if (lightOf != null) addProperty("light_of", lightOf)
+            addProperty("tiles", "latest")
         }.toString().toByteArray()
 
     fun decode(bytes: ByteArray): Label? = runCatching {
@@ -25,6 +27,7 @@ object SavedMapPairs {
             name = o.get("name")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
             at = o.get("at")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L,
             lightOf = o.get("light_of")?.takeIf { it.isJsonPrimitive }?.asLong,
+            latest = o.get("tiles")?.takeIf { it.isJsonPrimitive }?.asString == "latest",
         )
     }.getOrNull()
 

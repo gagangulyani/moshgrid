@@ -109,7 +109,7 @@ object TestHookDriver {
                 val list = org.json.JSONArray()
                 com.bitchat.android.mosh.OfflineMaps.maps.value.forEach { m ->
                     list.put(JSONObject().put("id", m.id).put("name", m.name).put("percent", m.percent ?: JSONObject.NULL)
-                        .put("light_ready", m.lightReady))
+                        .put("light_ready", m.lightReady).put("needs_update", m.needsUpdate))
                 }
                 ok("maps_list").put("maps", list)
             }
