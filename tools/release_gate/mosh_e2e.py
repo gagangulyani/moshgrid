@@ -1946,8 +1946,9 @@ def sc_retry_after_reconnect(r: Run):
 
 
 def sc_internet_not_answering(r: Run):
-    """1.8: the relay stays connected but never answers: the Network page says "Internet is slow here" and a
-    1:1 message still reaches the friend over Bluetooth."""
+    """1.8: the relay stays connected but never answers. While A still thinks the internet works, a message to B
+    (in Bluetooth range) goes over Bluetooth first and arrives within ~10 s (W1.1 path rule). Then the Network
+    page says "Internet is slow here" and a 1:1 message still reaches the friend over Bluetooth within ~10 s."""
     a, b = r.a, r.b
 
     def order():
@@ -1959,6 +1960,17 @@ def sc_internet_not_answering(r: Run):
     r.relay.start(no_ok=True)
     try:
         r.check("A reconnects to the silent relay", wait(a.online, 120))
+        # The relay "feels connected": no gift wrap has gone unanswered yet, so A still counts the internet as working.
+        state = a.hook("route_state", peer=b.peer_id)
+        print(f"  NOTE A's route to B with the silent relay: {state}", flush=True)
+        first = f"e2esilentbt{run_token()}"
+        open_chat(a, b)
+        a.tap("Message"); a.type_text(first); time.sleep(0.5); a.tap("Send")
+        sent_at = time.time()
+        a.sh("input keyevent 4")
+        # The relay drops everything, so only Bluetooth can deliver it; Bluetooth must not wait behind the internet.
+        r.check("B gets it over Bluetooth within ~10 s while the relay looks connected",
+                wait(lambda: b.hook("dm_has", contains=first).get("has") is True, 10, 1), f"{time.time() - sent_at:.0f} s")
         # Gift wraps go to the relay only when Bluetooth can't take them: two unanswered ones mark it "not answering".
         a.bluetooth(False)
         open_chat(a, b)
@@ -1978,9 +1990,11 @@ def sc_internet_not_answering(r: Run):
         r.check("B is back on Bluetooth", wait(lambda: order()[:1] == ["BLUETOOTH"], 120, 5), order())
         open_chat(a, b)
         a.tap("Message"); a.type_text(text); time.sleep(0.5); a.tap("Send")
+        sent_at = time.time()
         a.sh("input keyevent 4")
         # The relay drops everything, so Bluetooth is the only way this can arrive.
-        r.check("B gets the message over Bluetooth", wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 120))
+        r.check("B gets the message over Bluetooth within ~10 s",
+                wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 10, 1), f"{time.time() - sent_at:.0f} s")
     finally:
         a.bluetooth(True)
         r.relay.stop()
@@ -2151,7 +2165,7 @@ AREAS = [
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
      ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_walk_direction", "notification_opens_find"]),
-    (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth"),
+    (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),
     (("MessageInfo",), ["message_status", "send_again_no_duplicate"]),
