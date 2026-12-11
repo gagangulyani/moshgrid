@@ -180,7 +180,14 @@ class NostrDirectMessageHandler(
                         origin = PrivateMessageOrigin.NOSTR
                     )
                 }
-                if (!admitted) return
+                if (!admitted) {
+                    // Had it already (e.g. the chat was deleted here): no row comes back, but the sender's
+                    // outbox should hear it arrived, or it keeps sending the same id for a day.
+                    if (com.bitchat.android.services.AppStateStore.hasSeenMessage(pm.messageID)) {
+                        ackDeliveryOnce(pm.messageID, senderPubkey, recipientIdentity)
+                    }
+                    return
+                }
 
                 ackDeliveryOnce(pm.messageID, senderPubkey, recipientIdentity)
 

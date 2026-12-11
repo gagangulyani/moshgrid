@@ -213,6 +213,102 @@ class NostrDirectMessageHandlerTest {
         verify(seenStore, times(1)).markDelivered(id)
     }
 
+    @Test
+    fun `a late copy after the chat was deleted does not bring it back and is acked`() {
+        val seenStore = mock<SeenMessageStore>()
+        whenever(seenStore.hasDelivered(any())).thenReturn(false)
+        whenever(seenStore.hasBeenReadLocally(any())).thenReturn(false)
+        val h = harness(seenStore)
+        val id = "deleted-chat-message"
+        h.deliver(id)
+        waitForMessage(h.state, id)
+        val conversation = h.state.getPrivateChatsValue().keys.single()
+        h.messageManager.clearPrivateMessages(conversation)
+
+        // The sender's outbox sends the same id again.
+        h.deliver(id)
+        kotlinx.coroutines.runBlocking {
+            withTimeout(5_000) {
+                while (org.mockito.Mockito.mockingDetails(seenStore).invocations.count { it.method.name == "markDelivered" } < 2) delay(10)
+            }
+        }
+        assertEquals(emptyList<String>(), h.state.getPrivateChatsValue().values.flatten().map { it.id })
+        assertEquals(emptyList<String>(), AppStateStore.privateMessages.value.values.flatten().map { it.id })
+    }
+
+    @Test
+    fun `a late copy after the chat was deleted stays out after a restart`() {
+        val seenStore = mock<SeenMessageStore>()
+        whenever(seenStore.hasDelivered(any())).thenReturn(false)
+        whenever(seenStore.hasBeenReadLocally(any())).thenReturn(false)
+        val first = harness(seenStore)
+        val id = "deleted-chat-restart"
+        first.deliver(id)
+        waitForMessage(first.state, id)
+        first.messageManager.clearPrivateMessages(first.state.getPrivateChatsValue().keys.single())
+
+        // A restart forgets the in-memory seen ids; the stored tombstone still refuses the id.
+        AppStateStore.clear()
+        val again = harness(seenStore, sender = first.sender, recipient = first.recipient)
+        again.deliver(id)
+        kotlinx.coroutines.runBlocking {
+            withTimeout(5_000) {
+                while (org.mockito.Mockito.mockingDetails(seenStore).invocations.count { it.method.name == "hasBeenReadLocally" } < 2) delay(10)
+            }
+            AppStateStore.awaitConversationPersistence()
+        }
+        assertEquals(emptyList<String>(), again.state.getPrivateChatsValue().values.flatten().map { it.id })
+        assertEquals(emptyList<String>(), AppStateStore.privateMessages.value.values.flatten().map { it.id })
+    }
+
+    private class Harness(
+        val state: ChatState,
+        val messageManager: MessageManager,
+        val sender: NostrIdentity,
+        val recipient: NostrIdentity,
+        val deliver: (String) -> Unit
+    )
+
+    private fun harness(
+        seenStore: SeenMessageStore,
+        sender: NostrIdentity = NostrIdentity.generate(),
+        recipient: NostrIdentity = NostrIdentity.generate()
+    ): Harness {
+        val application = RuntimeEnvironment.getApplication()
+        val state = ChatState(scope).apply { setNickname("recipient") }
+        val dataManager = DataManager(application)
+        val messageManager = MessageManager(state)
+        val handler = NostrDirectMessageHandler(
+            application = application,
+            state = state,
+            privateChatManager = PrivateChatManager(
+                state = state,
+                messageManager = messageManager,
+                dataManager = dataManager,
+                noiseSessionDelegate = mock<NoiseSessionDelegate>()
+            ),
+            updateDeliveryStatus = { _, _ -> },
+            scope = scope,
+            repo = GeohashRepository(application, state, dataManager, scope),
+            dataManager = dataManager,
+            seenStoreProvider = { seenStore }
+        )
+        val now = (System.currentTimeMillis() / 1000).toInt()
+        return Harness(state, messageManager, sender, recipient) { id ->
+            handler.onGiftWrap(
+                privateMessageGiftWrap(
+                    content = requireNotNull(NostrEmbeddedBitChat.encodePMForNostrNoRecipient(content = "synthetic", messageID = id)),
+                    sender = sender,
+                    recipient = recipient,
+                    rumorCreatedAt = now - 60,
+                    giftWrapCreatedAt = now - 5
+                ),
+                "",
+                recipient
+            )
+        }
+    }
+
     /** Delivers two gift wraps carrying the same private message ID; returns that ID. */
     private fun deliverTwice(seenStore: SeenMessageStore): String {
         val application = RuntimeEnvironment.getApplication()
