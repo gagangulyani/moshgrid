@@ -562,9 +562,26 @@ object TestHookDriver {
             }
             "session_state" -> {
                 val peer = intent.getStringExtra("peer")
+                val m = peer?.let { com.bitchat.android.mosh.MoshFindSession.mine.value[it] }
                 ok("session_state").put("being_found", com.bitchat.android.mosh.MoshFindSession.beingFoundUntilForTest() > System.currentTimeMillis())
                     .put("seekers", com.bitchat.android.mosh.MoshFindSession.seekers().size)
-                    .put("mine", peer?.let { com.bitchat.android.mosh.MoshFindSession.mine.value[it]?.state } ?: -1)
+                    .put("mine", m?.state ?: -1)
+                    // 1.8: their phone said it showed the alert; how many start copies went; still finding them.
+                    .put("reached", (m?.reachedAtMs ?: 0L) > 0L)
+                    .put("sends", m?.sends ?: 0)
+                    .put("finding", peer != null && peer in com.bitchat.android.mosh.MoshFindSession.finding())
+            }
+            // 1.8: the next [count] start copies are dropped before sending (a lost first ask).
+            "session_drop_starts" -> {
+                com.bitchat.android.mosh.MoshFindSession.dropStartsForTest = intent.getStringExtra("count")?.toIntOrNull() ?: 1
+                ok("session_drop_starts")
+            }
+            // 1.8: Stop on "Finding <name>" (every search, or just [peer]'s).
+            "session_stop" -> {
+                val peer = intent.getStringExtra("peer")
+                (if (peer != null) listOf(peer) else com.bitchat.android.mosh.MoshFindSession.finding())
+                    .forEach { com.bitchat.android.mosh.MoshFindSession.stopSeeking(context, it) }
+                ok("session_stop")
             }
             "ring_answer" -> {
                 com.bitchat.android.mosh.MoshRings.answer(context, intent.getStringExtra("reply")?.toIntOrNull() ?: com.bitchat.android.mosh.Ring.REPLY_ON_MY_WAY)

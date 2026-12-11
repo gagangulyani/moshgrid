@@ -331,6 +331,8 @@ def reset_screens(r: Run):
 
 def cancel_all(r: Run):
     both(r, lambda p: p.hook("mosh_help", action="cancel"))
+    # 1.8: a search outlives the Finding page; stop it so the next scenario starts clean.
+    both(r, lambda p: p.hook("session_stop"))
 
 
 
@@ -1397,8 +1399,50 @@ def sc_find_stay_put(r: Run):
             return len([t for t in seen if t and t > first]) >= 2
         r.check("A gets B's position again and again over the internet", wait(two_newer, 90, 3), sorted(seen))
         a.sh("input keyevent 4"); time.sleep(2)
-        r.check("A leaving Find frees B", wait(lambda: b.hook("session_state").get("being_found") is False, 90, 3), b.hook("session_state"))
+        # 1.8: leaving the page keeps the search; Stop on "Finding B" ends it.
+        time.sleep(10)
+        r.check("A leaving Find keeps B staying put", b.hook("session_state").get("being_found") is True, b.hook("session_state"))
+        a.hook("session_stop", peer=b.peer_id)
+        r.check("A's Stop frees B", wait(lambda: b.hook("session_state").get("being_found") is False, 90, 3), b.hook("session_state"))
     finally:
+        _internet_only(r, False)
+
+
+def sc_find_alert_resend(r: Run):
+    """1.8 (W3): A's first ask to B is lost (debug hook drops it) and A leaves the Finding page at once. B still gets
+    "A is coming to find you" from a later copy, A's page shows the alert reached B, B is alerted once, and only
+    Stop on A's "Finding B" notification takes B's alert away."""
+    a, b = r.a, r.b
+    ask = f"{a.name} is coming to find you"
+    def b_asked():
+        return ask in b.sh("dumpsys notification --noredact")
+    _internet_only(r, True)
+    try:
+        a.hook("session_drop_starts", count="1")
+        r.check("A opens Find on B", open_find_on(a, b))
+        a.sh("input keyevent 4"); time.sleep(2)
+        r.check("A's search goes on after leaving the page", a.hook("session_state", peer=b.peer_id).get("finding") is True,
+                a.hook("session_state", peer=b.peer_id))
+        r.check("A has the Finding B notification", f"Finding {b.name}" in a.sh("dumpsys notification --noredact"))
+        # Internet copies go at most once a minute (Bluetooth is off here): the next one leaves ~60 s after the first.
+        r.check("B is asked although the first ask was lost", wait(b_asked, 120, 3))
+        r.check("A learns the alert reached B", wait(lambda: a.hook("session_state", peer=b.peer_id).get("reached") is True, 60, 3),
+                a.hook("session_state", peer=b.peer_id))
+        sends = a.hook("session_state", peer=b.peer_id).get("sends")
+        time.sleep(70)
+        r.check("A stops resending once B confirmed", a.hook("session_state", peer=b.peer_id).get("sends") == sends,
+                (sends, a.hook("session_state", peer=b.peer_id)))
+        r.check("B's alert is still there (leaving the page sent no stop)", b_asked())
+        open_find_on(a, b)
+        r.check("A's page says the alert reached B", wait(lambda: f"Alert reached {b.name}'s phone" in a.texts(), 10, 1), a.texts()[:10])
+        a.sh("input keyevent 4"); time.sleep(1)
+        a.hook("session_stop", peer=b.peer_id)
+        # Quickly: the alert would also time out by itself 2 minutes after it showed.
+        r.check("Stop takes B's alert away", wait(lambda: not b_asked(), 20, 2))
+        r.check("A's Finding B notification is gone", f"Finding {b.name}" not in a.sh("dumpsys notification --noredact"))
+    finally:
+        a.hook("session_drop_starts", count="0")
+        a.hook("session_stop")
         _internet_only(r, False)
 
 
@@ -2038,6 +2082,7 @@ SCENARIOS = {
     "find_found": sc_find_found,
     "find_stay_put": sc_find_stay_put,
     "find_one_ring": sc_find_one_ring,
+    "find_alert_resend": sc_find_alert_resend,
     "find_walk_direction": sc_find_walk_direction,
     "chat_formatting": sc_chat_formatting,
     "offline_light_map": sc_offline_light_map,
@@ -2164,7 +2209,7 @@ AREAS = [
     (("Group",), ["group_both_ways", "group_ring"]),
     (("OfflineMaps", "SavedMapPairs"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
-     ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_walk_direction", "notification_opens_find"]),
+     ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),

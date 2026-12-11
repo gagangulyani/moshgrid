@@ -105,23 +105,41 @@ bytes decode to nothing. 0x4C–0x50 are reserved for Help-nearby. Older apps dr
 
 ```
 FIND_SESSION = u8 version(1) | str sessionId | u8 kind | u64 atMs
-kind: 0 start (seeker to friend: "I'm coming to find you, stay put"), 1 accepted, 2 not now, 3 found, 4 stop
+kind: 0 start (seeker to friend: "I'm coming to find you, stay put"), 1 accepted, 2 not now, 3 found, 4 stop,
+      5 received (1.8, friend to seeker: "the alert is on my phone")
 ```
 
-Sent like Ring (Bluetooth and the internet; duplicates dropped by sessionId + kind). Golden vector:
-`FindSessionTest.golden vector`. Fail closed: unknown kind, empty id, zero time or trailing bytes decode to
-nothing; from anyone but a mutual friend it is dropped. Older apps drop 0x52 and the seeker sees the
-usual Find.
+Sent like Ring (Bluetooth and the internet; duplicates dropped by sessionId + kind). Golden vectors:
+`FindSessionTest.golden vector`, `FindSessionTest.golden vector for received`. Fail closed: unknown kind, empty id,
+zero time or trailing bytes decode to nothing; from anyone but a mutual friend it is dropped. Older apps drop 0x52
+and the seeker sees the usual Find. 1.7.x apps accept kinds 0-4 only, so they decode received to nothing and drop
+it (the seeker's search then reads "Sent to <name>", never "not reached").
 
-- Opening the Finding page on a friend sends start (once per search). Leaving it sends stop, or found
-  after "Found <name>".
+- Opening the Finding page on a friend starts a search (one session id per search; opening it again while
+  the search runs keeps it). Since 1.8 the search no longer ends when the page closes: an ongoing, silent
+  "Finding <name>" notification (channel `mosh_finding`, low importance) has Stop. It ends with Stop (sends stop),
+  "Found <name>" (sends found), the friend's "not now" (nothing sent), or after 15 minutes (`FindSessionBook.MAX_MS`,
+  sends stop). Opening Find on them after "not now" starts a new search.
+- 1.8 resend: start goes again with the same session id and a fresh `atMs` at 0, 5, 15, 30, 45, 60, 75, 90,
+  105 and 120 s, then every minute until 15 minutes (`FindSessionBook.resendAtMs`), until the friend's phone sends
+  received, accepted or not now. Every copy goes over Bluetooth; the internet copy goes along at most once a
+  minute (`FindSessionBook.NET_EVERY_MS`). A slot missed while the phone slept sends one copy, not a burst.
+- The friend's phone answers every start of a search it has alerted for (also repeats) with received, so a lost
+  received is covered by the next copy. It alerts once per search: a repeat never rings again, it only keeps the
+  ask answerable (its `atMs` is the fresh one).
+- The Finding page shows one line (1.8, reverses 1.7.9): "Sending to <name>…" (first 20 s), "Sent to <name>",
+  "Alert reached <name>'s phone", "<name> is staying put", "<name>: not now" (`FindSessionBook.statusLine`).
 - The friend's phone rings like a call (1.7.7), full screen: "<name> is coming to find you" with Stay here /
-  Not now (asks older than 2 minutes do nothing; rings off in Settings, or the seeker silenced for the hour, gives
-  a normal notification). Stay here opens MoshGrid on the seeker, screen kept on. Opening Find on a friend who
+  Not now (rings off in Settings, or the seeker silenced for the hour, gives a normal notification). A start
+  older than 2 minutes (or more than 1 minute ahead) does nothing and, since 1.8, doesn't use up the search: a
+  fresh copy still alerts. Each seeker's ask has its own notification group (`TakeOver.GROUP_SEEK` + peer), so
+  Android 15+ doesn't bundle it away from the full screen. A stop or found hides the ask only when it is for
+  that same search (a late stop of an older search leaves a newer ask alone). Stay here opens MoshGrid on the seeker, screen kept on. Opening Find on a friend who
   is finding me (I'm staying put for them) doesn't ask them back. Stay here: an ongoing "Staying put for <name>" notification with Stop; their
   phone asks Android for a fix every 4 s (`LocationCadence.SEARCH_MS`) and sends each one to that seeker
   straight away, until found, stop, or 15 minutes (`FindSessionBook.MAX_MS`).
-- The seeker's own fixes also come every 4 s while the Finding page is open (at most 15 minutes).
+- The seeker's own fixes also come every 4 s while the search runs (at most 15 minutes; since 1.8 also with the
+  Finding page closed).
 - Over the internet a search's locations go at most every 10 s (`MoshSender.SEARCH_NOSTR_LOCATION_MIN_INTERVAL_MS`, 1.7.8),
   not every 5 minutes; Bluetooth carries each one straight away.
 - Rules: `FindSessionBook` (`FindSessionBookTest`); runtime: `MoshFindSession`.
