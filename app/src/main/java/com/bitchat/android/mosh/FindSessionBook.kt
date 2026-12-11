@@ -3,11 +3,25 @@ package com.bitchat.android.mosh
 /**
  * Both sides of a search (1.7.5, [FindSession]). As the friend being found: asks waiting for an answer,
  * and the searches I agreed to (each lasts at most [MAX_MS]). As the seeker: my ask per friend and its answer.
+ * 1.8: my ask goes again ([due]) until their phone says it got it, they answer, or the search ends.
  */
 class FindSessionBook(private val clock: () -> Long) {
-    data class Mine(val sessionId: String, val state: Int, val startedAtMs: Long) {
+    /**
+     * My search for one friend. [reachedAtMs]: when their phone said it showed the alert (0: not yet).
+     * [sends]: start copies sent so far; [lastNetAtMs]: when a copy last went over the internet too.
+     */
+    data class Mine(val sessionId: String, val state: Int, val startedAtMs: Long, val reachedAtMs: Long = 0L,
+                    val sends: Int = 0, val lastNetAtMs: Long = 0L) {
+        /** Still asking and no word from their phone: send the start again. */
+        val waiting: Boolean get() = state == ASKING && reachedAtMs == 0L
         companion object { const val ASKING = 0; const val STAYING = 1; const val NOT_NOW = 2 }
     }
+
+    /** What a start from a friend does here: alert me, answer "got it" again (already alerted), or nothing. */
+    enum class Ask { ALERT, REPEAT, IGNORE }
+
+    /** One copy of my start to send now; [withInternet] false: nearby only. */
+    data class Send(val peer: String, val session: FindSession, val withInternet: Boolean)
 
     private val asks = HashMap<String, FindSession>()
     private val active = HashMap<String, Pair<FindSession, Long>>()   // seeker -> (search, until)
@@ -15,14 +29,24 @@ class FindSessionBook(private val clock: () -> Long) {
     private val ended = LinkedHashSet<String>()
     private val mine = HashMap<String, Mine>()
 
-    /** True when this ask should prompt "Jo is coming to find you". */
-    @Synchronized fun onAsk(from: String, s: FindSession): Boolean {
+    /**
+     * [Ask.ALERT] when this start should prompt "Jo is coming to find you" (once per search). A late copy is
+     * checked before the search counts as seen, so a fresh copy of it still alerts (1.8). A repeat of the ask
+     * still waiting keeps it answerable (the seeker sends a fresh time with each copy).
+     */
+    @Synchronized fun onAsk(from: String, s: FindSession): Ask {
         val key = "$from/${s.sessionId}"
-        if (key in ended || !add(seen, key)) return false
-        if (!RingBook.isFresh(s.atMs, clock())) return false
+        if (key in ended || !RingBook.isFresh(s.atMs, clock())) return Ask.IGNORE
+        if (!add(seen, key)) {
+            if (asks[from]?.sessionId == s.sessionId) asks[from] = s
+            return Ask.REPEAT
+        }
         asks[from] = s
-        return true
+        return Ask.ALERT
     }
+
+    /** [from]'s ask waiting for my answer belongs to [sessionId] (a stop for another search must not hide it). */
+    @Synchronized fun isAsk(from: String, sessionId: String): Boolean = asks[from]?.sessionId == sessionId
 
     @Synchronized fun accept(from: String): FindSession? {
         val s = asks.remove(from)?.takeIf { RingBook.isFresh(it.atMs, clock()) } ?: return null
@@ -54,8 +78,10 @@ class FindSessionBook(private val clock: () -> Long) {
 
     @Synchronized fun beingFoundUntil(): Long { expire(); return active.values.maxOfOrNull { it.second } ?: 0L }
 
+    /** My search for [peer]: the running one, or a new one (also after they said not now). */
     @Synchronized fun startMine(peer: String): String =
-        mine[peer]?.sessionId ?: java.util.UUID.randomUUID().toString().take(12).also { mine[peer] = Mine(it, Mine.ASKING, clock()) }
+        mine[peer]?.takeIf { it.state != Mine.NOT_NOW }?.sessionId
+            ?: java.util.UUID.randomUUID().toString().take(12).also { mine[peer] = Mine(it, Mine.ASKING, clock()) }
 
     @Synchronized fun onAnswer(from: String, s: FindSession) {
         val m = mine[from]?.takeIf { it.sessionId == s.sessionId } ?: return
@@ -63,16 +89,48 @@ class FindSessionBook(private val clock: () -> Long) {
             FindSession.ACCEPTED -> m.copy(state = Mine.STAYING)
             FindSession.NOT_NOW -> m.copy(state = Mine.NOT_NOW)
             FindSession.STOP -> m.copy(state = Mine.NOT_NOW)
+            FindSession.RECEIVED -> if (m.reachedAtMs == 0L) m.copy(reachedAtMs = clock()) else m
             else -> m
         }
     }
+
+    /** The start copies to send now, each with a fresh time; the schedule is [resendAtMs]. */
+    @Synchronized fun due(): List<Send> {
+        val now = clock()
+        return mine.entries.toList().mapNotNull { (peer, m) ->
+            if (!m.waiting || now >= m.startedAtMs + MAX_MS) return@mapNotNull null
+            val at = resendAtMs(m.sends) ?: return@mapNotNull null
+            if (now < m.startedAtMs + at) return@mapNotNull null
+            // Slots missed while the phone slept count as sent: one copy now, not a burst.
+            var n = m.sends + 1
+            while (resendAtMs(n)?.let { now >= m.startedAtMs + it } == true) n++
+            val net = m.lastNetAtMs == 0L || now - m.lastNetAtMs >= NET_EVERY_MS
+            mine[peer] = m.copy(sends = n, lastNetAtMs = if (net) now else m.lastNetAtMs)
+            Send(peer, FindSession(m.sessionId, FindSession.START, now), net)
+        }
+    }
+
+    /** My searches that ran their 15 minutes: forgotten here, returned so the caller can send stop. */
+    @Synchronized fun expired(): List<Pair<String, Mine>> {
+        val now = clock()
+        val gone = mine.entries.filter { now >= it.value.startedAtMs + MAX_MS }.map { it.key to it.value }
+        gone.forEach { mine.remove(it.first) }
+        return gone
+    }
+
+    /** When my latest running search ends (0: none). */
+    @Synchronized fun findingUntil(): Long =
+        mine.values.filter { it.state != Mine.NOT_NOW }.maxOfOrNull { it.startedAtMs + MAX_MS } ?: 0L
 
     @Synchronized fun mine(peer: String): Mine? = mine[peer]
 
     @Synchronized fun endMine(peer: String): Mine? = mine.remove(peer)
 
-    /** The friends I'm finding right now (Find open on them). */
-    @Synchronized fun finding(): List<String> = mine.keys.toList()
+    /** The friends I'm finding right now (since 1.8 also with the Finding page closed); not those who said not now. */
+    @Synchronized fun finding(): List<String> = mine.filterValues { it.state != Mine.NOT_NOW }.keys.toList()
+
+    /** Panic wipe: forget both sides. */
+    @Synchronized fun clear() { asks.clear(); active.clear(); seen.clear(); ended.clear(); mine.clear() }
 
     private fun expire() { val now = clock(); active.entries.removeAll { it.value.second <= now } }
 
@@ -82,5 +140,25 @@ class FindSessionBook(private val clock: () -> Long) {
         return added
     }
 
-    companion object { const val MAX_MS = 15 * 60_000L }
+    companion object {
+        const val MAX_MS = 15 * 60_000L
+        /** A copy over the internet at most this often; nearby copies go every time. */
+        const val NET_EVERY_MS = 60_000L
+        private val EARLY_MS = longArrayOf(0, 5_000, 15_000, 30_000, 45_000, 60_000, 75_000, 90_000, 105_000, 120_000)
+
+        /** When copy [n] (0 = the first) of a start goes, from the search's start: then every minute; null past [MAX_MS]. */
+        fun resendAtMs(n: Int): Long? {
+            val at = if (n < EARLY_MS.size) EARLY_MS[n] else EARLY_MS.last() + (n - EARLY_MS.size + 1) * 60_000L
+            return at.takeIf { it < MAX_MS }
+        }
+
+        /** One line on the Finding page. 1.7.x phones never say "got it": after 20 s they read "Sent", never "not reached". */
+        fun statusLine(name: String, m: Mine, nowMs: Long): String = when {
+            m.state == Mine.STAYING -> "$name is staying put"
+            m.state == Mine.NOT_NOW -> "$name: not now"
+            m.reachedAtMs > 0L -> "Alert reached $name's phone"
+            nowMs - m.startedAtMs < RingBook.CONFIRM_MS -> "Sending to $name…"
+            else -> "Sent to $name"
+        }
+    }
 }

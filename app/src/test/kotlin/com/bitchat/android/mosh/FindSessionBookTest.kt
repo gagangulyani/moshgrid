@@ -2,6 +2,7 @@ package com.bitchat.android.mosh
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,9 +15,9 @@ class FindSessionBookTest {
     private fun s(kind: Int, id: String = "s1", at: Long = now) = FindSession(id, kind, at)
 
     @Test fun `a fresh ask prompts once, an old or repeated one does nothing`() {
-        assertTrue(book.onAsk(jo, s(FindSession.START)))
-        assertFalse(book.onAsk(jo, s(FindSession.START)))
-        assertFalse(book.onAsk(jo, s(FindSession.START, id = "old", at = now - RingBook.FRESH_MS - 1)))
+        assertEquals(FindSessionBook.Ask.ALERT, book.onAsk(jo, s(FindSession.START)))
+        assertEquals(FindSessionBook.Ask.REPEAT, book.onAsk(jo, s(FindSession.START)))
+        assertEquals(FindSessionBook.Ask.IGNORE, book.onAsk(jo, s(FindSession.START, id = "old", at = now - RingBook.FRESH_MS - 1)))
     }
 
     @Test fun `staying put sends fast for 15 minutes, then stops by itself`() {
@@ -46,7 +47,7 @@ class FindSessionBookTest {
         book.onAsk(jo, s(FindSession.START)); assertEquals("s1", book.decline(jo)?.sessionId)
         assertNull(book.accept(jo))
         book.onEnd(jo, "s9")
-        assertFalse(book.onAsk(jo, s(FindSession.START, id = "s9")))
+        assertEquals(FindSessionBook.Ask.IGNORE, book.onAsk(jo, s(FindSession.START, id = "s9")))
     }
 
     @Test fun `an ask unanswered for two minutes can no longer be accepted`() {
@@ -95,5 +96,111 @@ class FindSessionBookTest {
         assertEquals(listOf(jo), book.finding())
         book.endMine(jo)
         assertEquals(emptyList<String>(), book.finding())
+    }
+
+    // 1.8 (W3): the friend's side.
+
+    @Test fun `a late copy does not use up the search, a fresh copy of it still alerts`() {
+        assertEquals(FindSessionBook.Ask.IGNORE, book.onAsk(jo, s(FindSession.START, at = now - RingBook.FRESH_MS - 1)))
+        assertEquals(FindSessionBook.Ask.ALERT, book.onAsk(jo, s(FindSession.START)))
+    }
+
+    @Test fun `a repeated start keeps the ask answerable without alerting again`() {
+        assertEquals(FindSessionBook.Ask.ALERT, book.onAsk(jo, s(FindSession.START)))
+        now += RingBook.FRESH_MS + 1
+        assertEquals(FindSessionBook.Ask.REPEAT, book.onAsk(jo, s(FindSession.START)))
+        assertEquals("s1", book.accept(jo)?.sessionId)
+    }
+
+    @Test fun `a repeat of an older search does not replace the newer ask`() {
+        book.onAsk(jo, s(FindSession.START, id = "s1"))
+        book.onAsk(jo, s(FindSession.START, id = "s2"))
+        assertEquals(FindSessionBook.Ask.REPEAT, book.onAsk(jo, s(FindSession.START, id = "s1")))
+        assertEquals("s2", book.pendingAsk(jo))
+    }
+
+    @Test fun `the ask belongs to one search, so a late stop for another leaves it`() {
+        book.onAsk(jo, s(FindSession.START, id = "s2"))
+        assertFalse(book.isAsk(jo, "s1"))
+        assertTrue(book.isAsk(jo, "s2"))
+        book.onEnd(jo, "s1")
+        assertEquals("s2", book.pendingAsk(jo))
+    }
+
+    // 1.8 (W3): the seeker's side. Sends at 0, 5, 15, 30 ... 120 s, then every minute; internet at most once a minute.
+
+    private fun dueAt(atS: Long): FindSessionBook.Send? { now = t0 + atS * 1000; return book.due().singleOrNull() }
+    private var t0 = 0L
+
+    @Test fun `my ask goes again and again until their phone says it got it`() {
+        t0 = now
+        val id = book.startMine(jo)
+        val first = dueAt(0)!!
+        assertEquals(FindSession(id, FindSession.START, t0), first.session)
+        assertTrue(first.withInternet)
+        assertNull(dueAt(4))
+        val second = dueAt(5)!!
+        assertFalse(second.withInternet)
+        assertEquals(t0 + 5_000, second.session.atMs)
+        assertEquals(id, second.session.sessionId)
+        assertNull(dueAt(14))
+        assertFalse(dueAt(15)!!.withInternet)
+        assertFalse(dueAt(30)!!.withInternet)
+        assertFalse(dueAt(45)!!.withInternet)
+        assertTrue(dueAt(60)!!.withInternet)
+        book.onAnswer(jo, s(FindSession.RECEIVED, id = id))
+        assertNull(dueAt(75))
+        assertEquals(FindSessionBook.Mine.ASKING, book.mine(jo)?.state)
+        assertTrue(book.mine(jo)!!.reachedAtMs > 0)
+    }
+
+    @Test fun `after two minutes once a minute, and a missed slot sends once, not a burst`() {
+        t0 = now
+        book.startMine(jo)
+        listOf(0L, 5, 15, 30, 45, 60, 75, 90, 105, 120).forEach { assertTrue("at $it", dueAt(it) != null) }
+        assertNull(dueAt(179))
+        assertTrue(dueAt(180)!!.withInternet)
+        assertNotNull(dueAt(400))
+        assertNull(dueAt(401))
+        assertNull(dueAt(419))
+        assertNotNull(dueAt(420))
+    }
+
+    @Test fun `an answer stops the resends`() {
+        t0 = now
+        val id = book.startMine(jo)
+        dueAt(0)
+        book.onAnswer(jo, s(FindSession.ACCEPTED, id = id))
+        assertNull(dueAt(5))
+    }
+
+    @Test fun `the search ends by itself after 15 minutes`() {
+        t0 = now
+        val id = book.startMine(jo)
+        dueAt(0)
+        now = t0 + FindSessionBook.MAX_MS - 1
+        assertTrue(book.expired().isEmpty())
+        now = t0 + FindSessionBook.MAX_MS
+        assertNull(book.due().singleOrNull())
+        assertEquals(listOf(jo to id), book.expired().map { it.first to it.second.sessionId })
+        assertNull(book.mine(jo))
+    }
+
+    @Test fun `not now ends my search for them, and opening Find again asks again`() {
+        val id = book.startMine(jo)
+        book.onAnswer(jo, s(FindSession.NOT_NOW, id = id))
+        assertEquals(emptyList<String>(), book.finding())
+        val again = book.startMine(jo)
+        assertTrue(again != id)
+        assertEquals(FindSessionBook.Mine.ASKING, book.mine(jo)?.state)
+    }
+
+    @Test fun `what the Finding page says`() {
+        val m = FindSessionBook.Mine("s1", FindSessionBook.Mine.ASKING, now)
+        assertEquals("Sending to Jo…", FindSessionBook.statusLine("Jo", m, now + 19_000))
+        assertEquals("Sent to Jo", FindSessionBook.statusLine("Jo", m, now + 20_000))
+        assertEquals("Alert reached Jo's phone", FindSessionBook.statusLine("Jo", m.copy(reachedAtMs = now + 1), now + 2))
+        assertEquals("Jo is staying put", FindSessionBook.statusLine("Jo", m.copy(state = FindSessionBook.Mine.STAYING), now))
+        assertEquals("Jo: not now", FindSessionBook.statusLine("Jo", m.copy(state = FindSessionBook.Mine.NOT_NOW), now))
     }
 }

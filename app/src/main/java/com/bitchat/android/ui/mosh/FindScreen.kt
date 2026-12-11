@@ -1125,11 +1125,14 @@ private fun FindingView(
     signal?.band?.let { search.onBand(it) }
     if (peerID != null) search.onLight(flashOut[peerID]?.state)
     // Leaving this page (found them, or gave up) stops a flash I asked for; switching views inside it doesn't.
-    // 1.7.5: opening Find on a friend asks them to stay put; leaving tells them they can move (Found or Stop).
+    // 1.7.5: opening Find on a friend asks them to stay put. 1.8: leaving keeps the search ("Finding Jo · Stop"
+    // notification); only Found here tells them they can move.
     if (peerID != null && !place) DisposableEffect(peerID) {
         com.bitchat.android.mosh.MoshFindSession.startSeeking(peerID)
-        onDispose { com.bitchat.android.mosh.MoshFindSession.endSeeking(peerID, found) }
+        onDispose { if (found) com.bitchat.android.mosh.MoshFindSession.endSeeking(peerID, true) }
     }
+    val asks by com.bitchat.android.mosh.MoshFindSession.mine.collectAsState()
+    val ask = if (peerID != null && !place) asks[peerID] else null
     if (peerID != null) DisposableEffect(peerID) { onDispose {
         com.bitchat.android.mosh.MoshFlash.stopAsking(peerID)
         com.bitchat.android.mosh.MoshImprove.record(com.bitchat.android.mosh.MoshRuntime.prefs,
@@ -1152,7 +1155,12 @@ private fun FindingView(
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
-        // The stay-put status isn't shown here (user, 1.7.9): the ask rings on their phone, that's enough.
+        // 1.8 (reverses 1.7.9, plan default): one line on how the ask is doing and their answer.
+        if (ask != null) {
+            Text(com.bitchat.android.mosh.FindSessionBook.statusLine(name, ask, now), fontSize = 15.sp,
+                color = if (flood) androidx.compose.material3.LocalContentColor.current else soft,
+                maxLines = 1, modifier = Modifier.padding(start = 56.dp, end = 16.dp))
+        }
         when {
             closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() },
                 modifier = Modifier.weight(1f), samePlace = together)

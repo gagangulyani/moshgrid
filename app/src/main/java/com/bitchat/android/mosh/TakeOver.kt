@@ -27,6 +27,7 @@ object TakeOver {
     const val GROUP_RING = "moshgrid.takeover.ring"
     const val GROUP_HELP = "moshgrid.takeover.help."
     const val GROUP_FLASH = "moshgrid.takeover.flash."
+    const val GROUP_SEEK = "moshgrid.takeover.seek."
 
     /** Does [incoming] take the screen from what is [showing]? An Alert outranks a ring or a light-up ask, and stays until handled. */
     fun replaces(showing: String?, incoming: String): Boolean =

@@ -101,9 +101,11 @@ data class FindFlash(val flashId: String, val kind: Int, val color: Int, val atM
 /**
  * A search (1.7.5): opening Find on a friend asks them to stay put ([START]); they answer [ACCEPTED] or
  * [NOT_NOW]; it ends with [FOUND] or [STOP]. While accepted, their phone sends its location every few seconds.
+ * 1.8: [START] goes again with a fresh [atMs] until [RECEIVED] (their phone showed the alert) or an answer.
+ * 1.7.x phones reject [RECEIVED] (kind out of their range) and drop it. See docs/MOSH_FIND_CLOSE.md.
  */
 data class FindSession(val sessionId: String, val kind: Int, val atMs: Long) : MoshPayload {
-    companion object { const val START = 0; const val ACCEPTED = 1; const val NOT_NOW = 2; const val FOUND = 3; const val STOP = 4 }
+    companion object { const val START = 0; const val ACCEPTED = 1; const val NOT_NOW = 2; const val FOUND = 3; const val STOP = 4; const val RECEIVED = 5 }
 }
 
 class ProfilePhoto(val updatedAtMs: Long, val jpeg: ByteArray) : MoshPayload {
@@ -316,7 +318,7 @@ object MoshCodec {
             (p.groupId.isEmpty() || validId(p.groupId)) && p.atMs > 0
         is FindFlash -> validId(p.flashId) && p.kind in FindFlash.ASK..FindFlash.NOT_NOW && p.atMs > 0 &&
             (p.color in FindFlash.PALETTE || (p.color == 0 && (p.kind == FindFlash.STOP || p.kind == FindFlash.NOT_NOW)))
-        is FindSession -> validId(p.sessionId) && p.kind in FindSession.START..FindSession.STOP && p.atMs > 0
+        is FindSession -> validId(p.sessionId) && p.kind in FindSession.START..FindSession.RECEIVED && p.atMs > 0
         // A JPEG starts FF D8 FF. Whether it really decodes to a small square is checked before it is kept.
         is ProfilePhoto -> p.updatedAtMs > 0 && p.jpeg.size <= MAX_PHOTO_BYTES && (p.jpeg.isEmpty() ||
             (p.jpeg.size >= 3 && p.jpeg[0] == 0xFF.toByte() && p.jpeg[1] == 0xD8.toByte() && p.jpeg[2] == 0xFF.toByte()))
