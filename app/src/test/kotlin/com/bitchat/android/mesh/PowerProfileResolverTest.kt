@@ -143,16 +143,45 @@ class PowerProfileResolverTest {
         assertFalse(boost.active)
     }
 
+    @Test
+    fun `at a gig the background scans continuously and announces every 20 s`() {
+        val profile = resolve(battery = 60, background = true, gig = true)
+        assertTrue(profile.ble.continuousScan)
+        assertEquals(20_000L, profile.meshAnnouncementIntervalMs)
+        // Same scan mode as without the gig (screen-off clients get the low-power window anyway).
+        assertEquals(PowerManager.PowerMode.POWER_SAVER, profile.mode)
+    }
+
+    @Test
+    fun `at a gig the foreground scans continuously and announces every 20 s`() {
+        val profile = resolve(battery = 60, background = false, gig = true)
+        assertTrue(profile.ble.continuousScan)
+        assertEquals(20_000L, profile.meshAnnouncementIntervalMs)
+        assertEquals(PowerManager.PowerMode.BALANCED, profile.mode)
+    }
+
+    @Test
+    fun `a gig changes nothing else`() {
+        val gig = resolve(battery = 60, background = true, gig = true)
+        val plain = resolve(battery = 60, background = true)
+        assertEquals(plain.wifiAware, gig.wifiAware)
+        assertEquals(plain.nostr, gig.nostr)
+        assertEquals(plain.ble.maxConnections, gig.ble.maxConnections)
+        assertFalse(plain.ble.continuousScan)
+    }
+
     private fun resolve(
         battery: Int,
         background: Boolean,
         peers: Boolean = false,
-        boost: Boolean = false
+        boost: Boolean = false,
+        gig: Boolean = false
     ) = PowerProfileResolver.resolve(
         batteryLevel = battery,
         isCharging = false,
         isBackground = background,
         hasDirectPeers = peers,
-        closeRangeBoost = boost
+        closeRangeBoost = boost,
+        atAGig = gig
     )
 }

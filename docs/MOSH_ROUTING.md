@@ -132,6 +132,25 @@ though the internet copy goes at the same time.
 - Geohash (location channel) private messages go straight to Nostr.
 - Read receipts: nearby if a session is up, else internet.
 
+## Bluetooth links: signal cutoff and "At a gig"
+
+- **Signal cutoff.** In the saver modes the scanner ignores adverts weaker than -75 dBm (power saver,
+  e.g. app in the background) or -65 dBm (critical battery); -85/-95 in the foreground
+  (`PowerManager.getRSSIThreshold`). **A friend is never ignored for a weak signal** (1.8): an advert
+  whose peer ID (scan response) belongs to a friend, verified or waiting for them, is connected at any
+  strength (`mesh/SignalCutoff.kt`). Friend IDs are re-read at most every 10 s. Costs no battery: the
+  scan runs anyway. The link cap (8) still applies; friends get no reserved slot yet.
+- **At a gig** (switch on Find and Network, off by default). While on, Bluetooth runs one filtered scan
+  that never pauses (also in the background, where it was 1 s per 30-60 s) and announces every 20 s
+  (was 30 s in the foreground, 60-300 s in the background). Scan mode, advertising, Wi-Fi Aware, relay
+  odds and the internet stay as they were. It ends by itself 4 hours after it was turned on, or at 15%
+  battery (it can't be turned on at 15% or less). The end time is saved (`moshgrid_at_a_gig`), so an app
+  restart keeps it; Turn off, Erase everything and the panic wipe end it. Copy: "At a gig until 02:00 /
+  Finds friends faster. Uses more battery." No battery figure until it is measured on real phones.
+- Counters (names only): `gig_on`, `gig_off` (by hand or Turn off), `gig_ended_time`,
+  `gig_ended_battery`, `ble_friend_below_cutoff` (a connection started to a friend whose advert was
+  under the cutoff).
+
 ## Not covered (follow-ups)
 
 - **Group chats** keep their own routing (`GroupStore`).
@@ -139,3 +158,5 @@ though the internet copy goes at the same time.
   (`MOSH_MEDIA.md`).
 - **Internet acks sent only once per message ID**: if the receiver's one internet ack is lost and
   no Bluetooth link appears, the sender keeps retrying (at most every 5 minutes) until 24 h.
+- **Friend-priority link slots, wake on contact, crowd relay rules** (W2.2-2.3): not built; at the cap of
+  8 links a friend's advert is still not connected.

@@ -61,6 +61,8 @@ object TurnOff {
     fun turnOff(context: Context) {
         val app = context.applicationContext
         markOff(app)
+        // Off means off: turning back on later doesn't bring back the battery-hungry "At a gig".
+        runCatching { com.bitchat.android.mesh.PowerManager.endAtAGig(app, count = true) }
         runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
         val quit = Intent(app, com.bitchat.android.service.MeshForegroundService::class.java)
             .setAction(com.bitchat.android.service.MeshForegroundService.ACTION_QUIT)

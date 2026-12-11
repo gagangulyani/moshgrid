@@ -217,6 +217,7 @@ object MoshRuntime {
         MoshMonitor.wipe(app)
         MoshSocials.wipe(app)
         TurnOff.clear(app)
+        runCatching { com.bitchat.android.mesh.PowerManager.endAtAGig(app, count = false) }
         _wipes.value += 1
     }
 

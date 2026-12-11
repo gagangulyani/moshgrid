@@ -637,6 +637,15 @@ object TestHookDriver {
             }
             "test_relay" -> testRelay(context, intent.getStringExtra("url").orEmpty())
             "net" -> net(context)
+            // Debug only (1.8 E2E): "At a gig" state and the Bluetooth schedule it sets.
+            "power" -> {
+                val pm = com.bitchat.android.mesh.PowerManager.getInstance(context.applicationContext)
+                val profile = pm.profile.value
+                ok("power").put("gig_until", pm.atAGigUntil.value ?: 0L)
+                    .put("continuous_scan", profile.ble.continuousScan)
+                    .put("announce_ms", profile.meshAnnouncementIntervalMs)
+                    .put("background", profile.isBackground)
+            }
             "verification_set" -> verificationSet(
                 context,
                 intent.requiredString("peer"),

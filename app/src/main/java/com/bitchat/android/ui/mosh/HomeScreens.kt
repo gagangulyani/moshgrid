@@ -589,6 +589,7 @@ fun NetworkScreen(chatViewModel: ChatViewModel) {
         }
         InternetStatus(internet)
         Spacer(Modifier.height(4.dp))
+        AtAGigRow()
         MoshSwitchRow("Bluetooth", "Phone to phone. No signal needed.", bluetooth) {
             bluetooth = it; prefs.bluetooth = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
         }

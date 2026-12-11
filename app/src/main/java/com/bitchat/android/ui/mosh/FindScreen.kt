@@ -228,6 +228,8 @@ fun FindScreen(
             }
         }
         FindTabs(view) { view = it }
+        // At a gig (W9): on Find too, where people are at the gig. Not over the map, which needs the room.
+        if (view != FindView.MAP) AtAGigRow(Modifier.padding(horizontal = 20.dp))
         when (view) {
             FindView.COMPASS -> CompassView(friends, locations, me, meeting, now, locationOn, turnOnLocation, onAddFriend, nextToYou) { selected = it }
             FindView.LIST -> Column(Modifier.fillMaxSize()) {

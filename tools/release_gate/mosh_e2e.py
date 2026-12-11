@@ -2089,6 +2089,46 @@ def sc_turn_off_stays_off(r: Run):
             wait(service_running, 30, 2)
 
 
+def sc_at_a_gig(r: Run):
+    """At a gig (W9): the Network switch turns on continuous scanning and 20 s announces, shows its end time,
+    survives an app restart, and turns off again."""
+    p = r.a
+    try:
+        open_you_page(p, "Network")
+        tx = p.texts()
+        r.check("switch is there, off, and says it costs battery",
+                "At a gig" in tx and any("Uses more battery" in t for t in tx), tx[:16])
+        r.check("At a gig is tapped", p.tap("At a gig", last=True))
+        time.sleep(2)
+        tx = p.texts()
+        r.check("row shows the end time", any(t.startswith("At a gig until ") for t in tx), tx[:16])
+        st = p.hook("power")
+        r.check("scan never pauses and announces every 20 s",
+                st.get("continuous_scan") is True and st.get("announce_ms") == 20000, st)
+        until = st.get("gig_until") or 0
+        r.check("ends about 4 hours from now", abs(until / 1000 - time.time() - 4 * 3600) < 120, until)
+        p.sh("input keyevent 3")  # background: still continuous
+        time.sleep(3)
+        st = p.hook("power")
+        r.check("background keeps the gig schedule",
+                st.get("background") is True and st.get("continuous_scan") is True and st.get("announce_ms") == 20000, st)
+        p.sh(f"am force-stop {PKG}")
+        p.launch()
+        time.sleep(3)
+        r.check("still on after the app restarts", (p.hook("power").get("gig_until") or 0) == until)
+        open_you_page(p, "Network")
+        r.check("turned off by hand", p.tap("At a gig until", last=True, starts=True))
+        time.sleep(2)
+        st = p.hook("power")
+        r.check("off: back to the normal schedule", not st.get("gig_until") and st.get("announce_ms") != 20000, st)
+    finally:
+        # Never leave A at a gig for the scenarios after this one.
+        if p.hook("power").get("gig_until"):
+            open_you_page(p, "Network")
+            p.tap("At a gig until", last=True, starts=True)
+        p.sh("input keyevent 4")
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -2147,6 +2187,7 @@ SCENARIOS = {
     "retry_after_reconnect": sc_retry_after_reconnect,
     "internet_not_answering": sc_internet_not_answering,
     "turn_off_stays_off": sc_turn_off_stays_off,
+    "at_a_gig": sc_at_a_gig,
     "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
     "broadcast_to_two": sc_broadcast_to_two,  # adds synthetic demo friends too
     "wipe": sc_wipe,                     # destructive, needs mesh_lab setup afterwards
@@ -2260,7 +2301,9 @@ AREAS = [
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),
     (("MessageInfo",), ["message_status", "send_again_no_duplicate"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
-     ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues"]),
+     ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues",
+      "at_a_gig"]),
+    (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),
      ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "added_in_person",
       "added_back_before_name", "remove_friend", "friend_name_over_internet", "invite_picture_share"]),

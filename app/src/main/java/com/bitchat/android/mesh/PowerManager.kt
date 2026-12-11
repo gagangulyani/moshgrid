@@ -86,6 +86,23 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: PowerManager(context.applicationContext).also { INSTANCE = it }
             }
+
+        /**
+         * Ends "At a gig" without starting anything: Turn off ([count] = true) and the wipes (false: the
+         * diagnostics are being erased too).
+         */
+        fun endAtAGig(context: Context, count: Boolean) {
+            val running = INSTANCE
+            if (running != null) running.stopAtAGig(count)
+            else {
+                if (count && AtAGigStore.load(context) != null) gigEvent(context, "gig_off")
+                AtAGigStore.clear(context)
+            }
+        }
+
+        private fun gigEvent(context: Context, name: String) {
+            runCatching { com.bitchat.android.mosh.MoshMonitor.event(context, name) }
+        }
     }
 
     private val appContext = context.applicationContext
@@ -97,6 +114,11 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
     @Volatile private var hasDirectPeers = false
     @Volatile private var shutdown = false
     private val closeRangeBoost = CloseRangeBoost(onChange = { refreshProfile() })
+
+    private val _atAGigUntil = MutableStateFlow(AtAGigStore.load(appContext))
+    /** When "At a gig" ends (wall clock ms), or null while it is off. */
+    val atAGigUntil: StateFlow<Long?> = _atAGigUntil.asStateFlow()
+    private var gigTimer: kotlinx.coroutines.Job? = null
 
     /**
      * Close-range Find: scan and advertise at full speed while the panel (or a friend's flash) is on
@@ -111,7 +133,8 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             isCharging = isCharging,
             isBackground = isAppInBackground,
             hasDirectPeers = hasDirectPeers,
-            closeRangeBoost = closeRangeBoost.active
+            closeRangeBoost = closeRangeBoost.active,
+            atAGig = _atAGigUntil.value != null
         )
     )
     val profile: StateFlow<RuntimePerformanceProfile> = _profile.asStateFlow()
@@ -142,6 +165,7 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
     }
 
     init {
+        _atAGigUntil.value?.let { scheduleGigEnd(it) }
         registerBatteryReceiver()
         Handler(Looper.getMainLooper()).post {
             try {
@@ -244,6 +268,60 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
         PowerMode.ULTRA_LOW_POWER -> -65
     }
 
+    /**
+     * Turns "At a gig" on for [AtAGig.DURATION_MS] from now. False (and nothing changes) at or below
+     * [AtAGig.END_BATTERY_PERCENT] battery.
+     */
+    fun startAtAGig(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (shutdown || !AtAGig.canStart(batteryLevel)) return false
+        val until = AtAGig.untilFor(nowMs)
+        synchronized(this) {
+            AtAGigStore.save(appContext, until)
+            _atAGigUntil.value = until
+        }
+        scheduleGigEnd(until)
+        gigEvent(appContext, "gig_on")
+        refreshProfile()
+        return true
+    }
+
+    /** Turns "At a gig" off by hand (or Turn off / the wipes, which don't [count]). */
+    fun stopAtAGig(count: Boolean = true) {
+        val wasOn = synchronized(this) {
+            val on = _atAGigUntil.value != null
+            AtAGigStore.clear(appContext)
+            _atAGigUntil.value = null
+            on
+        }
+        gigTimer?.cancel()
+        if (wasOn && count) gigEvent(appContext, "gig_off")
+        refreshProfile()
+    }
+
+    fun batteryPercent(): Int = batteryLevel
+
+    private fun scheduleGigEnd(untilMs: Long) {
+        gigTimer?.cancel()
+        gigTimer = scope.launch {
+            kotlinx.coroutines.delay((untilMs - System.currentTimeMillis()).coerceAtLeast(0L))
+            refreshProfile()
+        }
+    }
+
+    /** Ends the gig when its time is up or the battery reached 15%. True while it still runs. */
+    private fun gigStillOn(): Boolean {
+        val end = synchronized(this) {
+            val until = _atAGigUntil.value ?: return false
+            val end = AtAGig.ended(until, System.currentTimeMillis(), batteryLevel) ?: return true
+            AtAGigStore.clear(appContext)
+            _atAGigUntil.value = null
+            end
+        }
+        gigTimer?.cancel()
+        gigEvent(appContext, if (end == AtAGig.End.BATTERY) "gig_ended_battery" else "gig_ended_time")
+        return false
+    }
+
     fun shouldUseDutyCycle(): Boolean = !profile.value.ble.continuousScan
 
     fun getPowerInfo(): String = profile.value.let { current ->
@@ -254,6 +332,7 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             appendLine("Is Charging: ${current.isCharging}")
             appendLine("App In Background: ${current.isBackground}")
             appendLine("Has Direct Peers: ${current.hasDirectPeers}")
+            appendLine("At a gig until: ${_atAGigUntil.value ?: "off"}")
             appendLine("BLE Scan: ${current.ble.scanOnMs}ms ON / ${current.ble.scanOffMs}ms OFF")
             appendLine("Max Connections: ${current.ble.maxConnections}")
         }
@@ -266,7 +345,8 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             isCharging = isCharging,
             isBackground = isAppInBackground,
             hasDirectPeers = hasDirectPeers,
-            closeRangeBoost = closeRangeBoost.active
+            closeRangeBoost = closeRangeBoost.active,
+            atAGig = gigStillOn()
         )
         if (_profile.value != next) {
             Log.i(
@@ -301,7 +381,8 @@ internal object PowerProfileResolver {
         isCharging: Boolean,
         isBackground: Boolean,
         hasDirectPeers: Boolean,
-        closeRangeBoost: Boolean = false
+        closeRangeBoost: Boolean = false,
+        atAGig: Boolean = false
     ): PowerManager.RuntimePerformanceProfile {
         val batteryBand = when {
             batteryLevel <= AppConstants.Power.CRITICAL_BATTERY_PERCENT ->
@@ -326,6 +407,9 @@ internal object PowerProfileResolver {
         }
 
         val ble = when {
+            // At a gig: one filtered scan that never pauses; the scan mode stays the mode's own.
+            atAGig ->
+                PowerManager.BleSchedule(Long.MAX_VALUE, 0L, true)
             isBackground && hasDirectPeers ->
                 PowerManager.BleSchedule(
                     scanOnMs = 1_000L,
@@ -349,6 +433,7 @@ internal object PowerProfileResolver {
         }
 
         val announcementInterval = when {
+            atAGig -> AtAGig.ANNOUNCE_INTERVAL_MS
             isBackground && batteryBand == PowerManager.BatteryBand.NORMAL -> 60_000L
             isBackground && batteryBand == PowerManager.BatteryBand.LOW -> 120_000L
             isBackground -> 300_000L
