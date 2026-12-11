@@ -19,7 +19,25 @@ import java.util.UUID
  */
 object MoshGroups {
     /** Undelivered messages are retried over Bluetooth for this long. */
-    private const val RETRY_FOR_MS = 12 * 60 * 60 * 1000L
+    private const val RETRY_FOR_MS = GROUP_RETRY_FOR_MS
+
+    /** My group messages I tapped "Try again" on ("groupId/messageId" to when): retried for another 12 h. In memory. */
+    private val retriedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** When [m] was sent, or I last tapped Try again on it (the start of its retries, for the status line). */
+    fun triedFrom(groupId: String, m: StoredGroupMessage): Long = maxOf(m.sentAtMs, retriedAt["$groupId/${m.id}"] ?: 0L)
+
+    /** "Not sent · Tap to try again" on my group message: same id, to every member who hasn't it, retried 12 h more. */
+    fun tryAgain(groupId: String, messageId: String) {
+        if (!isInitialised) return
+        val now = System.currentTimeMillis()
+        retriedAt["$groupId/$messageId"] = now
+        val g = store.group(groupId) ?: return
+        store.undelivered(Long.MAX_VALUE) { gid, id -> gid == groupId && id == messageId }.forEach { (_, m, member) ->
+            if (g.roster.creatorKeyHex == myKeyHex()) send(g.roster, member)
+            deliver(g, GroupMessage(g.id, m.id, m.kind, m.text, m.sentAtMs), member, allowInternet = true)
+        }
+    }
 
     @Volatile private var app: Context? = null
     @Volatile private var myNostrHex: String? = null
@@ -239,14 +257,16 @@ object MoshGroups {
     /** Every minute: retry undelivered messages over Bluetooth (the internet copy went once). */
     fun tick() {
         if (!isInitialised) return
-        store.undelivered(System.currentTimeMillis() - RETRY_FOR_MS).forEach { (g, m, member) ->
+        val since = System.currentTimeMillis() - RETRY_FOR_MS
+        retriedAt.values.removeIf { it < since }
+        store.undelivered(since) { gid, id -> retriedAt.containsKey("$gid/$id") }.forEach { (g, m, member) ->
             // They may not have the group yet: the roster goes first (they ignore repeats).
             if (g.roster.creatorKeyHex == myKeyHex()) send(g.roster, member)
             deliver(g, GroupMessage(g.id, m.id, m.kind, m.text, m.sentAtMs), member, allowInternet = m.status[member.noiseKeyHex]?.sentOverInternet != true)
         }
     }
 
-    fun wipe() { if (isInitialised) { store.wipe(); groupPrefs?.wipe() } }
+    fun wipe() { retriedAt.clear(); if (isInitialised) { store.wipe(); groupPrefs?.wipe() } }
 
     private fun sendRoster(r: GroupRoster, to: List<GroupMember>) {
         val me = myKeyHex()

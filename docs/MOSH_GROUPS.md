@@ -68,7 +68,12 @@ Limits: ids 1..64 bytes, group and member names up to 64 bytes (the app writes a
   *read* receipt when the group's chat is on screen.
 - Per-member state only moves forward: waiting → sent → delivered → read. The bubble shows one
   tick when sent to anyone, two grey ticks when delivered to everyone, two cyan ticks when read by
-  everyone. Tapping your own message lists each member with their state and time.
+  everyone. Since 1.8 a tap on your own message opens nothing (as in 1:1); long-press > Message info
+  lists each member with their state and time. Under your message (`groupStatusLine`): grey "Not
+  delivered yet · still trying" after 90 s while a member who hasn't left doesn't have it; red "Not
+  sent · Tap to try again" once the 12 h of retries ended and nobody has it. Try again sends the same
+  id to everyone who hasn't it (internet once more) and retries it 12 h more (`MoshGroups.tryAgain`;
+  the restart of the retries is kept in memory only). Partly delivered after 12 h: no line.
 
 ## Membership changes
 

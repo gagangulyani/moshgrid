@@ -264,13 +264,16 @@ class GroupStore(
         _groups.value = emptyList(); orphans.clear(); save()
     }
 
-    /** My messages still not delivered to someone, newer than [sinceMs]: (group, message, member). */
+    /**
+     * My messages still not delivered to someone, newer than [sinceMs], or older ones I tapped Try again on
+     * ([retried]: group id, message id): (group, message, member).
+     */
     @Synchronized
-    fun undelivered(sinceMs: Long): List<Triple<Group, StoredGroupMessage, GroupMember>> {
+    fun undelivered(sinceMs: Long, retried: (String, String) -> Boolean = { _, _ -> false }): List<Triple<Group, StoredGroupMessage, GroupMember>> {
         val me = myKeyHex() ?: return emptyList()
         return _groups.value.filter { !it.closed }.flatMap { g ->
             // A message I deleted for everyone isn't sent again (its delete is).
-            g.messages.filter { it.fromKeyHex == me && it.sentAtMs >= sinceMs && it.kind != GroupMessage.DELETED }.flatMap { m ->
+            g.messages.filter { it.fromKeyHex == me && (it.sentAtMs >= sinceMs || retried(g.id, it.id)) && it.kind != GroupMessage.DELETED }.flatMap { m ->
                 m.status.filter { it.value.state < GroupDelivery.DELIVERED && it.key !in g.left }.mapNotNull { (k, _) ->
                     g.roster.members.firstOrNull { it.noiseKeyHex == k }?.let { Triple(g, m, it) }
                 }

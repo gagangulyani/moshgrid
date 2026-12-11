@@ -63,6 +63,27 @@ fun statusLineFor(status: DeliveryStatus?, waitingSinceMs: Long?, nowMs: Long): 
     else -> StatusLine.NONE
 }
 
+/** Undelivered group messages are retried over Bluetooth for this long (from sending, or the last Try again). */
+const val GROUP_RETRY_FOR_MS = 12 * 60 * 60 * 1000L
+
+/**
+ * The line under my own group message, like 1:1 ([statusLineFor]). [triedFromMs]: when it was sent, or the last
+ * Try again. Grey "still trying" after 90 s while a member who hasn't left doesn't have it and retries run; red
+ * "Not sent" once the retries ended and nobody has it. Partly delivered after the retries: no line (Message
+ * info says who hasn't it).
+ */
+fun groupStatusLine(status: Map<String, MemberStatus>, left: Set<String>, triedFromMs: Long, nowMs: Long): StatusLine {
+    val live = status.filterKeys { it !in left }.values
+    if (live.isEmpty() || live.all { it.state >= GroupDelivery.DELIVERED }) return StatusLine.NONE
+    val age = nowMs - triedFromMs
+    return when {
+        age < STILL_TRYING_AFTER_MS -> StatusLine.NONE
+        age < GROUP_RETRY_FOR_MS -> StatusLine.STILL_TRYING
+        live.none { it.state >= GroupDelivery.DELIVERED } -> StatusLine.NOT_SENT
+        else -> StatusLine.NONE
+    }
+}
+
 fun statusLineText(line: StatusLine): String? = when (line) {
     StatusLine.NONE -> null
     StatusLine.STILL_TRYING -> "Not delivered yet · still trying"

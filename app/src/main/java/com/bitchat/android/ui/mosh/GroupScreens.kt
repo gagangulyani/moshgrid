@@ -301,8 +301,14 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                     m.kind == GroupMessage.DELETED -> DeletedBubble(m, if (m.fromKeyHex == me) null else name to avatarColor(m.fromKeyHex),
                         mine = m.fromKeyHex == me, g = g, onLong = { longFor = m to name })
-                    m.fromKeyHex == me -> Bubble(m, null, mine = true, onLong = { longFor = m to "You" },
-                        quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) }) { info = m }
+                    // 1.8: like 1:1, a tap on my message opens nothing; the line under it says if it's still on its
+                    // way, and who has it is in long-press > Message info.
+                    m.fromKeyHex == me -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                        Bubble(m, null, mine = true, onLong = { longFor = m to "You" },
+                            quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) },
+                            onTap = null)
+                        if (m.kind == GroupMessage.TEXT && !g.closed) GroupStatusLine(g, m)
+                    }
                     else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { longFor = m to name },
                         quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) }, onTap = null)
                 }
@@ -488,6 +494,32 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
             }
         }
     }
+}
+
+/**
+ * 1.8: the line under my group message (as in 1:1): grey "Not delivered yet · still trying" after 90 s while a
+ * member doesn't have it, red "Not sent · Tap to try again" once the 12 h of retries ended and nobody has it.
+ * Re-checked every few seconds, since time passes without the message changing.
+ */
+@Composable
+private fun GroupStatusLine(g: Group, m: StoredGroupMessage) {
+    var nowMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    var tries by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(m.id, tries) {
+        while (true) { nowMs = System.currentTimeMillis(); kotlinx.coroutines.delay(5_000) }
+    }
+    val line = com.bitchat.android.mosh.groupStatusLine(m.status, g.left, MoshGroups.triedFrom(g.id, m), nowMs)
+    val text = com.bitchat.android.mosh.statusLineText(line) ?: return
+    val notSent = line == com.bitchat.android.mosh.StatusLine.NOT_SENT
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    Text(text, fontSize = 12.sp, color = if (notSent) cs.error else cs.onSurfaceVariant,
+        modifier = Modifier.padding(top = 2.dp, end = 4.dp)
+            .then(if (notSent) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) { MoshGroups.tryAgain(g.id, m.id) }
+                tries++
+            } else Modifier)
+            .padding(vertical = 4.dp))
 }
 
 /**
