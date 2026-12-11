@@ -311,7 +311,11 @@ class NostrDirectMessageHandler(
                 // seal's signer decides whose chat it is; applied only to a message they wrote. Every copy is
                 // acked (a lost ack would otherwise leave the sender retrying until its cap).
                 val delete = com.bitchat.android.mosh.MoshCodec.decode(payload) as? com.bitchat.android.mosh.MessageDelete ?: return
-                if (com.bitchat.android.services.MessageDeletes.onReceived(application, conversationID, delete)) {
+                // Only a friend's delete for a message not here yet is kept (a stranger could churn that list).
+                val fromFriend = FavoritesPersistenceService.shared.findNoiseKey(senderPubkey)
+                    ?.let { com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(it) }
+                    ?.let { com.bitchat.android.mosh.MoshRuntime.isInitialised && com.bitchat.android.mosh.MoshRuntime.friends.isFriend(it) } == true
+                if (com.bitchat.android.services.MessageDeletes.onReceived(application, conversationID, fromFriend, delete)) {
                     NostrTransport.getInstance(application).sendDeliveryAckGeohash(delete.deleteId, senderPubkey, recipientIdentity)
                 }
             }

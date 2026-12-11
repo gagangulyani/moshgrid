@@ -106,7 +106,8 @@ ID over Bluetooth, Noise key over the internet). The sender's ticks follow the f
 A copy that arrives after the receiver deleted the chat does not bring it back: the deleted IDs stay
 in `AppStateStore`'s seen IDs, and the conversation database keeps them as tombstones
 (`deleted_private_messages`), which refuse the ID after a restart too. Over Bluetooth every copy is
-acked; over the internet a copy refused this way is acked once, so the sender's outbox stops.
+acked; over the internet every copy is acked too, at most once a minute per message ID
+(`DeliveryAckGate`, in memory), so a lost ack only costs the sender one more try.
 
 ## Status
 
@@ -177,7 +178,5 @@ A message deleted for everyone leaves the outbox. Full rules: `MOSH_DELETE.md`.
 - **Group chats** keep their own routing (`GroupStore`).
 - **Photos and voice over the internet** are not part of the race; media keeps its own rules
   (`MOSH_MEDIA.md`).
-- **Internet acks sent only once per message ID**: if the receiver's one internet ack is lost and
-  no Bluetooth link appears, the sender keeps retrying (at most every 5 minutes) until 24 h.
 - **Friend-priority link slots, crowd relay rules** (W2.3): not built; at the cap of 8 links a friend's
   advert is still not connected, boost or not.

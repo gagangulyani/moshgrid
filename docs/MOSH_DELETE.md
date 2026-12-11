@@ -58,8 +58,10 @@ the wire: it is how a deleted message is kept on the phone. Golden vector in `Me
 - **Late copies** of the original (relay copy after a Bluetooth delete): 1:1, the row still holds the
   id, so the copy is a duplicate (`AppStateStore` seen ids) and the text never comes back; group, the
   kept delete drops it. Either way the copy is acked.
-- **Delete before the message** (out of order): 1:1, the target id and the requester's chat go on a
-  short list (`EarlyDeletes`: 5 days, longer than the relay keeps a message; at most 1,000; saved).
+- **Delete before the message** (out of order): 1:1, only from a **friend** (a stranger's early delete
+  is refused: not kept, not acked), the target id and the requester's chat go on a short list
+  (`EarlyDeletes`: 5 days, longer than the relay keeps a message; at most 1,000, at most 200 per chat so
+  one chat can't push out another's; saved at most once per 5 s, the rest by one delayed save).
   A message with that id from that chat is dropped on arrival (`AppStateStore.deletedBeforeArrival`)
   and acked; it never shows or notifies. The same id from another chat is not affected. Group: the
   kept delete does the same.

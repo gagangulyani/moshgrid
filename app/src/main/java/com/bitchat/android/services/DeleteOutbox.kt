@@ -150,6 +150,9 @@ class EarlyDeletes(private val clock: () -> Long) {
         prune()
         if (targetId in entries) return
         entries[targetId] = Entry(conversationId, clock())
+        // One chat can't push out the others' early deletes: it drops its own oldest first.
+        val same = entries.filterValues { it.conversationId.equals(conversationId, ignoreCase = true) }.keys
+        same.take((same.size - MAX_PER_CONVERSATION).coerceAtLeast(0)).forEach { entries.remove(it) }
         while (entries.size > MAX) entries.remove(entries.keys.first())
     }
 
@@ -186,5 +189,6 @@ class EarlyDeletes(private val clock: () -> Long) {
     companion object {
         const val KEEP_MS = 5 * 24 * 60 * 60_000L
         const val MAX = 1_000
+        const val MAX_PER_CONVERSATION = 200
     }
 }

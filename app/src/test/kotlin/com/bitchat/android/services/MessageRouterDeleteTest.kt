@@ -39,8 +39,9 @@ class MessageRouterDeleteTest {
 
     class MemoryDeleteStore : DeleteStore {
         var record = DeleteBookRecord()
+        var saves = 0
         override fun load() = record
-        override fun save(record: DeleteBookRecord) { this.record = record }
+        override fun save(record: DeleteBookRecord) { this.record = record; saves++ }
         override fun clear(): Boolean { record = DeleteBookRecord(); return true }
     }
 

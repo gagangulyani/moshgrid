@@ -61,29 +61,29 @@ class MessageDeletesReceiveTest {
 
     @Test fun `Jo's delete replaces her message with the deleted mark`() = runBlocking {
         AppStateStore.addPrivateMessage(jo, fromJo("t1"))
-        assertTrue(MessageDeletes.onReceived(context, jo, delete("t1")))
+        assertTrue(MessageDeletes.onReceived(context, jo, fromFriend = true, d = delete("t1")))
         assertTrue(DeletedMessage.isDeleted(shown("t1")!!))
         assertEquals(listOf(jo to "t1"), applied)
         // A repeat is acked again and changes nothing.
-        assertTrue(MessageDeletes.onReceived(context, jo, delete("t1")))
+        assertTrue(MessageDeletes.onReceived(context, jo, fromFriend = true, d = delete("t1")))
         assertEquals(1, applied.size)
     }
 
     @Test fun `Priya can't delete Jo's message`() = runBlocking {
         AppStateStore.addPrivateMessage(jo, fromJo("t1"))
-        assertFalse(MessageDeletes.onReceived(context, priya, delete("t1")))
+        assertFalse(MessageDeletes.onReceived(context, priya, fromFriend = false, d = delete("t1")))
         assertEquals("see you at the bar", shown("t1")!!.content)
     }
 
     @Test fun `a late copy of a deleted message doesn't bring the text back`() = runBlocking {
         AppStateStore.addPrivateMessage(jo, fromJo("t1"))
-        MessageDeletes.onReceived(context, jo, delete("t1"))
+        MessageDeletes.onReceived(context, jo, fromFriend = true, d = delete("t1"))
         assertFalse(AppStateStore.addPrivateMessageDurably(jo, fromJo("t1")))
         assertTrue(DeletedMessage.isDeleted(shown("t1")!!))
     }
 
     @Test fun `a delete that comes first drops the message when it arrives`() = runBlocking {
-        assertTrue(MessageDeletes.onReceived(context, jo, delete("t1")))
+        assertTrue(MessageDeletes.onReceived(context, jo, fromFriend = true, d = delete("t1")))
         assertEquals("t1", disk.record.early!!.single().targetId)
         assertFalse(AppStateStore.addPrivateMessageDurably(jo, fromJo("t1")))
         assertEquals(null, shown("t1"))
@@ -91,23 +91,48 @@ class MessageDeletesReceiveTest {
     }
 
     @Test fun `an early delete from Priya doesn't drop Jo's message`() = runBlocking {
-        MessageDeletes.onReceived(context, priya, delete("t1"))
+        MessageDeletes.onReceived(context, priya, fromFriend = false, d = delete("t1"))
         assertFalse(AppStateStore.deletedBeforeArrival!!("t1", jo))
     }
 
     @Test fun `the early list survives a restart`() = runBlocking {
-        MessageDeletes.onReceived(context, jo, delete("t1"))
+        MessageDeletes.onReceived(context, jo, fromFriend = true, d = delete("t1"))
         MessageDeletes.resetForTesting()
         MessageDeletes.init(context)
         assertTrue(AppStateStore.deletedBeforeArrival!!("t1", jo))
     }
 
     @Test fun `wipe forgets everything`() = runBlocking {
-        MessageDeletes.onReceived(context, jo, delete("t1"))
+        MessageDeletes.onReceived(context, jo, fromFriend = true, d = delete("t1"))
         MessageDeletes.queue("d9", "t9", jo)
         assertTrue(MessageDeletes.wipe(context))
         assertTrue(disk.record.early.isNullOrEmpty())
         assertTrue(MessageDeletes.states.value.isEmpty())
         assertFalse(AppStateStore.deletedBeforeArrival!!("t1", jo))
+    }
+
+    @Test fun `an early delete from someone who isn't a friend is not kept or acked`() = runBlocking {
+        assertFalse(MessageDeletes.onReceived(context, priya, fromFriend = false, d = delete("t1")))
+        assertTrue(disk.record.early.isNullOrEmpty())
+        assertEquals(0, disk.saves)
+    }
+
+    @Test fun `a stranger can still delete their own message that is here`() = runBlocking {
+        AppStateStore.addPrivateMessage(priya, fromJo("t1").copy(senderPeerID = priya))
+        assertTrue(MessageDeletes.onReceived(context, priya, fromFriend = false, d = delete("t1")))
+        assertTrue(DeletedMessage.isDeleted(shown("t1")!!))
+    }
+
+    @Test fun `a flood of early deletes is saved in batches, not once each`() = runBlocking {
+        repeat(50) { assertTrue(MessageDeletes.onReceived(context, jo, fromFriend = true, d = delete("f$it"))) }
+        assertTrue("saves=${disk.saves}", disk.saves <= 2)
+        MessageDeletes.flushForTesting()
+        assertEquals(50, disk.record.early!!.size)
+    }
+
+    @Test fun `one friend's flood can't push out another friend's early deletes`() = runBlocking {
+        MessageDeletes.onReceived(context, priya, fromFriend = true, d = delete("p1"))
+        repeat(EarlyDeletes.MAX) { MessageDeletes.onReceived(context, jo, fromFriend = true, d = delete("j$it")) }
+        assertTrue(AppStateStore.deletedBeforeArrival!!("p1", priya))
     }
 }

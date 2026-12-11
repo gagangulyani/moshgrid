@@ -15,7 +15,8 @@ class DeleteRulesTest {
     private fun msg(from: String?, type: BitchatMessageType = BitchatMessageType.Message, content: String = "see you at the bar") =
         BitchatMessage(id = "t1", sender = "Jo", content = content, type = type, timestamp = Date(1_000L), isPrivate = true, senderPeerID = from)
 
-    private fun decide(target: BitchatMessage?, seen: Boolean = false) = DeleteRules.decide(target, jo, canonical, seen)
+    private fun decide(target: BitchatMessage?, seen: Boolean = false, friend: Boolean = true) =
+        DeleteRules.decide(target, jo, canonical, seen, friend)
 
     @Test fun `the author's own text message is deleted`() {
         assertEquals(DeleteRules.Outcome.APPLY, decide(msg("meshjo")))
@@ -41,5 +42,12 @@ class DeleteRulesTest {
     @Test fun `not here yet is remembered, gone already is just acked`() {
         assertEquals(DeleteRules.Outcome.EARLY, decide(null))
         assertEquals(DeleteRules.Outcome.ALREADY, decide(null, seen = true))
+    }
+
+    @Test fun `an early delete is kept only from a friend`() {
+        assertEquals(DeleteRules.Outcome.REFUSE, decide(null, friend = false))
+        // Gone already, or their own message here: fine from anyone.
+        assertEquals(DeleteRules.Outcome.ALREADY, decide(null, seen = true, friend = false))
+        assertEquals(DeleteRules.Outcome.APPLY, decide(msg("meshjo"), friend = false))
     }
 }

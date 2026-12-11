@@ -32,9 +32,10 @@ class EarlyDeletesTest {
     }
 
     @Test fun `bounded, oldest first`() {
-        repeat(EarlyDeletes.MAX + 1) { early.remember("t$it", "c") }
-        assertFalse(early.drops("t0", "c"))
-        assertTrue(early.drops("t1", "c"))
+        // Spread over 10 chats so no chat hits its own share.
+        repeat(EarlyDeletes.MAX + 1) { early.remember("t$it", "c${it % 10}") }
+        assertFalse(early.drops("t0", "c0"))
+        assertTrue(early.drops("t1", "c1"))
         assertEquals(EarlyDeletes.MAX, early.records().size)
     }
 
@@ -44,5 +45,13 @@ class EarlyDeletesTest {
         other.restore(early.records() + EarlyDeleteRecord(targetId = null, conversationId = "c", atMs = now))
         assertTrue(other.drops("t1", "c"))
         assertEquals(1, other.records().size)
+    }
+
+    @Test fun `one chat keeps at most its own share, oldest of that chat first`() {
+        early.remember("p1", "priya")
+        repeat(EarlyDeletes.MAX_PER_CONVERSATION + 1) { early.remember("j$it", "jo") }
+        assertTrue(early.drops("p1", "priya"))
+        assertFalse(early.drops("j0", "jo"))
+        assertTrue(early.drops("j1", "jo"))
     }
 }
