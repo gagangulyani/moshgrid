@@ -177,7 +177,8 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
                     3 -> LocationStep(share) { share = it }
                     4 -> PocketStep()
                     5 -> ReportsStep(monitoring, { monitoring = it }, improve, { improve = it })
-                    else -> CrewStep(onScanTogether = { PeopleRequests.openFriendCode.value = true; finish() })
+                    // The one Add a friend page, on its Scan tab (no separate scan screen).
+                    else -> CrewStep(onScanTogether = { PeopleRequests.openAddFriend(scan = true); finish() })
                 }
             }
         }

@@ -60,10 +60,19 @@ import com.bitchat.android.ui.ChatViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.getAndUpdate
 
-/** Asks the shell to open a People page once (setup's "We're together, scan codes"). */
+/**
+ * Asks the shell to open the one Add a friend page once (setup's "We're together, scan codes": on its Scan
+ * tab). The value is the tab: true = Scan, false = my code, null = nothing asked.
+ */
 object PeopleRequests {
-    val openFriendCode = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val openFriendCode = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
+
+    fun openAddFriend(scan: Boolean) { openFriendCode.value = scan }
+
+    /** The pending ask (and clears it): true = open on Scan. */
+    fun take(): Boolean? = openFriendCode.getAndUpdate { null }
 }
 
 /**

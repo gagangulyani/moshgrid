@@ -130,7 +130,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     val justAdded by com.bitchat.android.mosh.JustAdded.added.collectAsState()
     LaunchedEffect(justAdded?.seq) { if (justAdded != null) { showHelp = false; page = null; groupOpen = null; tab = HomeTab.CHATS } }
     val openCode by PeopleRequests.openFriendCode.collectAsState()
-    LaunchedEffect(openCode) { if (openCode) { PeopleRequests.openFriendCode.value = false; tab = HomeTab.PEOPLE; codeScan = false; page = Page.FRIEND_CODE } }
+    LaunchedEffect(openCode) { PeopleRequests.take()?.let { scan -> tab = HomeTab.PEOPLE; codeScan = scan; page = Page.FRIEND_CODE } }
     // Friend to focus on Find, from a tapped Help notification. Cleared when Find is opened by hand.
     var findFocus by remember { mutableStateOf(openFind?.first) }
     // Bumped whenever a banner asks Find to open on someone, so Find refocuses even if already open.
