@@ -41,4 +41,27 @@ class AppStateStoreDedupeTest {
 
         assertEquals(1, AppStateStore.privateMessages.value.values.flatten().count { it.id == "dedupe-message" })
     }
+
+    @Test
+    fun `same id under the mesh peer ID and then the internet (Noise key) ID is stored once`() {
+        // Both-at-once sends: the Bluetooth copy is filed under the friend's mesh peer ID, the internet copy
+        // under their Noise key. Synthetic IDs only.
+        val meshPeer = "aaaa1111aaaa1111"
+        val noiseKeyHex = "0b".repeat(32)
+        val overMesh = BitchatMessage(
+            id = "both-paths-message",
+            sender = "Jo",
+            content = "hello",
+            timestamp = Date(1),
+            isPrivate = true,
+            senderPeerID = meshPeer
+        )
+        val overNostr = overMesh.copy(senderPeerID = noiseKeyHex)
+
+        assertTrue(AppStateStore.addPrivateMessage(meshPeer, overMesh))
+        assertFalse(AppStateStore.addPrivateMessage(noiseKeyHex, overNostr))
+        assertTrue(AppStateStore.hasSeenMessage("both-paths-message"))
+
+        assertEquals(1, AppStateStore.privateMessages.value.values.flatten().count { it.id == "both-paths-message" })
+    }
 }

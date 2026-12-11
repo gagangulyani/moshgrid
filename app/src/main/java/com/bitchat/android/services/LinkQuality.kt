@@ -4,7 +4,7 @@ import com.bitchat.android.mesh.MeshLink
 import com.bitchat.android.mesh.MeshService
 import com.bitchat.android.mosh.MoshNetworkGate
 
-/** Fills a [LinkSnapshot] for one friend from the live mesh, the network gate and relay health. */
+/** Fills a [LinkSnapshot] for one friend from the live mesh, the network gate and relay health (up and answering apart). */
 object LinkQuality {
     private val NO_LINK = MeshLink(false, null, false, null)
 
@@ -23,8 +23,11 @@ object LinkQuality {
             bleReady = link.bleReady,
             bleSeenAgoMs = link.bleLastSeenMs?.let { now - it },
             internetAllowed = MoshNetworkGate.allowsNostr(),
-            internetUp = InternetHealth.healthy(),
-            nostrReachable = canNostr(nostrTarget)
+            internetUp = InternetHealth.relayUp() && InternetHealth.networkValidated(),
+            nostrReachable = canNostr(nostrTarget),
+            wifiDirect = link.wifiDirect,
+            bleDirect = link.bleDirect,
+            internetAnswering = InternetHealth.relayAnswering()
         )
     }
 }

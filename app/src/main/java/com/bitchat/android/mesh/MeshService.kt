@@ -2,12 +2,17 @@ package com.bitchat.android.mesh
 
 import com.bitchat.android.model.BitchatFilePacket
 
-/** One friend's nearby links. lastSeen values are wall-clock ms from [PeerInfo.lastSeen]. */
+/**
+ * One friend's nearby links. lastSeen values are wall-clock ms from [PeerInfo.lastSeen].
+ * Direct = our own radio link to the friend's phone ([PeerInfo.isDirectConnection]), not through other phones.
+ */
 data class MeshLink(
     val wifiReady: Boolean,
     val wifiLastSeenMs: Long?,
     val bleReady: Boolean,
-    val bleLastSeenMs: Long?
+    val bleLastSeenMs: Long?,
+    val wifiDirect: Boolean = false,
+    val bleDirect: Boolean = false
 )
 
 /**
@@ -65,7 +70,8 @@ interface MeshService {
     /** MoshGrid: per-transport readiness for path choice. Transports without Wi-Fi report it as Bluetooth. */
     fun linkFor(peerID: String): MeshLink {
         val info = getPeerInfo(peerID)
-        return MeshLink(false, null, hasEstablishedSession(peerID) && info?.isConnected == true, info?.lastSeen)
+        return MeshLink(false, null, hasEstablishedSession(peerID) && info?.isConnected == true, info?.lastSeen,
+            bleDirect = info?.isDirectConnection == true)
     }
     fun updatePeerInfo(
         peerID: String,

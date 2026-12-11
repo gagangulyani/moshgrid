@@ -108,17 +108,18 @@ class Outbox(private val clock: () -> Long) {
         return order
     }
 
-    /** [id] left the phone on [path]: schedule the next try. */
+    /** [id] left the phone on [paths] (one try, maybe on two paths at once): schedule the next try. */
     @Synchronized
-    fun sent(id: String, path: RoutePath) {
+    fun sent(id: String, vararg paths: RoutePath) {
         val e = entries[id] ?: return
+        if (paths.isEmpty()) return
         val now = clock()
-        e.tried += path
+        e.tried += paths
         e.sends += 1
         e.firstSentAt = e.firstSentAt ?: now
         e.lastSentAt = now
         e.nextTryAt = now + if (e.sends == 1) {
-            if (path == RoutePath.INTERNET) INTERNET_CONFIRM_MS else NEARBY_CONFIRM_MS
+            if (RoutePath.INTERNET in paths) INTERNET_CONFIRM_MS else NEARBY_CONFIRM_MS
         } else {
             BACKOFF_MS[(e.sends - 2).coerceAtMost(BACKOFF_MS.size - 1)]
         }
@@ -192,7 +193,7 @@ class Outbox(private val clock: () -> Long) {
 
     companion object {
         const val TTL_MS = 24 * 60 * 60_000L
-        const val NEARBY_CONFIRM_MS = 6_000L
+        const val NEARBY_CONFIRM_MS = 4_000L
         const val INTERNET_CONFIRM_MS = 12_000L
         val BACKOFF_MS = longArrayOf(15_000L, 30_000L, 60_000L, 120_000L, 240_000L, 300_000L)
         const val TRIGGER_GAP_MS = 5_000L

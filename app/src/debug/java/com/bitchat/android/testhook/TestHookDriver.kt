@@ -253,10 +253,14 @@ object TestHookDriver {
                     val res = com.bitchat.android.services.ContactDirectory.resolve(peer)
                     val meshTarget = res.meshPeerID ?: peer.takeIf { com.bitchat.android.services.ContactIdentityResolver.isMeshPeerId(it) }
                     val snap = router.linkSnapshot(meshTarget, res.noiseKeyHex ?: peer)
+                    val plan = com.bitchat.android.services.PathChooser.plan(snap)
                     ok("route_state")
-                        .put("order", org.json.JSONArray(com.bitchat.android.services.PathChooser.order(snap).map { it.name }))
+                        .put("order", org.json.JSONArray(plan.order.map { it.name }))
+                        .put("together", plan.together)
                         .put("ble_ready", snap.bleReady).put("ble_seen_ago_ms", snap.bleSeenAgoMs ?: JSONObject.NULL)
-                        .put("internet_up", snap.internetUp).put("nostr_reachable", snap.nostrReachable)
+                        .put("ble_direct", snap.bleDirect)
+                        .put("internet_up", snap.internetUp).put("internet_answering", snap.internetAnswering)
+                        .put("nostr_reachable", snap.nostrReachable)
                 }
             }
             // Debug only (smart-network E2E): what "Send invite link" hands the share sheet, built by the same code

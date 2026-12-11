@@ -7,29 +7,38 @@ this page says what it does.
 ## Paths and order
 
 Three paths (`RoutePath`): Wi-Fi Aware, Bluetooth, internet (Nostr relay).
-`PathChooser.order` ranks them for one friend from a `LinkSnapshot` (`LinkQuality`):
+`PathChooser.plan` decides for one friend from a `LinkSnapshot` (`LinkQuality`), each time a
+message is tried:
 
-1. Wi-Fi Aware, if ready and fresh
-2. Bluetooth, if ready and fresh
-3. Internet, if allowed and healthy
-4. Wi-Fi Aware, if ready but stale
-5. Bluetooth, if ready but stale
+1. **A direct, fresh nearby link** (Wi-Fi Aware or Bluetooth): that link first, alone. The internet
+   copy only goes on a later try, if no Delivered came back within 4 s (`NEARBY_CONFIRM_MS`).
+   Order: fresh direct Wi-Fi Aware, fresh direct Bluetooth, internet, then any other nearby link.
+2. **Otherwise** (the friend is heard only through other phones, or their direct link has been
+   quiet for more than 75 s, e.g. a pocketed phone that announces every 60-300 s): any nearby
+   route **and** the internet in the same try (`PathPlan.together`), same message ID. The receiver
+   keeps one (see Receiver: duplicates). Order: Wi-Fi Aware, Bluetooth, internet.
+3. **Our relay not answering** (`InternetHealth.relayAnswering()` false, see `RelayAnswerWatch`):
+   the internet is tried **last**, never dropped, and never sent together with a nearby copy. A
+   friend with no nearby route still gets the internet try.
 
 Nothing in the list: the message waits in the outbox (see One outbox).
 
-- **Ready**: connected, with a Noise session on that link.
+- **Ready**: connected, with a Noise session on that link. A friend heard only through other phones
+  can be ready (their announces arrive relayed).
+- **Direct**: our own radio link to the friend's phone (`PeerInfo.isDirectConnection`: a live
+  Bluetooth connection mapped to their peer ID), not through other phones.
 - **Fresh**: heard from within `FRESH_MS` = 75 s, inclusive (an age of exactly 75 000 ms is fresh).
-  Last-seen is the local wall clock when the packet arrived, so a negative age only means the clock
-  moved backwards: that link counts as **stale**, not fresh (the race still covers delivery).
+  Any valid packet from the friend counts. Last-seen is the local wall clock when the packet arrived,
+  so a negative age only means the clock moved backwards: that link counts as **not fresh**.
+  A direct link that is not fresh is not dropped: it goes in rule 2, together with the internet.
 - **Internet**: the Internet switch on the Network page is on (`MoshNetworkGate.allowsNostr()`),
-  a relay is connected and the default network is validated (`InternetHealth.healthy()`), and the
-  friend is a mutual friend with a known Nostr key. Never over Nostr to anyone else.
-  "Validated" counts as true until the first network callback arrives, so a missing signal never
-  blocks the internet path on its own; the relay still has to be connected.
-- A stale nearby link still gets a turn, after the internet, so a friend with no internet can be
-  reached over a link that has gone quiet but not dropped.
+  a relay is connected and the default network is validated (`InternetHealth.relayUp()`,
+  `networkValidated()`), and the friend is a mutual friend with a known Nostr key. Never over Nostr
+  to anyone else. "Validated" counts as true until the first network callback arrives, so a missing
+  signal never blocks the internet path on its own; the relay still has to be connected.
+  Relay socket down or network not validated: no internet path at all.
 - If a transport refuses the message on the spot (its link dropped a moment ago), the router tries
-  the next path in the same send.
+  the next path in the same send. In rule 2, if every nearby path refuses, the internet copy goes alone.
 - `UnifiedMeshService`'s other sends (read receipts, MoshGrid payloads) check freshness for Wi-Fi
   Aware only: fresh Wi-Fi Aware, then Bluetooth if ready (however long ago it was heard), then
   Wi-Fi Aware if ready.
@@ -42,12 +51,13 @@ or 24 hours pass (`Outbox.TTL_MS`). Photos, voice and files are not in it (see N
 
 - **Never left the phone** (no path): tried on every outbox tick (2 s), and whenever peers change or
   a session comes up, so it goes as soon as a path appears.
-- **Left the phone, no receipt**: tried again after the confirm window, 6 s after a nearby send
-  (`NEARBY_CONFIRM_MS`), 12 s after an internet send (`INTERNET_CONFIRM_MS`); then backing off
+- **Left the phone, no receipt**: tried again after the confirm window, 4 s after a nearby send
+  (`NEARBY_CONFIRM_MS`), 12 s after an internet send or a try on both (`INTERNET_CONFIRM_MS`); then backing off
   15 s, 30 s, 60 s, 120 s, 240 s, then every 5 minutes (`BACKOFF_MS`). It never gives up before 24 h.
-- **Same message ID on every try.** Each try takes the best path (`PathChooser.order`, as it is now)
-  not yet tried in this round; once every usable path was tried, a new round starts, so a later try
-  may use a path again. A path the transport refuses on the spot falls through to the next one.
+- **Same message ID on every try.** Each try takes the best path (`PathChooser.plan`, as it is now)
+  not yet tried in this round, plus the internet when the plan says both at once; once every usable
+  path was tried, a new round starts, so a later try may use a path again. A path the transport
+  refuses on the spot falls through to the next one. A try on two paths counts as one try.
 - **Try sooner** (`Outbox.trigger`): a friend newly in the mesh peer list or a Noise session coming
   up (that friend's messages), the internet turning healthy again (relay reconnected, network
   validated, our relay answering again: `InternetHealth.healthy()`), or a new network (`onAvailable`,
@@ -80,14 +90,16 @@ or 24 hours pass (`Outbox.TTL_MS`). Photos, voice and files are not in it (see N
   Panic wipe and "Erase everything" delete it. Deleting a chat, or a message "for me", stops its tries.
 - Timers use the wall clock (the outbox outlives a reboot). `Outbox.extendDeadlines` is the hook
   for "Turn off": time spent off does not count against the 24 h.
-- Counters (names only, no IDs): `dm_sent_<path>` per copy, `dm_delivered_10s|30s|2m|late`
+- Counters (names only, no IDs): `dm_sent_<path>` per copy, `dm_sent_both` per try that went on a
+  nearby path and the internet at once, `dm_delivered_10s|30s|2m|late`
   (time from the first send to the receipt), `dm_expired`.
 
 ## Receiver: duplicates
 
 Retries can deliver the same message more than once (say, Bluetooth was slow and the internet copy
-also arrived). The receiver keeps one: `AppStateStore` drops any private message whose ID it has
-already seen. The sender's ticks follow the first receipt.
+also arrived, or rule 2 sent both at once). The receiver keeps one: `AppStateStore` drops any
+private message whose ID it has already seen, whichever chat ID the copy was filed under (mesh peer
+ID over Bluetooth, Noise key over the internet). The sender's ticks follow the first receipt.
 
 A copy that arrives after the receiver deleted the chat does not bring it back: the deleted IDs stay
 in `AppStateStore`'s seen IDs, and the conversation database keeps them as tombstones
@@ -107,8 +119,9 @@ acked; over the internet a copy refused this way is acked once, so the sender's 
 
 ## Network page
 
-Each friend shows the path a message would take now: "nearby (Wi-Fi Aware)", "nearby (Bluetooth)",
-"over internet" or "waiting for a path" (`PathLabels`).
+Each friend shows the first path a message would take now: "nearby (Wi-Fi Aware)", "nearby (Bluetooth)",
+"over internet" or "waiting for a path" (`PathLabels`). A friend in rule 2 shows the nearby path,
+though the internet copy goes at the same time.
 
 ## Unchanged
 

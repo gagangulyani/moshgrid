@@ -26,9 +26,9 @@ class UnifiedMeshLinkTest {
 
     private val peerID = "aaaa1111aaaa1111"
 
-    private fun unified(): UnifiedMeshService {
+    private fun unified(direct: Boolean = true): UnifiedMeshService {
         val peer = PeerInfo(
-            id = peerID, nickname = "synthetic", isConnected = true, isDirectConnection = true,
+            id = peerID, nickname = "synthetic", isConnected = true, isDirectConnection = direct,
             noisePublicKey = null, signingPublicKey = null, isVerifiedNickname = false, lastSeen = 1_234L
         )
         val bluetooth = mock<BluetoothMeshService> {
@@ -46,7 +46,13 @@ class UnifiedMeshLinkTest {
     @Test
     fun `linkFor reports bluetooth ready and lastSeen`() {
         setRadio(true)
-        assertEquals(MeshLink(false, null, true, 1_234L), unified().linkFor(peerID))
+        assertEquals(MeshLink(false, null, true, 1_234L, bleDirect = true), unified().linkFor(peerID))
+    }
+
+    @Test
+    fun `a friend heard only through other phones is ready but not direct`() {
+        setRadio(true)
+        assertEquals(MeshLink(false, null, true, 1_234L, bleDirect = false), unified(direct = false).linkFor(peerID))
     }
 
     @Test

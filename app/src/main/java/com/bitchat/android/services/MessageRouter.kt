@@ -219,13 +219,15 @@ class MessageRouter private constructor(
         }
 
     /**
-     * Hands one outbox message to the best path not yet tried in this round (nearby first, then
-     * internet, see [Outbox.candidates]), falling through any path whose transport refuses it right
-     * now. Same message id every time. Returns the path that took it, or null when none could.
+     * Hands one outbox message to the best path not yet tried in this round ([PathChooser.plan],
+     * [Outbox.candidates]), falling through any path whose transport refuses it right now. When the
+     * plan says [PathPlan.together] (no direct fresh link), the internet copy goes in the same try.
+     * Same message id every time. Returns the first path that took it, or null when none could.
      */
     @Synchronized
     private fun attempt(messageID: String, conversationID: String, meshTarget: String?, nostrTarget: String): RoutePath? {
-        val candidates = outbox.candidates(messageID, PathChooser.order(linkSnapshot(meshTarget, nostrTarget)))
+        val plan = PathChooser.plan(linkSnapshot(meshTarget, nostrTarget))
+        val candidates = outbox.candidates(messageID, plan.order)
         if (candidates.isEmpty()) return null
         val status = storedStatus(messageID)
         if (status is DeliveryStatus.Delivered || status is DeliveryStatus.Read || status is DeliveryStatus.PartiallyDelivered) {
@@ -234,18 +236,24 @@ class MessageRouter private constructor(
             return null
         }
         val pending = outbox.due().firstOrNull { it.id == messageID } ?: return null
-        val path = candidates.firstOrNull { path ->
-            when (path) {
-                RoutePath.INTERNET -> { nostrSend(pending.content, nostrTarget, pending.nickname, messageID); true }
-                else -> meshTarget != null && mesh.sendPrivateMessageVia(path, pending.content, meshTarget, pending.nickname, messageID)
-            }
-        } ?: return null
-        outbox.sent(messageID, path)
+        fun sendOn(path: RoutePath): Boolean = when (path) {
+            RoutePath.INTERNET -> { nostrSend(pending.content, nostrTarget, pending.nickname, messageID); true }
+            else -> meshTarget != null && mesh.sendPrivateMessageVia(path, pending.content, meshTarget, pending.nickname, messageID)
+        }
+        val path = candidates.firstOrNull(::sendOn) ?: return null
+        val paths = if (plan.together && path != RoutePath.INTERNET && RoutePath.INTERNET in candidates && sendOn(RoutePath.INTERNET)) {
+            listOf(path, RoutePath.INTERNET)
+        } else {
+            listOf(path)
+        }
+        outbox.sent(messageID, *paths.toTypedArray())
         if (pending.sends == 0) persist()
-        com.bitchat.android.mosh.monitor.Counters.shared.inc("dm_sent_" + path.name.lowercase())
+        val counters = com.bitchat.android.mosh.monitor.Counters.shared
+        paths.forEach { counters.inc("dm_sent_" + it.name.lowercase()) }
+        if (paths.size > 1) counters.inc("dm_sent_both")
         // Left the phone on some path: one grey tick. Never downgrades Delivered/Read.
         AppStateStore.updatePrivateMessageStatus(messageID, DeliveryStatus.Sent)
-        Log.d(TAG, "Routed PM via $path msg_id=${messageID.take(8)}… (copy ${pending.sends + 1})")
+        Log.d(TAG, "Routed PM via ${paths.joinToString("+")} msg_id=${messageID.take(8)}… (try ${pending.sends + 1})")
         return path
     }
 

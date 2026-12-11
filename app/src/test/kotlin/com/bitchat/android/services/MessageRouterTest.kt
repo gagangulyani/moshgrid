@@ -237,12 +237,13 @@ class MessageRouterTest {
     }
 
     @Test
-    fun `stale mesh send falls back to internet after NEARBY_CONFIRM_MS`() {
-        var links = snapshot(bleReady = true)
-        router.linkSnapshot = { _, _ -> links }
-        router.sendPrivate("hi", peerID, "peer", "msg-race")
+    fun `direct fresh Bluetooth goes alone, the internet copy follows after 4 s without a receipt`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true, internet = true) }
+        assertEquals(MessageRouter.RouteResult.MESH, router.sendPrivate("hi", peerID, "peer", "msg-race"))
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-race")
+        assertTrue(nostrSends.isEmpty())
 
-        links = snapshot(bleReady = true, bleSeenAgoMs = 200_000L, internet = true)
+        assertEquals(4_000L, Outbox.NEARBY_CONFIRM_MS)
         fakeTime += Outbox.NEARBY_CONFIRM_MS - 1
         router.tickOutbox()
         assertTrue(nostrSends.isEmpty())
@@ -254,6 +255,63 @@ class MessageRouterTest {
         assertEquals("peer", nostrSends[0][2])
         assertEquals("msg-race", nostrSends[0][3])
         verify(mesh, times(1)).sendPrivateMessageVia(any(), any(), any(), any(), any())
+    }
+
+    @Test
+    fun `a friend heard only through other phones gets the mesh and the internet copy at once, same id`() {
+        val before = com.bitchat.android.mosh.monitor.Counters.shared.snapshot()
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true, bleDirect = false, internet = true) }
+        assertEquals(MessageRouter.RouteResult.MESH, router.sendPrivate("hi", peerID, "peer", "msg-both"))
+
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-both")
+        val copy = nostrSends.single()
+        assertEquals(listOf("hi", "peer", "msg-both"), listOf(copy[0], copy[2], copy[3]))
+        val after = com.bitchat.android.mosh.monitor.Counters.shared.snapshot()
+        fun grew(name: String) = (after[name] ?: 0) - (before[name] ?: 0)
+        assertEquals(1, grew("dm_sent_both"))
+        assertEquals(1, grew("dm_sent_bluetooth"))
+        assertEquals(1, grew("dm_sent_internet"))
+        // One try: the next one waits the internet's confirm window.
+        fakeTime += Outbox.INTERNET_CONFIRM_MS - 1
+        router.tickOutbox()
+        assertEquals(1, nostrSends.size)
+        fakeTime += 1
+        router.tickOutbox()
+        assertEquals(2, nostrSends.size)
+        verify(mesh, times(2)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-both")
+    }
+
+    @Test
+    fun `a direct friend quiet past 75 s (phone in a pocket) gets both copies at once`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true, bleSeenAgoMs = 200_000L, internet = true) }
+        router.sendPrivate("hi", peerID, "peer", "msg-pocket")
+        verify(mesh, times(1)).sendPrivateMessageVia(RoutePath.BLUETOOTH, "hi", peerID, "peer", "msg-pocket")
+        assertEquals(1, nostrSends.size)
+    }
+
+    @Test
+    fun `both at once but Bluetooth refuses on the spot - the internet copy still goes`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true, bleDirect = false, internet = true) }
+        whenever(mesh.sendPrivateMessageVia(any(), any(), any(), any(), any())).thenReturn(false)
+        assertEquals(MessageRouter.RouteResult.NOSTR, router.sendPrivate("hi", peerID, "peer", "msg-refused"))
+        assertEquals(1, nostrSends.size)
+    }
+
+    @Test
+    fun `relay not answering and no Bluetooth route - the internet still gets a try`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = false, internet = true, internetAnswering = false) }
+        assertEquals(MessageRouter.RouteResult.NOSTR, router.sendPrivate("hi", peerID, "peer", "msg-last"))
+        assertEquals("msg-last", nostrSends.single()[3])
+    }
+
+    @Test
+    fun `relay not answering - a relayed mesh route goes first, the internet on the next try`() {
+        router.linkSnapshot = { _, _ -> snapshot(bleReady = true, bleDirect = false, internet = true, internetAnswering = false) }
+        assertEquals(MessageRouter.RouteResult.MESH, router.sendPrivate("hi", peerID, "peer", "msg-slow"))
+        assertTrue(nostrSends.isEmpty())
+        fakeTime += Outbox.NEARBY_CONFIRM_MS
+        router.tickOutbox()
+        assertEquals(1, nostrSends.size)
     }
 
     @Test
@@ -273,8 +331,8 @@ class MessageRouterTest {
             router.tickOutbox()
             if (nostrSends.size > before) sendTimes += (at - start) / 1_000
         }
-        // 6 s confirm window, then 15 s, 30 s, 60 s, 120 s, 240 s, then every 5 min.
-        assertEquals(listOf(6L, 21L, 51L, 111L, 231L, 471L, 771L, 1071L), sendTimes)
+        // 4 s confirm window, then 15 s, 30 s, 60 s, 120 s, 240 s, then every 5 min.
+        assertEquals(listOf(4L, 19L, 49L, 109L, 229L, 469L, 769L, 1069L), sendTimes)
         assertTrue(nostrSends.all { it[3] == "msg-retry" })
         assertEquals(1, router.outbox.size)
 
@@ -614,7 +672,9 @@ class MessageRouterTest {
         bleReady: Boolean,
         bleSeenAgoMs: Long = 1_000L,
         wifiReady: Boolean = false,
-        internet: Boolean = false
+        internet: Boolean = false,
+        bleDirect: Boolean = true,
+        internetAnswering: Boolean = true
     ) = LinkSnapshot(
         wifiReady = wifiReady,
         wifiSeenAgoMs = if (wifiReady) 1_000L else null,
@@ -622,7 +682,10 @@ class MessageRouterTest {
         bleSeenAgoMs = if (bleReady) bleSeenAgoMs else null,
         internetAllowed = internet,
         internetUp = internet,
-        nostrReachable = internet
+        nostrReachable = internet,
+        wifiDirect = wifiReady,
+        bleDirect = bleReady && bleDirect,
+        internetAnswering = internetAnswering
     )
 
     private fun mockReady(peer: String): Boolean =

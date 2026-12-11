@@ -353,12 +353,14 @@ class UnifiedMeshService(
 
     override fun linkFor(peerID: String): MeshLink {
         val wifiInfo = try { wifiService()?.getPeerInfo(peerID) } catch (_: Exception) { null }
-        val bleLastSeen = try { bluetooth.getPeerInfo(peerID)?.lastSeen } catch (_: Exception) { null }
+        val bleInfo = try { bluetooth.getPeerInfo(peerID) } catch (_: Exception) { null }
         return MeshLink(
             wifiReady = isWifiReady(peerID),
             wifiLastSeenMs = wifiInfo?.lastSeen,
             bleReady = isBleReady(peerID),
-            bleLastSeenMs = bleLastSeen
+            bleLastSeenMs = bleInfo?.lastSeen,
+            wifiDirect = wifiInfo?.isDirectConnection == true,
+            bleDirect = bleInfo?.isDirectConnection == true
         )
     }
 

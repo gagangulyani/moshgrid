@@ -36,15 +36,28 @@ class OutboxTest {
         assertEquals(listOf("m1"), dueIds())
     }
 
-    @Test fun `first wait is 6 s after a nearby send and 12 s after an internet send`() {
+    @Test fun `first wait is 4 s after a nearby send and 12 s after an internet send`() {
         add("m1"); add("m2")
         box.sent("m1", BLUETOOTH); box.sent("m2", INTERNET)
-        now += 5_999
+        now += 3_999
         assertTrue(dueIds().isEmpty())
         now += 1
         assertEquals(listOf("m1"), dueIds())
-        now += 6_000
+        now += 8_000
         assertEquals(listOf("m1", "m2"), dueIds())
+    }
+
+    @Test fun `one try on two paths counts once, waits like an internet send, and marks both tried`() {
+        add()
+        box.sent("m1", BLUETOOTH, INTERNET)
+        val order = listOf(BLUETOOTH, INTERNET, WIFI_AWARE)
+        // Both carried this try: only Wi-Fi Aware is left in this round.
+        assertEquals(listOf(WIFI_AWARE), box.candidates("m1", order))
+        now += Outbox.INTERNET_CONFIRM_MS - 1
+        assertTrue(dueIds().isEmpty())
+        now += 1
+        assertEquals(listOf("m1"), dueIds())
+        assertEquals(1, box.due().single().sends)
     }
 
     @Test fun `later waits back off 15 s, 30 s, 60 s, 120 s, then at most 5 min`() {
@@ -155,7 +168,7 @@ class OutboxTest {
 
     @Test fun `trigger for one conversation leaves others waiting`() {
         add("m1", "c1"); add("m2", "c2")
-        box.sent("m1", BLUETOOTH); box.sent("m2", BLUETOOTH)
+        box.sent("m1", INTERNET); box.sent("m2", INTERNET)
         now += 5_000
         box.trigger("c2")
         assertEquals(listOf("m2"), dueIds())
