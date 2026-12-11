@@ -66,25 +66,34 @@ private fun quotedTextOfType(m: BitchatMessage): String = when (m.type) {
     else -> m.content
 }
 
+/** The box for a reply whose quoted message was deleted for everyone: never the old text. */
+const val DELETED_QUOTE = "Deleted message"
+
 /**
  * Resolves every reply in [messages] (oldest first) to the message it quotes. A quote that matches no
  * earlier message gets no box: its line stays as plain text, so a typed "↩ Bob:" can't pose as Bob.
+ * Except after a delete for everyone: the quoted text is gone, so an unmatched quote with a deleted
+ * message before it shows "Deleted message" (the newest such message), never the snippet it carries.
  */
 fun resolveQuotes(messages: List<BitchatMessage>, isMine: (BitchatMessage) -> Boolean, nameOf: (BitchatMessage) -> String): Map<String, QuoteView> {
     val out = HashMap<String, QuoteView>()
     val index = ReplyQuote.Index()
     val byId = HashMap<String, BitchatMessage>(messages.size)
+    var lastDeleted: BitchatMessage? = null
     for (m in messages) {
         if (m.type == BitchatMessageType.Message && m.content.startsWith(ReplyQuote.MARK)) {
             ReplyQuote.parse(m.content)?.let { p ->
-                index.resolve(p)?.let { (id, _) ->
-                    val target = byId.getValue(id)
-                    out[m.id] = QuoteView(if (isMine(target)) "You" else nameOf(target), ReplyQuote.snippetOf(quotedText(target)), id, p.body)
+                val found = index.resolve(p)?.first?.let(byId::getValue)
+                val target = found ?: lastDeleted
+                if (target != null) {
+                    val snippet = if (found == null) DELETED_QUOTE else ReplyQuote.snippetOf(quotedText(target))
+                    out[m.id] = QuoteView(if (isMine(target)) "You" else nameOf(target), snippet, target.id, p.body)
                 }
             }
         }
         index.add(m.id, quotedText(m))
         byId[m.id] = m
+        if (com.bitchat.android.mosh.DeletedMessage.isDeleted(m)) lastDeleted = m
     }
     return out
 }

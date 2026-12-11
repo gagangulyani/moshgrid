@@ -18,7 +18,10 @@ The code is the authority; this page says what it does.
   leaves its notification (rebuilt quietly; the notification goes if it was the only line).
 - A deleted bubble's long-press has only Delete for me. It can't be replied to; a quote of it reads
   "Deleted message". The Chats preview reads "Message deleted".
-- Old replies that quoted the message keep their quote line (it is part of the reply's own text).
+- Old replies that quoted the message keep their quote line in their stored text, but it is never shown:
+  a reply whose quote no longer matches a message, with a deleted message before it, shows a
+  "Deleted message" box (the newest deleted message before it; tap goes there), 1:1 and groups
+  (`resolveQuotes`, `groupQuotes`, at render time).
 
 ## Wire: 1:1 `MESSAGE_DELETE` (0x53)
 

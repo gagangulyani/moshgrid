@@ -400,23 +400,29 @@ private fun groupReplyLine(g: Group, m: StoredGroupMessage): String {
 }
 
 /** Quotes in this group's messages, by fromKeyHex + id, resolved against real earlier messages. */
-private fun groupQuotes(g: Group, me: String?): Map<String, com.bitchat.android.ui.QuoteView> {
+internal fun groupQuotes(g: Group, me: String?): Map<String, com.bitchat.android.ui.QuoteView> {
     val out = HashMap<String, com.bitchat.android.ui.QuoteView>()
     val index = com.bitchat.android.mosh.ReplyQuote.Index()
     val byKey = HashMap<String, StoredGroupMessage>()
+    // After a delete for everyone the quoted text is gone: an unmatched quote with a deleted message
+    // before it shows "Deleted message" (the newest such message), never the snippet it carries.
+    var lastDeleted: StoredGroupMessage? = null
     for (m in g.messages) {
         val key = m.fromKeyHex + m.id
         if (m.kind == GroupMessage.TEXT) {
             com.bitchat.android.mosh.ReplyQuote.parse(m.text)?.let { p ->
-                index.resolve(p)?.let { (target, _) ->
-                    val t = byKey.getValue(target)
+                val found = index.resolve(p)?.first?.let(byKey::getValue)
+                val t = found ?: lastDeleted
+                if (t != null) {
                     val who = if (t.fromKeyHex == me) "You" else g.roster.members.firstOrNull { it.noiseKeyHex == t.fromKeyHex }?.name ?: "Someone"
-                    out[key] = com.bitchat.android.ui.QuoteView(who, com.bitchat.android.mosh.ReplyQuote.snippetOf(t.text), target, p.body)
+                    val snippet = if (found == null) com.bitchat.android.ui.DELETED_QUOTE else com.bitchat.android.mosh.ReplyQuote.snippetOf(t.text)
+                    out[key] = com.bitchat.android.ui.QuoteView(who, snippet, t.fromKeyHex + t.id, p.body)
                 }
             }
             index.add(key, m.text)
             byKey[key] = m
         }
+        if (m.kind == GroupMessage.DELETED) lastDeleted = m
     }
     return out
 }
