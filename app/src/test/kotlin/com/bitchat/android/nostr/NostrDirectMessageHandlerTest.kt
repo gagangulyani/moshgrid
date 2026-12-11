@@ -195,22 +195,21 @@ class NostrDirectMessageHandlerTest {
     }
 
     @Test
-    fun `duplicate internet copy is acked once when not yet acked`() {
+    fun `duplicate internet copy inside a minute of the last ack is not acked again`() {
         val seenStore = mock<SeenMessageStore>()
-        // The first copy came over Bluetooth, so no internet ack is on record.
-        whenever(seenStore.hasDelivered(any())).thenReturn(false)
         whenever(seenStore.hasBeenReadLocally(any())).thenReturn(false)
-        val id = deliverTwice(seenStore)
-        verify(seenStore, times(2)).markDelivered(id)
+        val id = deliverTwice(seenStore, gapMs = 10_000)
+        verify(seenStore, times(1)).markDelivered(id)
     }
 
     @Test
-    fun `duplicate internet copy already acked is not acked again`() {
+    fun `duplicate internet copy is acked again after a minute even if an ack was saved`() {
+        // The first ack was lost: the sender's outbox sends the same id again. Ack every such copy.
         val seenStore = mock<SeenMessageStore>()
-        whenever(seenStore.hasDelivered(any())).thenReturn(false, true)
+        whenever(seenStore.hasDelivered(any())).thenReturn(true)
         whenever(seenStore.hasBeenReadLocally(any())).thenReturn(false)
-        val id = deliverTwice(seenStore)
-        verify(seenStore, times(1)).markDelivered(id)
+        val id = deliverTwice(seenStore, gapMs = 61_000)
+        verify(seenStore, times(2)).markDelivered(id)
     }
 
     @Test
@@ -278,7 +277,9 @@ class NostrDirectMessageHandlerTest {
         val state = ChatState(scope).apply { setNickname("recipient") }
         val dataManager = DataManager(application)
         val messageManager = MessageManager(state)
+        var clock = 0L
         val handler = NostrDirectMessageHandler(
+            ackClock = { clock += 61_000; clock },
             application = application,
             state = state,
             privateChatManager = PrivateChatManager(
@@ -310,7 +311,8 @@ class NostrDirectMessageHandlerTest {
     }
 
     /** Delivers two gift wraps carrying the same private message ID; returns that ID. */
-    private fun deliverTwice(seenStore: SeenMessageStore): String {
+    private fun deliverTwice(seenStore: SeenMessageStore, gapMs: Long): String {
+        var now = 1_000_000L
         val application = RuntimeEnvironment.getApplication()
         val state = ChatState(scope).apply { setNickname("recipient") }
         val dataManager = DataManager(application)
@@ -328,27 +330,31 @@ class NostrDirectMessageHandlerTest {
             scope = scope,
             repo = GeohashRepository(application, state, dataManager, scope),
             dataManager = dataManager,
-            seenStoreProvider = { seenStore }
+            seenStoreProvider = { seenStore },
+            ackClock = { now }
         )
         val sender = NostrIdentity.generate()
         val recipient = NostrIdentity.generate()
-        val now = (System.currentTimeMillis() / 1000).toInt()
+        val nowSec = (System.currentTimeMillis() / 1000).toInt()
         val id = "dup-message"
         fun wrap() = privateMessageGiftWrap(
             content = requireNotNull(NostrEmbeddedBitChat.encodePMForNostrNoRecipient(content = "synthetic", messageID = id)),
             sender = sender,
             recipient = recipient,
-            rumorCreatedAt = now - 60,
-            giftWrapCreatedAt = now - 5
+            rumorCreatedAt = nowSec - 60,
+            giftWrapCreatedAt = nowSec - 5
         )
         handler.onGiftWrap(wrap(), "", recipient)
         waitForMessage(state, id)
-        handler.onGiftWrap(wrap(), "", recipient)
         kotlinx.coroutines.runBlocking {
             withTimeout(5_000) {
-                while (org.mockito.Mockito.mockingDetails(seenStore).invocations.count { it.method.name == "hasDelivered" } < 2) delay(10)
+                while (org.mockito.Mockito.mockingDetails(seenStore).invocations.none { it.method.name == "markDelivered" }) delay(10)
             }
         }
+        now += gapMs
+        handler.onGiftWrap(wrap(), "", recipient)
+        // Unconfined scope: a duplicate is handled before onGiftWrap returns (no suspension on that path).
+        kotlinx.coroutines.runBlocking { delay(200) }
         return id
     }
 

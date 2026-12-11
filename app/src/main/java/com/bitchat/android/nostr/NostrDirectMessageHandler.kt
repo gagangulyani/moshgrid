@@ -33,7 +33,8 @@ class NostrDirectMessageHandler(
     private val dataManager: com.bitchat.android.ui.DataManager,
     private val seenStoreProvider: () -> SeenMessageStore = {
         SeenMessageStore.getInstance(application)
-    }
+    },
+    ackClock: () -> Long = System::currentTimeMillis
 ) {
     companion object { private const val TAG = "NostrDirectMessageHandler" }
 
@@ -118,9 +119,15 @@ class NostrDirectMessageHandler(
         }
     }
 
-    /** Sends a delivery ack over Nostr unless one was already sent for [messageID]. */
+    /** Copies of one id acked at most once a minute (a lost ack makes the sender's outbox send the same id again). */
+    private val ackGate = DeliveryAckGate(ackClock)
+
+    /**
+     * Sends a delivery ack over Nostr for every copy of [messageID], like Bluetooth does: a saved ack doesn't
+     * stop it, since that ack may have been lost. Rate-limited per id by [ackGate].
+     */
     private fun ackDeliveryOnce(messageID: String, senderPubkey: String, recipientIdentity: NostrIdentity) {
-        if (seenStore.hasDelivered(messageID)) return
+        if (!ackGate.tryAck(messageID)) return
         NostrTransport.getInstance(application).sendDeliveryAckGeohash(messageID, senderPubkey, recipientIdentity)
         seenStore.markDelivered(messageID)
     }
