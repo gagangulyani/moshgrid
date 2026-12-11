@@ -343,8 +343,8 @@ object WifiAwareController {
             Log.i(TAG, "Wi-Fi Aware unsupported: ${status.reason}")
         }
         setEnabled(enabledByDefault)
-        // Settings → "Precise distance (test)", off by default (plan revision 6, rule S3).
-        setRangingEnabled(PreciseDistanceSetting.isOn(appContext!!))
+        // Wi-Fi distance stays off ([rangingEnabled] defaults to false) until a two-phone test works (1.8, plan W6.2).
+        // The 1.7.x "Precise distance (test)" switch is gone; its saved choice (mosh_find/precise_distance) is ignored.
     }
 
     internal fun publishDebugSnapshot(

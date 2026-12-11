@@ -102,7 +102,7 @@ object FieldRecorder {
         sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let { sm.registerListener(sensors, it, android.hardware.SensorManager.SENSOR_DELAY_GAME) }
         listOf(android.hardware.Sensor.TYPE_GYROSCOPE, android.hardware.Sensor.TYPE_STEP_DETECTOR, android.hardware.Sensor.TYPE_MAGNETIC_FIELD)
             .forEach { t -> sm?.getDefaultSensor(t)?.let { sm.registerListener(sensors, it, android.hardware.SensorManager.SENSOR_DELAY_GAME) } }
-        // Wi-Fi distance too, if both phones can (this app only; the other phone needs Precise distance and Find open).
+        // Wi-Fi distance too, if both phones can (this app only; both phones need the debug hook "ranging" on=true and Find open).
         val aware = com.bitchat.android.wifiaware.WifiAwareController
         val rangingWas = aware.rangingEnabled
         // Off: walk 5 got no Wi-Fi distance at all (other phone not a friend of this app) and readings thinned out.

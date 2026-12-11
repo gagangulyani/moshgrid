@@ -57,14 +57,16 @@ metres and no arrow; MoshGrid follows that, plus a compass-based direction when 
   than 60° off; it answers on about a quarter to a half of such walks. The walk answer wins over a turn answer.
   The path is relative (metres from where the page opened, never a map position), kept in memory only, and cleared when
   no Find view is open; field traces report only walking yes/no, metres walked (rounded) and whether there is an answer.
-- **Precise distance (test)** (since 1.7.4, Settings, off by default, only on phones with Wi-Fi Aware and Wi-Fi RTT):
+- **Wi-Fi distance** (1.7.4-1.7.x: Settings switch "Precise distance (test)", off by default; 1.8: no switch,
+  always off until a two-phone test works, plan W6.2; a saved 1.7.x choice is ignored; debug builds turn it on with
+  the test hook `ranging` (extra `on` = true), in memory until restart). Only on phones with Wi-Fi Aware and Wi-Fi RTT:
   while a Finding page is open, Wi-Fi Aware RTT measures the distance to the friend if their phone also has it on, shown
   as a band ("within 2 m", "about 2 to 5 m", "about 5 to 10 m", "about 10 to 20 m", "more than 20 m") from the median
-  of the last 5 readings, hidden when older than 3 s or when the radio's own spread is over 3 m. With the switch off
-  nothing changes: no ranging, no responder, and the `rtt` capability is not advertised. Publishing asks for ranging
-  only with the switch on, a Finding page open and the RTT hardware; a refused publish is retried without it. A friend
-  who fails 8 times in a row is not tried again until Find closes. Distances stay in memory. Off by default until
-  checked on physical phones (Mesh Lab): research `docs/research/2026-12-03-wifi-aware-rtt.md` (local only).
+  of the last 5 readings, hidden when older than 3 s or when the radio's own spread is over 3 m. While it is off
+  nothing changes: no ranging, no responder, and the `rtt` capability is not advertised; the Finding page uses the
+  Bluetooth signal circle. Publishing asks for ranging only when it is on, a Finding page open and the RTT hardware; a
+  refused publish is retried without it. A friend who fails 8 times in a row is not tried again until Find closes.
+  Distances stay in memory. Research `docs/research/2026-12-03-wifi-aware-rtt.md` (local only).
 - **One line** under the word (`CloseRangeHint`): a problem, then the friend's light, then Next to
   you, then no signal yet, then the direction, then the trend, then "Walk a few steps or turn slowly to
   find the direction" (until 1.7.5). Since 1.7.5: next to them with no direction yet, "Turn slowly to see which side, or

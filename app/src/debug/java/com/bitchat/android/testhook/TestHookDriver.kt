@@ -646,6 +646,13 @@ object TestHookDriver {
                     .put("announce_ms", profile.meshAnnouncementIntervalMs)
                     .put("background", profile.isBackground)
             }
+            // Debug only (1.8, plan W6.2): Wi-Fi distance has no switch and is off; the two-phone RTT test turns it
+            // on here (in memory, until the app restarts). Extra "on": true/false; omitted, only reports.
+            "ranging" -> {
+                val aware = com.bitchat.android.wifiaware.WifiAwareController
+                if (intent.hasExtra("on")) aware.setRangingEnabled(intent.getBooleanExtra("on", false) || intent.getStringExtra("on") == "true")
+                ok("ranging").put("on", aware.rangingEnabled)
+            }
             "verification_set" -> verificationSet(
                 context,
                 intent.requiredString("peer"),

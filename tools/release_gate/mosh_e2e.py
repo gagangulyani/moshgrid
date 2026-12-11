@@ -2161,6 +2161,18 @@ def sc_turn_off_stays_off(r: Run):
             wait(service_running, 30, 2)
 
 
+def sc_wifi_distance_off(r: Run):
+    """W6.2: no "Precise distance" switch on the Network page, and Wi-Fi distance (RTT ranging) is off."""
+    p = r.a
+    open_you_page(p, "Network")
+    seen = list(p.texts())
+    p.sh("input swipe 540 1800 540 400 300"); time.sleep(1)
+    seen += p.texts()
+    r.check("Network has no Precise distance switch", not any("Precise distance" in t for t in seen), seen[:24])
+    r.check("Wi-Fi distance is off", p.hook("ranging").get("on") is False, p.hook("ranging"))
+    p.sh("input keyevent 4")
+
+
 def sc_at_a_gig(r: Run):
     """At a gig (W9): the Network switch turns on continuous scanning and 20 s announces, shows its end time,
     survives an app restart, and turns off again."""
@@ -2261,6 +2273,7 @@ SCENARIOS = {
     "internet_not_answering": sc_internet_not_answering,
     "turn_off_stays_off": sc_turn_off_stays_off,
     "at_a_gig": sc_at_a_gig,
+    "wifi_distance_off": sc_wifi_distance_off,
     "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
     "broadcast_to_two": sc_broadcast_to_two,  # adds synthetic demo friends too
     "wipe": sc_wipe,                     # destructive, needs mesh_lab setup afterwards
@@ -2379,6 +2392,7 @@ AREAS = [
      ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues",
       "at_a_gig"]),
     (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways"]),
+    (("PreciseDistance", "WifiAwareController", "CloseRange"), ["wifi_distance_off"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),
      ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "added_in_person",
       "added_back_before_name", "remove_friend", "friend_name_over_internet", "invite_picture_share"]),

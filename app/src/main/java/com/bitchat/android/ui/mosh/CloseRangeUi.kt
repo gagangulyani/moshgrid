@@ -105,8 +105,9 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
         val release = runCatching { com.bitchat.android.mesh.PowerManager.getInstance(context).acquireCloseRangeBoost() }.getOrNull()
         onDispose { release?.invoke() }
     }
-    // Precise distance (test, plan revision 6 B): while this page is open, answer and measure Wi-Fi RTT. Both do
-    // nothing unless Settings → Precise distance is on; samples stay in memory and go when the page closes.
+    // Wi-Fi distance (plan revision 6 B): while this page is open, answer and measure Wi-Fi RTT. Both do nothing
+    // while WifiAwareController.rangingEnabled is off (1.8: always, until a two-phone test; debug hook "ranging"
+    // turns it on); samples stay in memory and go when the page closes.
     val aware = com.bitchat.android.wifiaware.WifiAwareController
     DisposableEffect(peerID) {
         val hold = runCatching { aware.acquireRangingResponder() }.getOrNull()
