@@ -139,7 +139,7 @@ A message deleted for everyone leaves the outbox. Full rules: `MOSH_DELETE.md`.
 - Geohash (location channel) private messages go straight to Nostr.
 - Read receipts: nearby if a session is up, else internet.
 
-## Bluetooth links: signal cutoff and "At a gig"
+## Bluetooth links: signal cutoff, "At a gig" and wake on contact
 
 - **Signal cutoff.** In the saver modes the scanner ignores adverts weaker than -75 dBm (power saver,
   e.g. app in the background) or -65 dBm (critical battery); -85/-95 in the foreground
@@ -157,6 +157,20 @@ A message deleted for everyone leaves the outbox. Full rules: `MOSH_DELETE.md`.
 - Counters (names only): `gig_on`, `gig_off` (by hand or Turn off), `gig_ended_time`,
   `gig_ended_battery`, `ble_friend_below_cutoff` (a connection started to a friend whose advert was
   under the cutoff).
+- **Wake on contact** (1.8, `mesh/WakeBoostPolicy.kt`). When a friend with no direct link to us is heard,
+  Bluetooth scans without pauses for 60 s (the same schedule as At a gig: scan mode, advertising, signal
+  cutoff for strangers and announce interval unchanged) and announces once at the start, so the friend's
+  phone hears it relayed and boosts too. Heard = their advert in a scan (the scanner then connects as
+  usual, at any strength) or a packet of theirs relayed by other phones. One boost at a time for everyone
+  (a friend heard during it is covered by it); each friend at most once per 3 minutes; at most 10 boosts
+  an hour (10 minutes of extra scanning). No boost while MoshGrid is turned off, at a gig (it already
+  scans without pauses) or at 10% battery or less. In memory only; nothing is saved.
+  Android throttles an app that starts more than 5 scans in 30 s (AOSP; the scanner keeps starts 6.5 s
+  apart). A boost costs at most one start (paused to continuous; going back resumes the cycle from a
+  running scan) and boosts are at least 60 s apart, so it adds at most one start to any 30 s.
+  Counters (names only): `wake_boost_advert`, `wake_boost_packet` (a boost started, by trigger),
+  `wake_boost_capped` (refused by the hourly cap), `wake_linked` (a friend heard during a boost got a
+  direct link before it ended). Debug hook `power`: `wake_on`, `wake_left_ms`, `wake_starts`.
 
 ## Not covered (follow-ups)
 
@@ -165,5 +179,5 @@ A message deleted for everyone leaves the outbox. Full rules: `MOSH_DELETE.md`.
   (`MOSH_MEDIA.md`).
 - **Internet acks sent only once per message ID**: if the receiver's one internet ack is lost and
   no Bluetooth link appears, the sender keeps retrying (at most every 5 minutes) until 24 h.
-- **Friend-priority link slots, wake on contact, crowd relay rules** (W2.2-2.3): not built; at the cap of
-  8 links a friend's advert is still not connected.
+- **Friend-priority link slots, crowd relay rules** (W2.3): not built; at the cap of 8 links a friend's
+  advert is still not connected, boost or not.

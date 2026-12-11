@@ -2472,6 +2472,37 @@ def sc_at_a_gig(r: Run):
         p.sh("input keyevent 4")
 
 
+def sc_wake_on_contact(r: Run):
+    """Wake on contact (W2.2): when two friends meet again over Bluetooth, at least one phone runs a 60 s
+    continuous scan, it ends by itself, and the same friend doesn't start another within 3 minutes.
+    Emulators can't show the radio gain (real phones); this checks the wiring through the "power" hook."""
+    a, b = r.a, r.b
+
+    def starts(p):
+        return p.hook("power").get("wake_starts") or 0
+
+    def meet_again():
+        a.bluetooth(False)
+        time.sleep(10)
+        a.bluetooth(True)
+
+    a0, b0 = starts(a), starts(b)
+    meet_again()
+    r.check("a boost starts when they meet again",
+            wait(lambda: starts(a) > a0 or starts(b) > b0, 90), (starts(a), starts(b)))
+    boosted = [p for p, n in ((a, a0), (b, b0)) if starts(p) > n]
+    for p in boosted:
+        st = p.hook("power")
+        r.check("boost lasts at most 60 s", (st.get("wake_left_ms") or 0) <= 60000, st)
+    r.check("boost ends by itself", wait(lambda: all(not p.hook("power").get("wake_on") for p in boosted), 75))
+    counts = {id(p): starts(p) for p in boosted}
+    meet_again()
+    time.sleep(45)
+    r.check("same friend: no second boost within 3 minutes",
+            all(starts(p) == counts[id(p)] for p in boosted), [starts(p) for p in boosted])
+    r.check("Bluetooth back on", wait(a.bluetooth_on, 30))
+
+
 SCENARIOS = {
     "internet_only": sc_internet_only,
     "no_signal_queues": sc_no_signal_queues,
@@ -2542,6 +2573,7 @@ SCENARIOS = {
     "internet_not_answering": sc_internet_not_answering,
     "turn_off_stays_off": sc_turn_off_stays_off,
     "at_a_gig": sc_at_a_gig,
+    "wake_on_contact": sc_wake_on_contact,
     "wifi_distance_off": sc_wifi_distance_off,
     "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
     "broadcast_to_two": sc_broadcast_to_two,  # adds synthetic demo friends too
@@ -2664,9 +2696,9 @@ AREAS = [
      ["delete_for_everyone", "delete_before_message"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
      ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues",
-      "at_a_gig"]),
+      "at_a_gig", "wake_on_contact"]),
     (("FriendBattery", "ProfilePage"), ["friend_battery"]),
-    (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways"]),
+    (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways", "wake_on_contact"]),
     (("PreciseDistance", "WifiAwareController", "CloseRange"), ["wifi_distance_off"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),
      ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "add_friend_one_screen", "added_in_person",
