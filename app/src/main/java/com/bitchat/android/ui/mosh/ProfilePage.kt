@@ -100,6 +100,7 @@ fun ProfilePage(
                 (dist?.let { d -> if (d < 1000) "${d.toInt()} m away · " else "%.1f km away · ".format(d / 1000) } ?: "") + age
             }
             ProfileLine(where ?: "No location from ${f.displayName} yet", "Their location, as they share it")
+            loc?.let { l -> com.bitchat.android.mosh.FriendBattery.line(l.batteryPct) }?.let { ProfileLine(it, "When they last sent their location") }
             MoshSwitchRow("Share my location with ${f.displayName}",
                 if (f.peerID !in paused) "They see where you are." else "They can't see where you are. Help alerts still include it.",
                 f.peerID !in paused, onChange = { on -> MoshRuntime.prefs.setPaused(f.peerID, !on); paused = MoshRuntime.prefs.pausedFriends })

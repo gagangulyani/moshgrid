@@ -1109,9 +1109,11 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
                 l == null -> "No location yet"
                 else -> {
                     val dist = me?.let { metres(distanceM(it.lat, it.lon, l.lat, l.lon)) + " · " } ?: ""
-                    dist + (if (stale) "old location, " else "") + ago(now - l.takenAtMs)
+                    dist + (if (stale) "old location, " else "") + ago(now - l.takenAtMs) +
+                        com.bitchat.android.mosh.FriendBattery.suffix(l.batteryPct)
                 }
             }
+            val lowBattery = l != null && com.bitchat.android.mosh.FriendBattery.isLow(l.batteryPct)
             val silent = heard == null || now - heard > 900_000
             Row(Modifier.fillMaxWidth().clickable { onPick(f.peerID) }.padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1119,7 +1121,7 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
                 Column(Modifier.weight(1f)) {
                     Text(f.displayName, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
                     Text(line, fontSize = 14.sp, fontWeight = if (f.peerID in nextToYou) FontWeight.Bold else null,
-                        color = when { f.peerID in nextToYou -> MaterialTheme.colorScheme.primary; stale -> amberText()
+                        color = when { f.peerID in nextToYou -> MaterialTheme.colorScheme.primary; stale || lowBattery -> amberText()
                             else -> MaterialTheme.colorScheme.onSurfaceVariant })
                     if (silent && f.status == FriendStatus.FRIEND) {
                         Text(if (heard == null) "Not heard from yet" else "Last heard ${ago(now - heard)}", fontSize = 13.sp, color = amberText())
@@ -1310,7 +1312,7 @@ private fun FindingView(
                             place -> "Set on the map"
                             stale -> "$name's location is ${ago(now - target.takenAtMs).removeSuffix(" ago")} old. $name may have moved."
                             else -> "Location from ${ago(now - target.takenAtMs)}"
-                        },
+                        } + com.bitchat.android.mosh.FriendBattery.suffix(target.batteryPct), // meeting point: 0, none
                         fontSize = 15.sp, color = if (stale) amberText() else soft, textAlign = TextAlign.Center,
                     )
                     if (heading == null && !close) {

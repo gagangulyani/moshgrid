@@ -155,6 +155,7 @@ object TestHookDriver {
             "mosh_befriend" -> moshBefriend(context, intent.requiredString("peer"), intent.getStringExtra("name") ?: "Test friend", intent.getBooleanExtra("exchange_key", false) || intent.getStringExtra("exchange_key") == "true")
             "mosh_send" -> {
                 extraLat = intent.getStringExtra("lat")?.toDoubleOrNull(); extraLon = intent.getStringExtra("lon")?.toDoubleOrNull()
+                extraBattery = intent.getStringExtra("battery")?.toIntOrNull()
                 moshSend(context, intent.requiredString("peer"), intent.requiredString("kind"), intent.getStringExtra("token") ?: "t")
             }
             "mosh_state" -> moshState(context, intent.requiredString("peer"))
@@ -1027,13 +1028,14 @@ object TestHookDriver {
 
     private var extraLat: Double? = null
     private var extraLon: Double? = null
+    private var extraBattery: Int? = null
 
     private fun moshSend(context: Context, peerID: String, kind: String, token: String): JSONObject {
         com.bitchat.android.mosh.MoshRuntime.init(context)
         val now = System.currentTimeMillis()
         val payload: com.bitchat.android.mosh.MoshPayload = when (kind) {
             // Optional lat/lon (website screenshots at the demo venue point); synthetic 0.5,0.25 otherwise.
-            "location" -> com.bitchat.android.mosh.LocationUpdate(extraLat ?: 0.5, extraLon ?: 0.25, 5f, now, 50)
+            "location" -> com.bitchat.android.mosh.LocationUpdate(extraLat ?: 0.5, extraLon ?: 0.25, 5f, now, extraBattery ?: 50)
             "meeting" -> com.bitchat.android.mosh.MeetingPoint("mp-$token", 0.5, 0.25, "test $token", now, "lab", false)
             "help" -> com.bitchat.android.mosh.HelpAlert("h-$token", 0.5, 0.25, 5f, "test $token", now)
             "help_cancel" -> com.bitchat.android.mosh.HelpCancel("h-$token", now)

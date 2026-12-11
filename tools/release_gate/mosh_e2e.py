@@ -1413,6 +1413,19 @@ def open_find_on(a: Phone, b: Phone) -> bool:
     return True
 
 
+def sc_friend_battery(r: Run):
+    """1.8 (W5.4): a friend's battery from their location update shows on Find's list and on their profile; low in amber words."""
+    a, b = r.a, r.b
+    b.hook("mosh_send", peer=a.peer_id, kind="location", battery="9")
+    r.check("A has B's location", wait(lambda: a.state_of(b).get("has_location"), 60))
+    a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List"); time.sleep(1.5)
+    r.check("Find's list shows B's low battery", any("battery low, 9%" in t for t in a.texts()), a.texts())
+    a.tab("People"); time.sleep(1.5)
+    r.check("B's profile shows the battery", a.tap(b.name) and wait(lambda: "Battery low, 9%" in a.texts(), 10), a.texts())
+    # (A level of 0, "couldn't read it", showing nothing is a unit test: B's own sharing may send a real level here.)
+    a.sh("input keyevent 4")
+
+
 def sc_find_stay_put(r: Run):
     """1.7.5: opening Find on B asks B to stay put; B says yes; A sees it; B's phone sends fast until A leaves Find."""
     a, b = r.a, r.b
@@ -2381,6 +2394,7 @@ SCENARIOS = {
     "find_stay_put": sc_find_stay_put,
     "find_one_ring": sc_find_one_ring,
     "find_alert_resend": sc_find_alert_resend,
+    "friend_battery": sc_friend_battery,
     "find_walk_direction": sc_find_walk_direction,
     "chat_formatting": sc_chat_formatting,
     "offline_light_map": sc_offline_light_map,
@@ -2516,7 +2530,7 @@ AREAS = [
     (("BubbleColors",), ["chat_formatting", "messages_both_ways", "group_both_ways", "photo_over_internet"]),
     (("OfflineMaps", "SavedMapPairs", "OpenFreeMapHttp", "OfflineMapMath", "CitySave"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
-     ["improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find", "group_compass"]),
+     ["friend_battery", "improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find", "group_compass"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),
@@ -2526,6 +2540,7 @@ AREAS = [
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
      ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues",
       "at_a_gig"]),
+    (("FriendBattery", "ProfilePage"), ["friend_battery"]),
     (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways"]),
     (("PreciseDistance", "WifiAwareController", "CloseRange"), ["wifi_distance_off"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),
