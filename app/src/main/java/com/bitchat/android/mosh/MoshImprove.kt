@@ -109,7 +109,7 @@ object MoshImprove {
         try {
             val lines = prefs.improveUnsent.take(MAX_UNSENT)
             val code = runCatching { post(endpoint, batchBody(lines)) }
-                .onFailure { MoshMonitor.event(context, "improve_send_failed") }.getOrNull()
+                .onFailure { MoshMonitor.event(context, "improve_send_failed", e = it) }.getOrNull()
             onSent(prefs, lines, code, System.currentTimeMillis())
         } finally { sending = false }
     }
