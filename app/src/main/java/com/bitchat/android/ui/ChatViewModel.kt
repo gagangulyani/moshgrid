@@ -1149,7 +1149,31 @@ class ChatViewModel(
     }
 
     /** MoshGrid profile: block this person (their messages stop arriving). */
-    fun blockFriend(peerID: String) { privateChatManager.blockPeer(peerID, mesh) }
+    fun blockFriend(peerID: String, noiseKeyHex: String? = null, name: String? = null) {
+        privateChatManager.blockPeer(peerID, mesh)
+        // 1.8: also by their key's fingerprint (blockPeer only knows peers with a session in this run), and keep the
+        // name so Preferences > Blocked can list them for Unblock.
+        val fp = noiseKeyHex?.takeIf { it.isNotBlank() }
+            ?.let { ContactIdentityResolver.bytesFromHex(it) }?.let { ContactIdentityResolver.fingerprintHex(it) }
+            ?: return
+        if (!dataManager.isUserBlocked(fp)) dataManager.addBlockedUser(fp)
+        name?.takeIf { it.isNotBlank() }?.let { blockedNames.put(fp, it) }
+        blockedVersion.value++
+    }
+
+    private val blockedNames by lazy { com.bitchat.android.services.BlockedNames.of(getApplication()) }
+    /** Bumped on block/unblock so the Blocked list redraws. */
+    val blockedVersion = MutableStateFlow(0)
+
+    /** Blocked people for Preferences: fingerprint to name. */
+    fun blockedPeople(): List<Pair<String, String>> =
+        com.bitchat.android.services.BlockedNames.rows(dataManager.blockedUsers.toSet(), blockedNames.all())
+
+    fun unblock(fingerprint: String) {
+        dataManager.removeBlockedUser(fingerprint)
+        blockedNames.remove(fingerprint)
+        blockedVersion.value++
+    }
 
     /**
      * MoshGrid 1.8 "Clear chat": this chat's messages and their photos/voice notes go from this phone (late copies
@@ -1663,10 +1687,11 @@ class ChatViewModel(
         privateChatManager.clearAllPrivateChats()
         dataManager.clearAllData()
         conversationListPreferences.clearAll()
+        val blockedNamesCleared = runCatching { blockedNames.clear() }.getOrDefault(false)
         
         // Every stage that wipes data at rest reports here. The success message is a
         // security assurance, so it requires all of them, not just the conversation database.
-        var wipeComplete = moshWiped
+        var wipeComplete = moshWiped && blockedNamesCleared
 
         // Clear seen message store and MessageRouter outbox
         try {

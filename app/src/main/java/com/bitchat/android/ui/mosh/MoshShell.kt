@@ -258,7 +258,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             page == Page.LOCATION -> MoshPage("Location", { page = null }) { LocationPage() }
             page == Page.MAPS -> MoshPage("Offline maps", { page = null }) { OfflineMapsScreen() }
             page == Page.PROBLEMS -> MoshPage("Help improve MoshGrid", { page = null }) { ProblemsPage() }
-            page == Page.PREFERENCES -> MoshPage("Preferences", { page = null }) { PreferencesPage() }
+            page == Page.PREFERENCES -> MoshPage("Preferences", { page = null }) { PreferencesPage(chatViewModel) }
             page == Page.ANNOUNCEMENTS -> MoshPage("From MoshGrid", { page = null }) { AnnouncementsPage() }
             page == Page.REPORT -> MoshPage("Report a problem", { page = null }) { ReportPage() }
             page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage(onReport = { page = Page.REPORT }) }
@@ -361,7 +361,10 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 onFind = { profileOpen = null; closeChat(); goFind(peer, false) },
                 onRing = if (ownHelpOn) null else ringAction(peer)?.let { f -> { f(peer) } },
                 onSafetyCode = { safetyFor = peer },
-                onBlock = { chatViewModel.blockFriend(peer) },
+                onBlock = {
+                    val f = MoshRuntime.friends.friends().firstOrNull { it.peerID == peer }
+                    chatViewModel.blockFriend(peer, f?.noiseKeyHex, f?.displayName)
+                },
                 onRemoved = { profileOpen = null; closeChat() })
         }
     }
@@ -470,7 +473,7 @@ private fun YouSection(label: String, rows: @Composable () -> Unit) {
 
 /** Rings, read receipts and how MoshGrid looks (moved off the You page in 1.7.5). */
 @Composable
-private fun PreferencesPage() {
+private fun PreferencesPage(chatViewModel: ChatViewModel) {
     val prefs = MoshRuntime.prefs
     val cs = MaterialTheme.colorScheme
     var ring by remember { mutableStateOf(prefs.letFriendsRing) }
@@ -504,6 +507,32 @@ private fun PreferencesPage() {
             if (receipts) "Friends see when you've read their messages, and you see when they've read yours."
             else "Off: friends don't see when you've read their messages, and you don't see theirs.",
             receipts, onChange = { on -> prefs.readReceipts = on; receipts = on })
+        BlockedList(chatViewModel)
+    }
+}
+
+/** 1.8 (W5.4): people I blocked, each with Unblock. Unblocking doesn't make them a friend again. */
+@Composable
+private fun BlockedList(chatViewModel: ChatViewModel) {
+    val cs = MaterialTheme.colorScheme
+    val version by chatViewModel.blockedVersion.collectAsState()
+    val blocked = remember(version) { chatViewModel.blockedPeople() }
+    var asking by remember { mutableStateOf<Pair<String, String>?>(null) }
+    Text("Blocked", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp).semantics { heading() })
+    if (blocked.isEmpty()) Text("Nobody. Block someone from their profile.", fontSize = 14.sp, color = cs.onSurfaceVariant)
+    blocked.forEach { (fp, name) ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { asking = fp to name }, modifier = Modifier.heightIn(min = 48.dp)
+                .semantics { contentDescription = "Unblock $name" }) { Text("Unblock", fontWeight = FontWeight.SemiBold) }
+        }
+    }
+    asking?.let { (fp, name) ->
+        androidx.compose.material3.AlertDialog(onDismissRequest = { asking = null },
+            title = { Text("Unblock $name?") },
+            text = { Text("Their messages can reach you again. To be friends again, add each other again.") },
+            confirmButton = { TextButton(onClick = { asking = null; chatViewModel.unblock(fp) }) { Text("Unblock") } },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Cancel") } })
     }
 }
 

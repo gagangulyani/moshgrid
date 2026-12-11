@@ -650,6 +650,26 @@ def sc_remove_friend(r: Run):
     b.hook("mosh_help", action="cancel")
     befriend(r)
 
+def sc_block_and_unblock(r: Run):
+    """1.8 (W5.4). Destructive, restores friendship: A blocks B from B's profile; Preferences lists B under Blocked;
+    Unblock takes B off the list."""
+    a, b = r.a, r.b
+    try:
+        a.launch(); a.tab("Friends"); time.sleep(1.5)
+        a.tap(b.name); time.sleep(1)
+        r.check("A blocks B", a.tap(f"Block {b.name}") and a.tap("Block", last=True))
+        r.check("B is no longer A's friend", wait(lambda: not a.state_of(b).get("is_friend"), 15))
+        open_you_page(a, "Preferences")
+        a.sh("input swipe 500 1500 500 300 300"); time.sleep(1)
+        r.check("Preferences lists B under Blocked", b.name in a.texts() and f"Unblock {b.name}" in a.texts(), a.texts()[-8:])
+        r.check("A unblocks B", a.tap(f"Unblock {b.name}") and a.tap("Unblock", last=True))
+        time.sleep(1)
+        r.check("B is off the Blocked list", f"Unblock {b.name}" not in a.texts(), a.texts()[-8:])
+    finally:
+        a.sh("input keyevent 4")
+        befriend(r)
+
+
 def sc_wipe(r: Run):
     """Destructive: Erase everything with Help on sends a final cancel and clears MoshGrid data."""
     a, b = r.a, r.b
@@ -2496,6 +2516,7 @@ SCENARIOS = {
     "announcement": sc_announcement,
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
+    "block_and_unblock": sc_block_and_unblock,  # destructive, restores friendship
     "radios_off_never_block": sc_radios_off_never_block,
     "invite_picture_share": sc_invite_picture_share,
     "fallback_to_internet": sc_fallback_to_internet,
@@ -2638,6 +2659,7 @@ AREAS = [
       "added_back_before_name", "remove_friend", "friend_name_over_internet", "invite_picture_share"]),
     (("Broadcast",), ["broadcast_to_two", "message_friends"]),
     (("Announcement",), ["announcement"]),
+    (("BlockedNames", "ProfilePage", "PrivateChatManager", "DataManager"), ["block_and_unblock"]),
     (("Wipe", "Erase"), ["wipe"]),
     (("TurnOff", "BootCompleted", "MeshForegroundService", "BitchatApplication", "AppShutdown", "MainActivity"),
      ["turn_off_stays_off", "clean_stop_no_report"]),
