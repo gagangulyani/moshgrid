@@ -45,7 +45,9 @@ class BluetoothGattClientManager(
     private val bluetoothManager: BluetoothManager = 
         context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager.adapter
-    private val bleScanner: BluetoothLeScanner? = bluetoothAdapter?.bluetoothLeScanner
+    /** Android has none while Bluetooth is off, so keep asking until there is one (the app may start with it off). */
+    private var bleScanner: BluetoothLeScanner? = null
+        get() = field ?: bluetoothAdapter?.bluetoothLeScanner?.also { field = it }
 
     private fun isBleTransportEnabled(): Boolean {
         return try {
@@ -278,7 +280,7 @@ class BluetoothGattClientManager(
             lastScanStartTime = currentTime
             isCurrentlyScanning = true
             
-            bleScanner.startScan(scanFilters, powerManager.getScanSettings(), scanCallback)
+            bleScanner?.startScan(scanFilters, powerManager.getScanSettings(), scanCallback)
             Log.i(TAG, "BLE scan started")
         } catch (e: Exception) {
             Log.e(TAG, "Exception starting scan: ${e.message}")
@@ -296,7 +298,7 @@ class BluetoothGattClientManager(
         if (isCurrentlyScanning || force) {
             try {
                 scanCallback?.let {
-                    bleScanner.stopScan(it)
+                    bleScanner?.stopScan(it)
                     Log.i(TAG, "BLE scan stopped")
                 }
             } catch (e: Exception) {

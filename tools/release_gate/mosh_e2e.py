@@ -1535,8 +1535,10 @@ def sc_friend_battery(r: Run):
     level(9)
     try:
         time.sleep(3)
+        before = a.state_of(b).get("location_at") or 0
         b.hook("mosh_send", peer=a.peer_id, kind="location", battery="9")
-        r.check("A has B's location", wait(lambda: a.state_of(b).get("has_location"), 60))
+        # A newer one than A already had, not an old one left by an earlier scenario.
+        r.check("A has B's new location", wait(lambda: (a.state_of(b).get("location_at") or 0) > before, 60))
         a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List")
         r.check("Find's list shows B's low battery", wait(lambda: any("battery low, 9%" in t for t in a.texts()), 30), a.texts())
         a.tab("People"); time.sleep(1.5)
@@ -2051,7 +2053,8 @@ def sc_message_friends(r: Run):
     tx = a.texts()
     r.check("only Ben ticked", n == 1 and f"Message to {b.name}" in tx and f"Send to {b.name}" in tx, (n, tx[-12:]))
     type_broadcast(a, only)
-    a.tap(f"Send to {b.name}"); time.sleep(3)
+    a.tap(f"Send to {b.name}")
+    r.check("Ben's phone has the plain message", wait(lambda: b.hook("dm_has", contains=only).get("has") is True, 60))
     got = wait(lambda: (lambda ns: ns if has_text([t for t, _ in ns], only) else None)(chat_nodes(b, a)), 60, 10)
     r.check("Ben gets a plain message (no Broadcast label)", got and not same_bubble(got, only, "Broadcast", other_below=False),
             [t for t, _ in (got or [])][-10:])
@@ -2471,6 +2474,26 @@ def sc_bluetooth_rejoin(r: Run):
         r.relay.start()
 
 
+def sc_bluetooth_off_at_start(r: Run):
+    """1.8: the app starts while Bluetooth is off; turning it on later must bring the friend back over Bluetooth
+    (the scanner and advertiser were looked up once at start, so the mesh stayed dead until a restart)."""
+    a, b = r.a, r.b
+
+    def order():
+        return a.hook("route_state", peer=b.peer_id).get("order", [])
+    if not wait(lambda: order()[:1] == ["BLUETOOTH"], 120, 5):
+        r.skip("bluetooth off at start", f"no Bluetooth link between these devices: {order()}")
+        return
+    try:
+        a.bluetooth(False); time.sleep(3)
+        a.sh("am force-stop com.moshgrid.android"); a.launch(8)
+        r.check("no Bluetooth path while it is off", "BLUETOOTH" not in order(), order())
+        a.bluetooth(True)
+        r.check("B is back over Bluetooth without restarting the app", wait(lambda: order()[:1] == ["BLUETOOTH"], 120, 3), order())
+    finally:
+        a.bluetooth(True)
+
+
 def sc_internet_not_answering(r: Run):
     """1.8: the relay stays connected but never answers. While A still thinks the internet works, a message to B
     (in Bluetooth range) goes over Bluetooth first and arrives within ~10 s (W1.1 path rule). Then the Network
@@ -2724,6 +2747,7 @@ SCENARIOS = {
     "delete_before_message": sc_delete_before_message,
     "internet_not_answering": sc_internet_not_answering,
     "bluetooth_rejoin": sc_bluetooth_rejoin,
+    "bluetooth_off_at_start": sc_bluetooth_off_at_start,
     "turn_off_stays_off": sc_turn_off_stays_off,
     "at_a_gig": sc_at_a_gig,
     "wake_on_contact": sc_wake_on_contact,
@@ -2851,7 +2875,7 @@ AREAS = [
     (("MessageDeletes", "DeleteOutbox", "DeleteStore", "DeletedMessage", "MessageDelete", "ConversationRepository"),
      ["delete_for_everyone", "delete_before_message", "deleted_reply_quote"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
-     ["messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues",
+     ["bluetooth_rejoin", "bluetooth_off_at_start", "messages_both_ways", "radios_off_never_block", "friend_phone_dies", "back_to_bluetooth", "no_signal_queues",
       "at_a_gig", "wake_on_contact"]),
     (("FriendBattery", "ProfilePage"), ["friend_battery"]),
     (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways", "wake_on_contact"]),
