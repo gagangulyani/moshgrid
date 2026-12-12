@@ -36,7 +36,7 @@ fun MessageInfo(message: BitchatMessage, name: String) {
     val cs = MaterialTheme.colorScheme
     val failed = message.deliveryStatus is DeliveryStatus.Failed
     Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MessageStatusTimes.steps(message.id, message.timestamp.time).forEach { step ->
+        MessageStatusTimes.steps(message.id, message.timestamp.time, message.deliveryStatus).forEach { step ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val label = when {
                     step.label == "Reached their phone" -> "Reached $name's phone"

@@ -38,11 +38,14 @@ object MessageStatusTimes {
         if (firstConfirmation && confirming) runCatching { onConfirmed?.invoke(id) }
     }
 
-    fun steps(id: String, sentAtMs: Long): List<StatusStep> {
+    /** [stored] is the message's saved status: after a restart it is all that is left. */
+    fun steps(id: String, sentAtMs: Long, stored: DeliveryStatus? = null): List<StatusStep> {
         val t = times[id]
+        val readAt = t?.readAt ?: (stored as? DeliveryStatus.Read)?.at?.time
+        val deliveredAt = t?.deliveredAt ?: (stored as? DeliveryStatus.Delivered)?.at?.time
         return listOfNotNull(
-            t?.readAt?.let { StatusStep("Seen", it) },
-            t?.deliveredAt?.let { StatusStep("Reached their phone", it) },
+            readAt?.let { StatusStep("Seen", it) },
+            deliveredAt?.let { StatusStep("Reached their phone", it) },
             StatusStep("Sent", sentAtMs),
         )
     }

@@ -27,6 +27,13 @@ class MessageStatusTimesTest {
         assertNull(MessageStatusTimes.via("m2"))
     }
 
+    @Test fun after_a_restart_the_saved_status_still_shows() {
+        val seen = MessageStatusTimes.steps("m3", sentAtMs = 50, stored = DeliveryStatus.Read("p", Date(200)))
+        assertEquals(listOf(StatusStep("Seen", 200), StatusStep("Sent", 50)), seen)
+        val reached = MessageStatusTimes.steps("m4", sentAtMs = 50, stored = DeliveryStatus.Delivered("p", Date(100)))
+        assertEquals(listOf(StatusStep("Reached their phone", 100), StatusStep("Sent", 50)), reached)
+    }
+
     @Test fun onConfirmed_fires_once_on_first_delivered() {
         val got = mutableListOf<String>()
         MessageStatusTimes.onConfirmed = { got += it }
