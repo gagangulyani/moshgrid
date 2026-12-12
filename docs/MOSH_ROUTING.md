@@ -125,6 +125,17 @@ acked; over the internet every copy is acked too, at most once a minute per mess
   handshake and retries it with backoff 5 s, 15 s, 30 s, 60 s (then every 60 s). A new message or
   the friend reappearing retries at once; an established session clears the backoff.
 
+- **A message with no session to open it** (1.8). After a friend drops out of range we remove their
+  session (`PEER_DISCONNECT_GRACE_MS`), while their phone may keep its own. What they then send can't be
+  opened, so we ask for a new session at once, and their router resends what is waiting when it is up
+  (about 5-6 s in all on two emulators; before, 27-75 s or more). Encrypted packets are not signed, so we ask
+  only for peers with a verified announcement, at most once per 10 s per peer across Bluetooth and Wi-Fi
+  Aware (`CrossTransportNoise.tryAskForSession`); for those 10 s, other packets that can't be opened (still
+  sealed with the old session) are ignored and don't count toward a reset. Three failures in a row with a
+  session up still reset it.
+- **Bluetooth off when the app starts** (1.8): Android has no scanner or advertiser then, so both are
+  looked up again until there is one, and the mesh starts when the radio comes on.
+
 ## Network page
 
 Each friend shows the first path a message would take now: "nearby (Wi-Fi Aware)", "nearby (Bluetooth)",
