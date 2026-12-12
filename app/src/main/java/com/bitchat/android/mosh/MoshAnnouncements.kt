@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Announcements at runtime (1.6): read from MoshGrid's own relay, shown once (notification + a card on Chats),
+ * Announcements at runtime (1.6): read from MoshGrid's own relay, shown once (notification + a dot on the bell),
  * and passed on over Bluetooth to nearby MoshGrid phones. Rules and checks: [Announcements].
  */
 object MoshAnnouncements {
@@ -30,11 +30,11 @@ object MoshAnnouncements {
     @Volatile var makerKey: String = com.bitchat.android.BuildConfig.MAKER_PUBKEY
 
     private val _current = MutableStateFlow<Announcements.Announcement?>(null)
-    /** The newest announcement not dismissed yet: the card on Chats. */
+    /** The newest announcement not opened yet: lights the bell on Chats. */
     val current: StateFlow<Announcements.Announcement?> = _current.asStateFlow()
 
     private val _history = MutableStateFlow<List<Announcements.Announcement>>(emptyList())
-    /** Every announcement this phone got, newest first: "From MoshGrid" in Chats (1.7.5). */
+    /** Every announcement this phone got, newest first: "From MoshGrid" on the Notifications page. */
     val history: StateFlow<List<Announcements.Announcement>> = _history.asStateFlow()
     @Volatile private var historyLoaded = false
 

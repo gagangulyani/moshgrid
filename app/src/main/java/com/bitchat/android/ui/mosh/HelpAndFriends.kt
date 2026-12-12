@@ -288,7 +288,7 @@ internal fun helpStatus(routes: Map<String, com.bitchat.android.mosh.MoshRoute>,
         if (missed.isNotEmpty()) add("Not reachable right now: " + missed.joinToString { name(it) })
     }
     return when {
-        sent.isNotEmpty() -> HelpStatus("Help sent", lines, true)
+        sent.isNotEmpty() -> HelpStatus("Alert sent", lines, true)
         waiting.isNotEmpty() -> HelpStatus("Not sent yet: no signal and no friend nearby.", lines, false)
         else -> HelpStatus("Not sent yet: no friend nearby and no internet.", lines, false)
     }

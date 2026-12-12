@@ -9,14 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -31,8 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
@@ -146,7 +142,7 @@ private suspend fun historyRows(book: BroadcastBook): List<Pair<BroadcastBook.Br
     return list.map { b -> b to broadcastMeta(b, time.format(Date(b.sentAtMs))) { live[it] ?: stored[it] } }
 }
 
-/** B1: the recipients strip, my earlier broadcasts with how many got each, a note, and the message field. */
+/** B1: who gets it, my earlier ones with how many got each, and the same message box as in a chat. */
 @Composable
 fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, sending: Boolean, notice: String?, version: Int,
                     onDraft: (String) -> Unit, onBack: () -> Unit, onChange: () -> Unit, onSend: () -> Unit) {
@@ -163,32 +159,18 @@ fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, s
     }
 
     Column(Modifier.fillMaxSize().background(cs.background).imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
-            Box(Modifier.size(42.dp).clip(CircleShape).background(MoshColors.Amber), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Campaign, null, tint = Color.Black, modifier = Modifier.size(22.dp))
-            }
             Column(Modifier.weight(1f)) {
-                Text("Broadcast", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, modifier = Modifier.semantics { heading() })
-                Text("To $n of ${friends.size} friends", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = amberText())
+                Text("Message everyone", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, modifier = Modifier.semantics { heading() })
+                Text(when (n) { 0 -> "Nobody ticked"; 1 -> "To ${chosen[0].displayName}"; friends.size -> "To all $n friends"; else -> "To $n of ${friends.size} friends" },
+                    fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        // Who gets it: a few faces, the names, and Change.
-        Row(Modifier.padding(horizontal = 12.dp).padding(top = 8.dp).fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(20.dp))
-            .background(cs.surface).clickable(role = Role.Button, onClickLabel = "Change who gets it", onClick = onChange)
-            .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.widthIn(min = 32.dp)) {
-                chosen.take(5).forEachIndexed { i, f ->
-                    Box(Modifier.offset(x = (i * 24).dp)) { MoshAvatar(f.displayName, f.peerID, 32.dp) }
-                }
+            androidx.compose.material3.TextButton(onClick = onChange, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Change", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
             }
-            Spacer(Modifier.size(((minOf(n, 5).coerceAtLeast(1) - 1) * 24 + 10).dp))
-            Text(if (n == 0) "Nobody ticked" else chosen.joinToString { it.displayName }, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("Change", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp))
         }
         // My earlier broadcasts, newest at the bottom like a chat.
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true,
@@ -204,40 +186,30 @@ fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, s
                 }
             }
         }
-        Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(cs.surface)
-            .padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Outlined.Info, null, tint = MoshColors.Amber, modifier = Modifier.padding(top = 2.dp).size(18.dp))
-            Text("Each friend gets this in their own chat with you. They see it's a broadcast, not who else got it.",
-                fontSize = 14.sp, color = cs.onSurfaceVariant)
-        }
-        Column(Modifier.padding(horizontal = 12.dp).padding(top = 10.dp, bottom = 18.dp).navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val one = chosen.singleOrNull()?.displayName
-            val label = if (one != null) "Message to $one" else "Message to $n friends"
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = amberText())
-            BasicTextField(draft, onDraft, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp).semantics { contentDescription = label },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, color = cs.onSurface), minLines = 3, maxLines = 5,
-                cursorBrush = SolidColor(MoshColors.Amber),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.surface)
-                        .border(2.dp, MoshColors.Amber, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        if (draft.isEmpty()) Text("e.g. Leaving at 11, meet at the gate", fontSize = 17.sp, color = cs.onSurfaceVariant)
-                        inner()
-                    }
-                })
-            if (notice != null) {
-                Text(notice, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Text("Each friend gets it as a private message", fontSize = 14.sp, color = cs.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        if (notice != null) Text(notice, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.error,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
+        // The same box as in a chat: one line that grows, and a round send button.
+        val to = if (n == 1) chosen[0].displayName else "$n friends"
+        val rowHeight = com.bitchat.android.ui.ComposerMetrics.rowHeight
+        val style = com.bitchat.android.ui.ComposerMetrics.textStyle(cs.onSurface)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f).heightIn(min = rowHeight).clip(RoundedCornerShape(24.dp)).background(cs.surface)
+                .padding(horizontal = 18.dp, vertical = (rowHeight - com.bitchat.android.ui.ComposerMetrics.line) / 2), contentAlignment = Alignment.CenterStart) {
+                if (draft.isEmpty()) Text("Message", style = style, color = cs.onSurfaceVariant)
+                BasicTextField(draft, onDraft, textStyle = style, cursorBrush = SolidColor(cs.primary), maxLines = 5,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message to $to" })
             }
             val canSend = draft.isNotBlank() && n > 0 && !sending
-            Row(Modifier.fillMaxWidth().height(56.dp).clip(MoshShapes.Pill)
-                .background(if (canSend) MoshColors.Amber else MoshColors.Amber.copy(alpha = 0.35f))
-                .clickable(enabled = canSend, role = Role.Button, onClick = onSend),
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.Black, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(if (one != null) "Send to $one" else "Send to $n friends", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            Box(Modifier.height(rowHeight), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) cs.primary else cs.surface)
+                    .clickable(enabled = canSend, role = Role.Button, onClick = onSend).semantics { contentDescription = "Send to $to" },
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.Send, null, tint = if (canSend) cs.onPrimary else cs.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                }
             }
         }
     }

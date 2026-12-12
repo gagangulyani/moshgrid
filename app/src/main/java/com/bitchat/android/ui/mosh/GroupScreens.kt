@@ -1,5 +1,8 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Edit
 import com.bitchat.android.ui.swipeToReply
 import kotlinx.coroutines.launch
 
@@ -151,7 +154,7 @@ private fun NameField(value: String, placeholder: String, onChange: (String) -> 
 
 /** Make a group: a name, then tick friends. Everyone in it must have added you back. */
 @Composable
-fun NewGroupScreen(myName: String, onBack: () -> Unit, onCreated: (String) -> Unit) {
+fun NewGroupScreen(myName: String, onBack: () -> Unit, onAddFriend: () -> Unit, onCreated: (String) -> Unit) {
     val friends = remember { pickableFriends() }
     var name by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(setOf<String>()) }
@@ -160,11 +163,19 @@ fun NewGroupScreen(myName: String, onBack: () -> Unit, onCreated: (String) -> Un
     androidx.activity.compose.BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         GroupTopBar(onBack) { Text("New group", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+        if (friends.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Add friends first", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("A group is made of friends who added you back.", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                PillButton("Add a friend", primary = true, icon = Icons.Outlined.PersonAdd, onClick = onAddFriend)
+            }
+            return@Column
+        }
         LazyColumn(Modifier.weight(1f)) {
             item { NameField(name, "Group name", { name = it }, Modifier.padding(horizontal = 16.dp)) }
             item {
-                Text(if (friends.isEmpty()) "Add friends first. Only friends who added you back can be in a group."
-                    else "Who's in it? ${picked.size} of up to $max picked.",
+                Text("Who's in it? ${picked.size} of up to $max picked.",
                     fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
             }
@@ -289,7 +300,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 ))
             }
         }
-        if (g.muted) Text("Notifications are muted for this group. Help alerts still ring.", fontSize = 13.sp,
+        if (g.muted) Text("Notifications are muted for this group. Alerts still ring.", fontSize = 13.sp,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
         GroupRingStatus(groupId)
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -552,7 +563,7 @@ private fun Ticks(d: GroupDelivery, size: Int = 16) {
         GroupDelivery.WAITING -> Triple(Icons.Filled.Schedule, cs.onSurfaceVariant, "Waiting to send")
         GroupDelivery.SENT -> Triple(Icons.Filled.Done, cs.onSurfaceVariant, "Sent")
         GroupDelivery.DELIVERED -> Triple(Icons.Filled.DoneAll, cs.onSurfaceVariant, "Delivered to everyone")
-        GroupDelivery.READ -> Triple(Icons.Filled.DoneAll, MoshColors.Cyan, "Read by everyone")
+        GroupDelivery.READ -> Triple(Icons.Filled.DoneAll, cs.primary, "Read by everyone")
     }
     Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(size.dp))
 }
@@ -608,7 +619,7 @@ private fun ReceiptSheet(g: Group, m: StoredGroupMessage, onDismiss: () -> Unit)
 
 /** Group info: members (with Find for friends), and for the creator renaming and adding or removing people. */
 @Composable
-fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Unit, onDeleted: () -> Unit, startAdding: Boolean = false) {
+fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Unit, onDeleted: () -> Unit, onProfile: (String) -> Unit, startAdding: Boolean = false) {
     val groups by MoshGroups.store.groups.collectAsState()
     val g = groups.firstOrNull { it.id == groupId } ?: run { LaunchedEffect(Unit) { onDeleted() }; return }
     val me = MoshGroups.myKeyHex()
@@ -658,11 +669,12 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
                     Text("${g.roster.members.size} people · made by " +
                         (if (g.roster.creatorKeyHex == me) "you" else g.roster.members.firstOrNull { it.noiseKeyHex == g.roster.creatorKeyHex }?.name ?: "a friend"),
                         fontSize = 14.sp, color = cs.onSurfaceVariant)
-                    if (isCreator) TextButton(onClick = { renaming = true }) { Text("Rename", color = cs.primary, fontWeight = FontWeight.Bold) }
+                    if (isCreator) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillButton("Rename", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.Edit) { renaming = true }
+                        if (g.roster.members.size < MoshCodec.MAX_GROUP_MEMBERS)
+                            PillButton("Add people", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.PersonAdd) { adding = true }
+                    }
                 }
-            }
-            if (isCreator && g.roster.members.size < MoshCodec.MAX_GROUP_MEMBERS) item {
-                MoshActionRow("Add people", "Friends who added you back", Icons.Outlined.PersonAdd) { adding = true }
             }
             items(g.roster.members.sortedBy { it.noiseKeyHex != me }, key = { it.noiseKeyHex }) { m ->
                 val friend = friends.firstOrNull { it.noiseKeyHex == m.noiseKeyHex }
@@ -672,23 +684,32 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
                     friend != null -> if (m.noiseKeyHex == g.roster.creatorKeyHex) "Friend · made the group" else "Friend"
                     else -> "Not your friend · added by " + (g.roster.members.firstOrNull { it.noiseKeyHex == g.roster.creatorKeyHex }?.name ?: "the creator")
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MoshAvatar(m.name, m.noiseKeyHex, 44.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(if (m.noiseKeyHex == me) "You" else m.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(line, fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1)
-                    }
-                    if (friend != null && friend.status == FriendStatus.FRIEND && m.noiseKeyHex !in g.left) {
-                        Box(Modifier.heightIn(min = 40.dp).clip(MoshShapes.Pill).background(cs.primary.copy(alpha = 0.16f))
-                            .clickable { onFind(friend.peerID) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                            Text("Find", color = cs.primary, fontWeight = FontWeight.Bold)
+                var menu by remember { mutableStateOf(false) }
+                val mayRemove = isCreator && m.noiseKeyHex != me
+                val tap: (() -> Unit)? = when { mayRemove -> ({ menu = true }); friend != null -> ({ onProfile(friend.peerID) }); else -> null }
+                Box {
+                    Row(Modifier.fillMaxWidth().then(if (tap != null) Modifier.clickable(role = Role.Button, onClick = tap) else Modifier)
+                        .heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MoshAvatar(m.name, m.noiseKeyHex, 44.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(if (m.noiseKeyHex == me) "You" else m.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(line, fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        if (friend != null && friend.status == FriendStatus.FRIEND && m.noiseKeyHex !in g.left)
+                            TextButton(onClick = { onFind(friend.peerID) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Find ${m.name}" }) {
+                                Text("Find", color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            }
                     }
-                    if (isCreator && m.noiseKeyHex != me) {
-                        TextButton(onClick = { removing = m }) { Text("Remove", color = cs.error) }
+                    Box(Modifier.align(Alignment.BottomStart).padding(start = 76.dp)) {
+                        MoshMenu(menu, { menu = false }, listOfNotNull(
+                            friend?.let { f -> MenuEntry("See profile", Icons.Outlined.Person) { onProfile(f.peerID) } },
+                            MenuEntry("Remove from group", Icons.Outlined.PersonRemove, danger = true) { removing = m }))
                     }
                 }
+            }
+            if (isCreator) item {
+                Text("Tap someone for their profile, or to remove them.", fontSize = 14.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             }
             item {
                 Spacer(Modifier.height(16.dp))

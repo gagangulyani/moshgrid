@@ -196,11 +196,13 @@ internal fun tightScreen(): Boolean {
 @Composable
 internal fun NoticesBell(notices: List<Notices.Notice>, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    // A note from MoshGrid's maker not opened yet also lights the bell: it has no place on Chats any more.
+    val news = com.bitchat.android.mosh.MoshAnnouncements.current.collectAsState().value != null
     Box {
         IconButton(onClick = onClick, modifier = Modifier.size(48.dp).semantics {
-            contentDescription = if (notices.isEmpty()) "Notifications" else "Notifications, ${notices.size} need you"
+            contentDescription = if (notices.isNotEmpty()) "Notifications, ${notices.size} need you" else if (news) "Notifications, news from MoshGrid" else "Notifications"
         }) { Icon(Icons.Outlined.Notifications, contentDescription = null) }
-        if (notices.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 11.dp).size(10.dp).clip(CircleShape)
+        if (notices.isNotEmpty() || news) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 11.dp).size(10.dp).clip(CircleShape)
             .background(when {
                 notices.any { it.level == Notices.Level.HELP } -> MoshColors.Red
                 notices.any { it.level == Notices.Level.WARN } -> MoshColors.Amber
@@ -225,7 +227,9 @@ internal fun NoticesPage(notices: List<Notices.Notice>, onAnnouncements: () -> U
         Spacer(Modifier.height(8.dp))
         Box(Modifier.padding(horizontal = 16.dp)) {
             Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
-                MoshActionRow("From MoshGrid", "News and messages from the maker", Icons.Outlined.Campaign, onAnnouncements)
+                val newest = com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState().value.firstOrNull()
+                MoshActionRow("From MoshGrid", newest?.let { com.bitchat.android.mosh.MessageMarkup.preview(it.text).lineSequence().first() } ?: "News from the people who make it",
+                    Icons.Outlined.Campaign, onAnnouncements)
             }
         }
         // Switches only this phone's maker has. No app can read or ask for them, so the steps stay here to look up.

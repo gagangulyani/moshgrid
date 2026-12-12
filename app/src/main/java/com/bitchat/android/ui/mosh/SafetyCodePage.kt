@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -82,11 +81,11 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
             }
             true -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Filled.Check, null, tint = cs.primary)
-                Text("Good. It's really $name. Messages and Help between you can't be read or faked by anyone else.", fontSize = 15.sp)
+                Text("Good. It's really $name. Messages and Alerts between you can't be read or faked by anyone else.", fontSize = 15.sp)
             }
             false -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Outlined.WarningAmber, null, tint = MoshColors.Amber)
+                    Icon(Icons.Outlined.WarningAmber, null, tint = amberText())
                     Text("Someone may be pretending to be $name. Remove them, then add each other again by scanning codes in person.",
                         fontSize = 15.sp)
                 }

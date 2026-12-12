@@ -4,14 +4,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.border
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.provider.ContactsContract
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,10 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -70,8 +63,6 @@ private suspend fun myInviteUrl(context: Context, fresh: Boolean = false): Pair<
     myLinkOrToast(context, fresh)?.let { it.url() to it.name }
 
 /** The message to send. Off the main thread. */
-private suspend fun myInviteMessage(context: Context): String? =
-    myInviteUrl(context)?.let { inviteText(it.first) }
 
 /**
  * Opens the share sheet with my invite link and a picture of it as a code (setup's last step, Add a friend, My code).
@@ -102,7 +93,7 @@ private suspend fun myLinkOrToast(context: Context, fresh: Boolean = false): Inv
 }
 
 /** What the invite buttons do: share my link (+ a picture of it), text it to one contact, copy it, make a new one. */
-internal class InviteActions(val share: () -> Unit, val textContact: () -> Unit, val renew: () -> Unit, val copy: () -> Unit = {})
+internal class InviteActions(val share: () -> Unit, val renew: () -> Unit, val copy: () -> Unit = {})
 
 /** What "Share MoshGrid" sends: where to get the app. Nothing about me, and nobody is added (1.8.1). */
 internal const val SHARE_APP_TEXT =
@@ -114,20 +105,11 @@ internal fun shareMoshGrid(context: Context) {
         .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it) }
 }
 
-/**
- * The invite buttons' actions, and the contact dialog they open. Contacts never leave the phone.
- * (Requests live on the People tab; "Stop old links" on What friends can see.)
- */
+/** The invite buttons' actions. Requests live on Friends. */
 @Composable
 internal fun rememberInviteActions(): InviteActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var contact by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val uri = res.data?.data
-        if (res.resultCode == Activity.RESULT_OK && uri != null) contact = readPhone(context, uri)
-    }
-    contact?.let { (name, number) -> ContactInviteDialog(name, number, scope) { contact = null } }
     var askNew by remember { mutableStateOf(false) }
     if (askNew) AlertDialog(
         onDismissRequest = { askNew = false },
@@ -136,13 +118,9 @@ internal fun rememberInviteActions(): InviteActions {
         confirmButton = { TextButton(onClick = { askNew = false; scope.launch { shareMyInvite(context, fresh = true) } }) { Text("Make and share") } },
         dismissButton = { TextButton(onClick = { askNew = false }) { Text("Cancel") } },
     )
-    return remember(context, scope, pickContact) {
+    return remember(context, scope) {
         InviteActions(
             share = { scope.launch { shareMyInvite(context) } },
-            textContact = {
-                runCatching { pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
-                    .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("contact_pick_failed", it); Toast.makeText(context, "No contacts app found.", Toast.LENGTH_SHORT).show() }
-            },
             renew = { askNew = true },
             copy = { scope.launch {
                 val (url, _) = myInviteUrl(context) ?: return@launch
@@ -164,7 +142,7 @@ internal fun InviteLinkNote(internetOn: Boolean, onNewLink: () -> Unit) {
 }
 
 /**
- * "Not together yet?" card: share my invite link to any app, or pick one contact and text it to them.
+ * "Not together yet?" card: share my invite link to any app.
  * Only the legacy VerificationSheet (bitchat UI) still shows it; MoshGrid's Add a friend has the buttons on My code.
  */
 @Composable
@@ -172,73 +150,7 @@ fun InviteCard() {
     val invite = rememberInviteActions()
     AddCard(Icons.Outlined.Link, "Not together yet?", "They install MoshGrid, tap your link, you accept.") {
         PillButton("Send invite link", primary = true, icon = Icons.Outlined.Share, onClick = invite.share)
-        PillButton("Text a contact", primary = false, icon = Icons.Outlined.Sms, onClick = invite.textContact)
         InviteLinkNote(MoshRuntime.prefs.internet, invite.renew)
-    }
-}
-
-/** "Text a contact": the picked contact's number gets my invite by text message, WhatsApp or another app. */
-@Composable
-private fun ContactInviteDialog(name: String, number: String, scope: kotlinx.coroutines.CoroutineScope, onDone: () -> Unit) {
-    // [scope] outlives the dialog: the send runs after the dialog is gone.
-    val context = LocalContext.current
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text("Invite $name") },
-        text = { Text("Your invite link goes in a message to $number. MoshGrid doesn't keep or send your contacts anywhere.") },
-        confirmButton = {
-            TextButton(onClick = {
-                onDone()
-                scope.launch {
-                    val text = myInviteMessage(context) ?: return@launch
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))
-                            .putExtra("sms_body", text))
-                    }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it); Toast.makeText(context, "No messaging app found.", Toast.LENGTH_SHORT).show() }
-                }
-            }) { Text("Text message") }
-        },
-        dismissButton = {
-            TextButton(onClick = {
-                onDone()
-                scope.launch {
-                    val text = myInviteMessage(context) ?: return@launch
-                    val digits = number.filter { it.isDigit() }
-                    // WhatsApp's link needs the full international number; otherwise let the person choose the app.
-                    val intent = if (number.trim().startsWith("+") && digits.length >= 8)
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits?text=" + Uri.encode(text)))
-                    else Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send your invite")
-                    runCatching { context.startActivity(intent) }.onFailure {
-                        com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it)
-                        Toast.makeText(context, "No app found to send it with.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }) { Text("WhatsApp or other") }
-        },
-    )
-}
-
-/** "Stop my old invite links now", on What friends can see. */
-@Composable
-fun StopOldLinksButton() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var askNew by remember { mutableStateOf(false) }
-    Text("Stop my old invite links now", fontSize = 15.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold,
-        modifier = Modifier.clip(MoshShapes.Pill).clickable(role = Role.Button) { askNew = true }.heightIn(min = 44.dp).padding(vertical = 12.dp))
-    if (askNew) {
-        AlertDialog(
-            onDismissRequest = { askNew = false },
-            title = { Text("Stop old links working?") },
-            text = { Text("Links you already sent stop working. Use this if a link went somewhere it shouldn't. Friends you already have stay friends.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    askNew = false
-                    scope.launch { if (myLinkOrToast(context, fresh = true) != null) Toast.makeText(context, "Old links no longer work.", Toast.LENGTH_SHORT).show() }
-                }) { Text("Stop old links") }
-            },
-            dismissButton = { TextButton(onClick = { askNew = false }) { Text("Cancel") } },
-        )
     }
 }
 
@@ -336,14 +248,6 @@ internal fun friendAddedHaptic(view: android.view.View) {
     scanHaptic(view)
     view.postDelayed({ scanHaptic(view) }, 120)
 }
-
-/** The tapped contact's name and number, read through the picker's one-off grant (no contacts permission). */
-private fun readPhone(context: Context, uri: Uri): Pair<String, String>? = runCatching {
-    context.contentResolver.query(uri, arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-        ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)?.use { c ->
-        if (!c.moveToFirst()) null else (c.getString(0) ?: "them") to (c.getString(1) ?: return@use null)
-    }
-}.getOrNull()
 
 /**
  * "Paste invite": reads the clipboard once, only on this tap (never silently), for a friend's invite

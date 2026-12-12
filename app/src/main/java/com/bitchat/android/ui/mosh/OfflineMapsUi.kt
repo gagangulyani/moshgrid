@@ -45,7 +45,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bitchat.android.mosh.CitySave
 import com.bitchat.android.mosh.GeoBox
-import com.bitchat.android.mosh.contains
 import com.bitchat.android.mosh.sizeKm
 import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.mosh.OfflineMapMath
@@ -114,7 +113,7 @@ fun OfflineMapsScreen() {
             Text(if (internet) "Move and zoom the map to the place you need, then save it. Saving tells OpenFreeMap your internet address and the area; the map then stays on this phone and works with no signal."
                 else "Saved maps work with Internet off. Turn it on in Network to save more.",
                 fontSize = 13.sp, color = cs.onSurfaceVariant)
-            error?.let { Text(it, fontSize = 14.sp, color = MoshColors.Red) }
+            error?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error) }
             if (maps.isEmpty()) Text("No saved maps yet.", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             val nextParts = CitySave.nextParts(maps)
             maps.forEach { m ->

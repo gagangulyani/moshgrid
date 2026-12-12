@@ -42,28 +42,28 @@ class AddFriendPageTest {
         .around(compose)
 
     private var shared = 0
-    private var texted = 0
+    private var copied = 0
     private var renewed = 0
 
     private fun show(internetOn: Boolean = true) = compose.setContent {
         MyCodeTab(code = "moshgrid://verify?n=Priya", name = "Priya", internetOn = internetOn,
-            invite = InviteActions(share = { shared++ }, textContact = { texted++ }, renew = { renewed++ }),
-            onWhatShared = {}, onSocials = {})
+            invite = InviteActions(share = { shared++ }, renew = { renewed++ }, copy = { copied++ }),
+            onWhatShared = {})
     }
 
-    @Test fun `share invite link is on the page, above my code`() {
+    @Test fun `my code comes first, then the link to send`() {
         show()
-        val share = compose.onNodeWithText("Share invite link").assertIsDisplayed()
-        val qr = compose.onNodeWithContentDescription("Your friend code")
-        assertTrue(share.getUnclippedBoundsInRoot().bottom <= qr.getUnclippedBoundsInRoot().top)
-        share.performClick()
+        val share = compose.onNodeWithText("Share invite link")
+        val qr = compose.onNodeWithContentDescription("Your friend code").assertIsDisplayed()
+        assertTrue(qr.getUnclippedBoundsInRoot().bottom <= share.getUnclippedBoundsInRoot().top)
+        share.performScrollTo().performClick()
         assertEquals(1, shared)
     }
 
-    @Test fun `text a contact is on the same page`() {
+    @Test fun `the link can be copied for pasting in a chat`() {
         show()
-        compose.onNodeWithText("Text a contact").performScrollTo().performClick()
-        assertEquals(1, texted)
+        compose.onNodeWithText("Copy link").performScrollTo().performClick()
+        assertEquals(1, copied)
     }
 
     @Test fun `a new link is one visible button away`() {

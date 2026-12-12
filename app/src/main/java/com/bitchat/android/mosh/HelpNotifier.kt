@@ -28,7 +28,7 @@ object HelpNotifier {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return CHANNEL_ID
         val id = if (nm.isNotificationPolicyAccessGranted) CHANNEL_ID_DND else CHANNEL_ID
         if (nm.getNotificationChannel(id) != null) return id
-        val ch = NotificationChannel(id, "Help from friends", NotificationManager.IMPORTANCE_HIGH).apply {
+        val ch = NotificationChannel(id, "Alerts from friends", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "A friend asked for help"
             setBypassDnd(true)
             enableVibration(true)

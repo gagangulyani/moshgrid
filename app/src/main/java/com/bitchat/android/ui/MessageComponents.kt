@@ -1134,14 +1134,14 @@ private fun BubbleTextMessageLayout(
                                 Icon(
                                     imageVector = Icons.Outlined.Campaign,
                                     contentDescription = null,
-                                    tint = com.bitchat.android.ui.mosh.MoshColors.Amber,
+                                    tint = com.bitchat.android.ui.mosh.amberText(),
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
                                     text = broadcastLabel,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = com.bitchat.android.ui.mosh.MoshColors.Amber,
+                                    color = com.bitchat.android.ui.mosh.amberText(),
                                 )
                             }
                         }

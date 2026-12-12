@@ -335,7 +335,7 @@ private fun ScannedFriendSheet(qr: VerificationService.VerificationQR, onAdd: ()
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFE6FFB0)).padding(horizontal = 12.dp, vertical = 4.dp))
             Text("Add $who as a friend?", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
             Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surfaceVariant).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("You can find each other on the map", "Your Help alerts reach each other", "Chat over Bluetooth with no signal").forEach { l ->
+                listOf("You can find each other on the map", "Your Alerts reach each other", "Chat over Bluetooth with no signal").forEach { l ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Filled.Check, null, tint = cs.primary, modifier = Modifier.size(20.dp))
                         Text(l, fontSize = 15.sp)

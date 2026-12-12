@@ -393,7 +393,7 @@ def sc_no_signal_queues(r: Run):
     r.check("route is QUEUED, not sent", routes.get(b.peer_id) == "QUEUED", routes)
     open_help(a)
     tx = a.texts()
-    r.check("Help screen says waiting for signal", any("Waiting for signal" in t for t in tx) and "Help sent" not in tx,
+    r.check("Help screen says waiting for signal", any("Waiting for signal" in t for t in tx) and "Alert sent" not in tx,
             [t for t in tx if "sent" in t.lower() or "Waiting" in t])
     a.tap("Close")
     time.sleep(15)
@@ -853,17 +853,14 @@ def sc_invite_link(r: Run):
     r.check("B is asked to add A", wait(lambda: any(t.startswith(f"Add {a.name}") for t in b.texts()), 15), b.texts()[:12])
     b.tap("Send request")
     r.check("A is not friends until A accepts", not a.state_of(b).get("is_friend"))
-    for _ in range(3):  # leave the Friends page: there the request is a card, not a banner
+    for _ in range(3):
         a.sh("input keyevent 4")
         time.sleep(0.5)
-    a.launch()
-    a.tab("Chats")
     r.check("A's phone shows a notification for B's request",
             wait(lambda: f"{b.name} wants to add you" in a.sh("dumpsys notification --noredact"), 150, 10))
-    r.check("A gets B's request (banner)", wait(lambda: any("wants to add you" in t for t in (a.launch(2) or a.texts())), 150, 10))
+    a.launch(); a.tab("Friends")
+    r.check("A gets B's request on Friends", wait(lambda: f"Accept {b.name}" in a.texts() or "Accept" in a.texts(), 150, 10), a.texts()[:12])
     r.check("still not friends before Accept", not a.state_of(b).get("is_friend"))
-    a.tap("View")
-    time.sleep(1.5)
     r.check("Friends page shows the request card", any("Used your invite link" in t for t in a.texts()))
     a.tap("Accept")
     r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
@@ -924,7 +921,7 @@ def sc_friend_name_over_internet(r: Run):
 
 
 def sc_add_friend_invite(r: Run):
-    """1.8 Add a friend is one page: Share invite link above my code, Text a contact, Scan with paste; the link opens the share sheet."""
+    """1.8 Add a friend is one page: my code, then Share invite link and Copy link; Scan with paste; the link opens the share sheet."""
     p = r.a
     p.launch()
     p.tab("Friends")
@@ -935,7 +932,7 @@ def sc_add_friend_invite(r: Run):
     r.check("Add a friend opens", p.tap("Add a friend"))
     time.sleep(2)
     tx = p.texts()
-    r.check("one page: share, my code, tabs", all(x in tx for x in ("Share invite link", "Your friend code", "FRIEND CODE", "My code", "Scan")), tx[:16])
+    r.check("one page: share, my code, tabs", all(x in tx for x in ("Share invite link", "Your friend code", "My code", "Scan")), tx[:16])
     r.check("no together / not together chooser", not any(x in t for t in tx for x in ("Standing together", "Not together yet")), tx[:16])
     p.tap("Share invite link")
     sheet = lambda t: "Chooser" in t or "Resolver" in t or "intentresolver" in t.lower()
@@ -944,13 +941,13 @@ def sc_add_friend_invite(r: Run):
     r.check("invite link opens the share sheet", sheet(top), top)
     p.sh("input keyevent 4"); time.sleep(1)
     p.sh("input swipe 540 1600 540 600 300"); time.sleep(1)
-    r.check("Text a contact on the same page", "Text a contact" in p.texts(), p.texts()[:16])
+    r.check("the link can be copied and renewed", "Copy link" in p.texts() and "Make a new link" in p.texts(), p.texts()[:16])
     p.tap("Scan"); time.sleep(1.5)
     tx = p.texts()
     r.check("one scanner for every code", "Point at any MoshGrid code" in tx or "Camera not allowed" in tx, tx[:12])
-    if "Got a link? Paste it" not in tx:
+    if "Paste a link" not in tx:
         p.sh("input swipe 540 1600 540 600 300"); time.sleep(1); tx = p.texts()
-    r.check("Scan offers paste", "Got a link? Paste it" in tx, tx[:12])
+    r.check("Scan offers paste", "Paste a link" in tx, tx[:12])
     p.sh("input keyevent 4"); time.sleep(1.5)
     tx = p.texts()
     r.check("one Back returns to Friends", "Your friends" in tx and "Share invite link" not in tx, tx[:12])
@@ -975,7 +972,6 @@ def sc_add_friend_one_screen(r: Run):
     on_chats = lambda tx: "Search chats" in tx
     p.launch(); p.tab("Chats"); time.sleep(1)
     check("Chats button", p.tap("Add a friend", last=True), on_chats)
-    check("Chats menu", p.tap("More options") and p.tap("Add a friend", last=True), on_chats)
     p.tab("Find"); time.sleep(1.5)
     check("Find menu", p.tap("More options") and p.tap("Add a friend", last=True), lambda tx: "Find" in tx and "Search chats" not in tx)
     p.tab("Friends"); time.sleep(1)
@@ -1019,8 +1015,8 @@ def sc_added_in_person(r: Run):
     p.tab("Chats")
     time.sleep(2)
     tx = p.texts()
-    r.check("banner names who added me", any("Rhea" in t and "add you" in t for t in tx), tx[:12])
-    r.check("Friends opens from the banner", p.tap("View"))
+    r.check("no settings or request strip on Chats", "View" not in tx, tx[:12])
+    p.tab("Friends")
     time.sleep(2)
     tx = p.texts()
     r.check("request says they scanned my code", any("Scanned your code" in t for t in tx), tx[:16])
@@ -1043,7 +1039,7 @@ def sc_added_back_before_name(r: Run):
     r.check("nameless request created", res.get("requests", 0) >= 1, res)
     p.tab("Chats")
     time.sleep(2)
-    r.check("Friends opens from the banner", p.tap("View"))
+    p.tab("Friends")
     time.sleep(2)
     r.check("Add back is offered", p.tap("Add back"))
     confirm_bluetooth_add_back(r, p)
@@ -1060,7 +1056,7 @@ def sc_added_back_before_name(r: Run):
 
 
 def sc_chat_long_press(r: Run):
-    """Long-pressing a chat in Chats offers Clear chat, Delete chat and Remove friend, and Delete asks first."""
+    """Long-pressing a chat in Chats offers Mute, Clear chat and Delete chat, and Delete asks first."""
     p = r.a
     p.launch()
     p.tab("Chats")
@@ -1068,8 +1064,7 @@ def sc_chat_long_press(r: Run):
     r.check("long-press a chat", p.long_press(r.b.name))
     time.sleep(1.5)
     tx = p.texts()
-    r.check("menu has Clear chat, Delete chat and Remove friend",
-            "Clear chat" in tx and "Delete chat" in tx and "Remove friend" in tx, tx[:12])
+    r.check("menu has Mute, Clear chat and Delete chat", "Clear chat" in tx and "Delete chat" in tx and ("Mute" in tx or "Unmute" in tx), tx[:12])
     p.tap("Delete chat")
     time.sleep(1)
     tx = p.texts()
@@ -1667,7 +1662,7 @@ def sc_qr_add_over_internet(r: Run):
         r.check("A's phone shows a notification: B added you",
                 wait(lambda: f"{b.name} added you" in a.sh("dumpsys notification --noredact"), 120, 5))
         a.launch(); a.tab("Chats"); time.sleep(2)
-        r.check("A's request card opens", a.tap("View"))
+        a.launch(); a.tab("Friends")
         time.sleep(2)
         r.check("A taps Add back", a.tap("Add back"))
         r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
@@ -1951,8 +1946,8 @@ def sc_help_list(r: Run):
 
 
 def sc_announcement(r: Run):
-    """1.6: an announcement signed by the maker key reaches a phone over the relay: notification once, card on Chats, dismissible.
-    1.7.5: it is kept under "From MoshGrid" in Chats."""
+    """1.6: an announcement signed by the maker key reaches a phone over the relay: notification once, the bell lights
+    up, and it is kept under From MoshGrid on the Notifications page."""
     a, b = r.a, r.b
     pub = a.hook("announce_test", action="make").get("pub", "")
     r.check("test maker key made", len(pub) == 64, pub)
@@ -1962,12 +1957,10 @@ def sc_announcement(r: Run):
     r.check("B gets the announcement", wait(lambda: b.hook("announce_test").get("current") == "E2E gates open at 6", 90, 5))
     r.check("B's phone shows it as a notification", "E2E gates open at 6" in b.sh("dumpsys notification --noredact"))
     b.launch(); b.tab("Chats"); time.sleep(2)
-    r.check("card on Chats", "E2E gates open at 6" in b.texts() and "From MoshGrid" in b.texts())
-    r.check("card can be dismissed", b.tap("Dismiss announcement"))
-    time.sleep(1)
-    r.check("card gone after dismissing", "Dismiss announcement" not in b.texts())
-    # 1.7.5: it stays under "From MoshGrid", pinned above the chats, and opens the full list.
-    r.check("From MoshGrid row stays on Chats", "From MoshGrid" in b.texts())
+    r.check("nothing on Chats itself", "E2E gates open at 6" not in b.texts(), b.texts()[:12])
+    bell = next((t for t in b.texts() if t.startswith("Notifications")), "")
+    r.check("the bell says there is news", bell.startswith("Notifications,"), bell)
+    r.check("Notifications lists it", b.tap(bell) and wait(lambda: "From MoshGrid" in b.texts() and "E2E gates open at 6" in b.texts(), 5, 1), b.texts()[:15])
     r.check("From MoshGrid opens the announcements", b.tap("From MoshGrid") and
             wait(lambda: "E2E gates open at 6" in b.texts() and "Nothing yet." not in b.texts(), 5, 1), b.texts()[:15])
     b.sh("input keyevent 4")
@@ -1976,13 +1969,13 @@ def sc_announcement(r: Run):
 def open_broadcast(p: Phone) -> bool:
     """Friends tab, then the "Message everyone" row (below the crew list, so scroll to it). Stays if already open."""
     tx = p.texts()
-    if "Broadcast" in tx and "Change" in tx:
+    if "Message everyone" in tx and "Change" in tx:
         return True
     p.launch(); p.tab("Friends"); time.sleep(2)
     for _ in range(4):
         if p.tap("Message everyone"):
             time.sleep(2)
-            return "Broadcast" in p.texts()
+            return "Change" in p.texts()
         p.sh("input swipe 540 1600 540 700 300"); time.sleep(1)
     return False
 
@@ -2054,7 +2047,7 @@ def sc_message_friends(r: Run):
     # Synthetic friends (made-up names, synthetic coordinates) so A has more than one friend to pick from.
     a.hook("mosh_demo", lat="0.5", lon="0.25")
     time.sleep(2)
-    r.check("Friends shows Message everyone, which opens Broadcast", open_broadcast(a), a.texts()[:16])
+    r.check("Friends shows Message everyone, which opens its page", open_broadcast(a), a.texts()[:16])
     r.check("Broadcast says how many friends it goes to", any(re.match(r"To \d+ of \d+ friends", t) for t in a.texts()), a.texts()[:12])
     n = pick_on_broadcast(a, [b.name])
     tx = a.texts()
@@ -2335,13 +2328,16 @@ def sc_notices(r: Run):
                              ("installing", "Installing 9.9.9"), ("confirm", "Android needs your OK"), ("failed", "The update didn't finish")):
             p.launch(); p.tab("Chats")
             p.hook("update_show", state=state)
-            r.check(f"{state}: banner has View", wait(lambda: "View" in p.texts(), 10), p.texts()[:12])
+            time.sleep(1)
+            r.check(f"{state}: no strip on Chats", "View" not in p.texts(), p.texts()[:12])
+            p.tap("Notifications", starts=True)
+            r.check(f"{state}: Notifications has View", wait(lambda: "View" in p.texts(), 10), p.texts()[:12])
             p.tap("View")
             r.check(f"{state}: opens the Update page", wait(lambda: title in p.texts(), 10), p.texts()[:12])
             p.sh("input keyevent 4"); time.sleep(1)
-            r.check(f"{state}: Back returns to Chats", "Search chats" in p.texts() or "More options" in p.texts(), p.texts()[:12])
+            r.check(f"{state}: Back returns to Notifications", "From MoshGrid" in p.texts(), p.texts()[:12])
+            p.sh("input keyevent 4"); time.sleep(1)
         p.hook("update_show", state="downloading"); time.sleep(1)
-        r.check("the banner closes", p.tap("Hide: Downloading MoshGrid 9.9.9") and wait(lambda: "View" not in p.texts(), 5), p.texts()[:12])
         bell = next((t for t in p.texts() if t.startswith("Notifications")), "")
         r.check("the bell opens Notifications, which still lists it", p.tap(bell) and
                 wait(lambda: "Downloading MoshGrid 9.9.9" in p.texts(), 5), p.texts()[:12])

@@ -112,11 +112,10 @@ fun ProfilePage(
             }
             val here = me
             if (here != null && loc != null) Column(Modifier.padding(top = 12.dp)) { WayLine(here, loc, rememberHeadingState(), cs.onSurface, fontSize = 16.sp) }
-            ProfileLine(where ?: "No location from ${f.displayName} yet", "As they share it")
-            loc?.let { l -> com.bitchat.android.mosh.FriendBattery.line(l.batteryPct) }?.let { ProfileLine(it, "When they last sent their location") }
+            ProfileLine(where ?: "No location from ${f.displayName} yet", loc?.let { l -> com.bitchat.android.mosh.FriendBattery.line(l.batteryPct) } ?: "When they share it, it shows here")
             MoshSwitchRow("Share my location with ${f.displayName}",
                 when {
-                    f.peerID in paused -> "They can't see where you are. Alerts still include it."
+                    f.peerID in paused -> "Paused. An Alert still shows them where you are."
                     !MoshRuntime.prefs.shareLocation -> "Off for everyone right now: turn on Share my location in You > Location."
                     else -> "They see where you are."
                 },
@@ -129,10 +128,10 @@ fun ProfilePage(
         }
 
         ProfileCard {
-            if (onBlock != null) Text("Block ${f.displayName}", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { blocking = true }.padding(vertical = 14.dp))
             Text("Remove ${f.displayName}", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { removing = true }.padding(vertical = 14.dp))
+            if (onBlock != null) Text("Block ${f.displayName}", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { blocking = true }.padding(vertical = 14.dp))
         }
     }
 

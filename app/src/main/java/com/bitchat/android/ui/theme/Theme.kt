@@ -19,7 +19,8 @@ import androidx.compose.ui.platform.LocalView
 
 // Standard UI semantics live in Material so stock components and custom Bitchat composables
 // share one source of truth. LocalBitchatPalette below only supplies app-specific extra colors.
-// MoshGrid palette (design canvas "Signal direction, rave colours"): acid #C6FF3D, cyan #3DF2FF, red #E8222B.
+// MoshGrid palette (design canvas "Signal direction, rave colours"): acid #C6FF3D, cyan #3DF2FF, red #D71920.
+// Text colours here are at least 4.5:1 on the page and on cards, and button outlines 3:1 (ThemeContrastTest).
 internal val DarkBitchatColorScheme = darkColorScheme(
     primary = Color(0xFFC6FF3D),
     onPrimary = Color.Black,
@@ -37,19 +38,19 @@ internal val DarkBitchatColorScheme = darkColorScheme(
     onSurface = Color(0xFFF5F5F5),
     surfaceVariant = Color(0xFF1F1F1F),
     onSurfaceVariant = Color(0xFF9E9E9E),
-    outline = Color(0xFF262626),
+    outline = Color(0xFF666666),
     outlineVariant = Color(0xFF1A1A1A),
-    error = Color(0xFFE8222B),
+    error = Color(0xFFFF6B6B),
     onError = Color.Black
 )
 
 // MoshGrid light palette: darker lime/cyan so text stays readable on white.
 internal val LightBitchatColorScheme = lightColorScheme(
-    primary = Color(0xFF4D7A00),
+    primary = Color(0xFF456E00),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFE6FFB0),
     onPrimaryContainer = Color(0xFF1C2A00),
-    secondary = Color(0xFF007C85),
+    secondary = Color(0xFF006B73),
     onSecondary = Color.White,
     secondaryContainer = Color(0xFFC8F8FC),
     onSecondaryContainer = Color(0xFF00363A),
@@ -61,9 +62,9 @@ internal val LightBitchatColorScheme = lightColorScheme(
     onSurface = Color(0xFF111111),
     surfaceVariant = Color(0xFFEAEAEA),
     onSurfaceVariant = Color(0xFF555555),
-    outline = Color(0xFFD0D0D0),
+    outline = Color(0xFF8A8A8A),
     outlineVariant = Color(0xFFE2E2E2),
-    error = Color(0xFFE8222B),
+    error = Color(0xFFC4161D),
     onError = Color.White
 )
 

@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -224,11 +224,11 @@ fun RequestsPage(onWhatShared: () -> Unit) {
 
 /**
  * Add a friend (1.8, plan W6.1): the one page every "Add a friend", scan icon and "my code" opens. Two tabs:
- * My code (share my invite link first, then my code to scan, then text a contact) and Scan (any MoshGrid code, or
+ * My code (to scan when together, then my link to send) and Scan (any MoshGrid code, or
  * paste a link). Replaces 1.6's "Not together yet?" / "Standing together?" page.
  */
 @Composable
-fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatShared: () -> Unit, onSocials: () -> Unit) {
+fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatShared: () -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var scanning by rememberSaveable { mutableStateOf(startWithScan) }
@@ -246,39 +246,24 @@ fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatS
         Box(Modifier.padding(horizontal = 16.dp)) { TwoWayTabs("My code", "Scan", scanning) { scanning = it } }
         Spacer(Modifier.height(12.dp))
         if (scanning) ScanAnyCode(chatViewModel, onShowMine = { scanning = false }) {
-            Text("Got a link? Paste it", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.primary,
-                modifier = Modifier.clip(MoshShapes.Pill).clickable(role = Role.Button) { pasteInvite(context) }
-                    .heightIn(min = 44.dp).padding(vertical = 10.dp))
+            PillButton("Paste a link", primary = false, icon = Icons.Outlined.ContentPaste) { pasteInvite(context) }
         }
-        else MyCodeTab(code, name, MoshRuntime.prefs.internet, invite, onWhatShared, onSocials)
+        else MyCodeTab(code, name, MoshRuntime.prefs.internet, invite, onWhatShared)
     }
 }
 
-/** Add a friend's My code tab: Share invite link first (not together), my code (together), then Text a contact. */
+/** Add a friend's My code tab: my code for a friend next to me, then my link for one who isn't. */
 @Composable
-internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite: InviteActions, onWhatShared: () -> Unit,
-                       onSocials: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite: InviteActions, onWhatShared: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         FullBrightness()
+        CodeCard(code, name, emptyList(), codeSize = 196.dp, what = "Your friend code")
+        Text("Together? Scan each other's code.", fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         PillButton("Share invite link", primary = true, icon = Icons.Outlined.Share, onClick = invite.share)
-        CodeCard(code, name, emptyList(), what = "Your friend code", badge = "FRIEND CODE")
-        Text("Together? They scan this, you scan theirs. Not together? Share your link.", fontSize = 15.sp,
-            color = cs.onSurfaceVariant)
-        PillButton("Text a contact", primary = false, icon = Icons.Outlined.Sms, onClick = invite.textContact)
-        PillButton("Copy invite link", primary = false, icon = Icons.Outlined.ContentCopy, onClick = invite.copy)
+        PillButton("Copy link", primary = false, icon = Icons.Outlined.ContentCopy, onClick = invite.copy)
         InviteLinkNote(internetOn, invite.renew)
-        Row(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Outlined.Info, null, tint = MoshColors.Amber)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Crew only. Shares where you are.", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                InfoLink("What can friends see?", onWhatShared)
-            }
-        }
-        Text("Meeting someone new? Swap socials instead", color = readableOn(cs.background, MoshColors.Pink), fontWeight = FontWeight.Bold, fontSize = 15.sp,
-            modifier = Modifier.align(Alignment.CenterHorizontally).clickable(role = Role.Button, onClick = onSocials).heightIn(min = 44.dp).padding(vertical = 12.dp))
+        InfoLink("What can friends see?", onWhatShared)
     }
 }
 
@@ -287,14 +272,13 @@ internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite:
 fun WhatFriendsSeePage(onDone: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SeeCard("Friends get", MoshColors.Acid, true, listOf("Where you are, on Find", "Your Help alerts", "Meeting points you drop", "Your rings, if you allow them"))
+        SeeCard("Friends get", cs.primary, true, listOf("Where you are, on Find", "Your Alerts, always with your place", "Meeting points you set", "Your name, photo, messages and rings"))
         SeeCard("Never", cs.onSurfaceVariant, false, listOf("Your phone number or contacts", "Your chats with anyone else", "Anything once you remove them"))
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("You're in control", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
             listOf("Pause your location for one friend, any time.", "Remove a friend from their profile.",
-                "Invite links stop within 7 days, or stop them now.").forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
+                "Make a new link and the old ones stop working.").forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
         }
-        StopOldLinksButton()
         PillButton("Got it", primary = true, onClick = onDone)
     }
 }

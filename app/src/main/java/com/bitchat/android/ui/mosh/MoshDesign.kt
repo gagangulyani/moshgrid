@@ -50,7 +50,7 @@ object MoshColors {
     val Acid = Color(0xFFC6FF3D)
     val Cyan = Color(0xFF3DF2FF)
     val Pink = Color(0xFFFF5CDB)
-    val Red = Color(0xFFE8222B)
+    val Red = Color(0xFFD71920)
     val Uv = Color(0xFFA98BFF)
     val Amber = Color(0xFFFFC266)
     /** Avatar colours, picked per friend from their id so a friend keeps one colour. */
