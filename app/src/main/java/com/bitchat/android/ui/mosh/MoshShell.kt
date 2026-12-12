@@ -69,11 +69,11 @@ import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.ui.ChatViewModel
 
 /** Pages opened from home (⋮ menu, network button, You), shown full screen with a back arrow. */
-private enum class Page { FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST, NOTICES, UPDATE }
+private enum class Page { FRIEND_CODE, REQUESTS, WHAT_SHARED, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST, NOTICES, UPDATE }
 
 /**
- * MoshGrid's top level: first-run setup, then Chats as home, and a bottom bar of four equal tabs
- * (Chats, Find, Share, You). Find has the Ask for help bar above the bottom bar.
+ * MoshGrid's top level: first-run setup, then Chats as home, and a bottom bar of five tabs
+ * (Chats, Friends, Find, Socials, You).
  */
 @Composable
 fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null, openGroup: Pair<String, Long>? = null,
@@ -123,13 +123,13 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             whatsNew = com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(shellContext), current)
         prefs.edit().putString("seen", com.bitchat.android.mosh.Changes.plain(current)).apply()
     }
-    val goPeople = { showHelp = false; page = null; groupOpen = null; tab = HomeTab.PEOPLE }
+    val goPeople = { showHelp = false; page = null; groupOpen = null; tab = HomeTab.FRIENDS }
     LaunchedEffect(openFriends) { if (openFriends != null) goPeople() }
     // After I add someone (1.7.5): Chats, with them highlighted. Not on a later recomposition of an old add.
     val justAdded by com.bitchat.android.mosh.JustAdded.added.collectAsState()
     LaunchedEffect(justAdded?.seq) { if (justAdded != null) { showHelp = false; page = null; groupOpen = null; tab = HomeTab.CHATS } }
     val openCode by PeopleRequests.openFriendCode.collectAsState()
-    LaunchedEffect(openCode) { PeopleRequests.take()?.let { scan -> tab = HomeTab.PEOPLE; codeScan = scan; page = Page.FRIEND_CODE } }
+    LaunchedEffect(openCode) { PeopleRequests.take()?.let { scan -> tab = HomeTab.FRIENDS; codeScan = scan; page = Page.FRIEND_CODE } }
     // Friend to focus on Find, from a tapped Help notification. Cleared when Find is opened by hand.
     var findFocus by remember { mutableStateOf(openFind?.first) }
     val findView = remember { mutableStateOf(FindView.COMPASS) }
@@ -142,7 +142,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // The app icon shortcut and socials links (https://moshgrid.vercel.app/s#…) open Swap socials.
     val shareRequest by com.bitchat.android.mosh.MoshSocials.shareRequests.collectAsState()
     val openedCard by com.bitchat.android.mosh.MoshSocials.opened.collectAsState()
-    val goShare = { showHelp = false; groupOpen = null; tab = HomeTab.PEOPLE; page = Page.SOCIALS }
+    val goShare = { showHelp = false; groupOpen = null; tab = HomeTab.SOCIALS; page = null }
     LaunchedEffect(shareRequest) { if (shareRequest != 0L) goShare() }
     LaunchedEffect(openedCard) { if (openedCard != null) goShare() }
     // 1.8: "Alert friends" from the app icon or the Quick Settings tile: the Alert screen over everything.
@@ -198,7 +198,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         com.bitchat.android.mosh.Notices.banners(facts, hiddenNotices).filterNot {
             // Already on that screen: Find shows my alert, People shows the requests.
             (it.id == com.bitchat.android.mosh.Notices.Id.MY_ALERT && tab == HomeTab.FIND) ||
-                (it.id == com.bitchat.android.mosh.Notices.Id.REQUESTS && tab == HomeTab.PEOPLE)
+                (it.id == com.bitchat.android.mosh.Notices.Id.REQUESTS && tab == HomeTab.FRIENDS)
         }.forEach { n -> NoticeTile(n, onClose = if (n.hideKeys.isEmpty()) null else ({ hiddenNotices = hiddenNotices + n.hideKeys })) { onNotice(n) } }
     }
 
@@ -220,15 +220,12 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 onCompass = { groupCompass = true })
             page == Page.FRIEND_CODE -> MoshPage("Add a friend", { page = null }) {
                 FriendCodePage(chatViewModel, codeScan, onWhatShared = { whatFrom = Page.FRIEND_CODE; page = Page.WHAT_SHARED },
-                    onSocials = { page = Page.SOCIALS })
+                    onSocials = { tab = HomeTab.SOCIALS; page = null })
             }
             page == Page.REQUESTS -> MoshPage("Friend requests", { page = null }) {
                 RequestsPage(onWhatShared = { whatFrom = Page.REQUESTS; page = Page.WHAT_SHARED })
             }
             page == Page.WHAT_SHARED -> MoshPage("What friends can see", { page = whatFrom }) { WhatFriendsSeePage(onDone = { page = whatFrom }) }
-            page == Page.SOCIALS -> MoshPage("Swap socials", { page = null }) {
-                ShareTab(chatViewModel, onEditLinks = { page = Page.LINKS }, onPeopleMet = { page = Page.MET }, showTitle = false)
-            }
             page == Page.NETWORK -> MoshPage("Network", { page = null }) { NetworkScreen(chatViewModel) }
             page == Page.LOCATION -> MoshPage("Location", { page = null }) { LocationPage() }
             page == Page.MAPS -> MoshPage("Offline maps", { page = null }) { OfflineMapsScreen() }
@@ -242,8 +239,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 NoticesPage(notices, onAnnouncements = { newsFrom = Page.NOTICES; page = Page.ANNOUNCEMENTS }, onTap = onNotice)
             }
             page == Page.UPDATE -> MoshPage("Update", { page = pageFrom }) { UpdatePage(appVersion(context)) }
-            page == Page.LINKS -> MoshPage("My links", { page = Page.SOCIALS }) { EditLinksPage() }
-            page == Page.MET -> MoshPage("People I met", { page = Page.SOCIALS }) { PeopleMetPage() }
+            page == Page.LINKS -> MoshPage("My links", { page = null }) { EditLinksPage() }
+            page == Page.MET -> MoshPage("People I met", { page = null }) { PeopleMetPage() }
             page == Page.BROADCAST -> BroadcastPage(chatViewModel, onBack = { page = null })
             else -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
@@ -281,15 +278,15 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                                 }
                             }
                         }
-                        HomeTab.PEOPLE -> PeopleScreen(
+                        HomeTab.FRIENDS -> PeopleScreen(
                             helpOn = ownHelpOn, onHelp = { showHelp = true }, onAddFriend = addFriend,
                             onSeeAllRequests = { page = Page.REQUESTS }, onOpenFriend = { profileOpen = it },
-                            onSocials = { page = Page.SOCIALS }, onBroadcast = { page = Page.BROADCAST },
+                            onBroadcast = { page = Page.BROADCAST },
                             banners = { Column { banners() } })
+                        HomeTab.SOCIALS -> ShareTab(chatViewModel, onEditLinks = { page = Page.LINKS }, onPeopleMet = { page = Page.MET })
                         HomeTab.YOU -> YouScreen(
                             name = chatViewModel.nickname.collectAsState().value,
                             onMyCode = { codeScan = false; page = Page.FRIEND_CODE },
-                            onFriends = goPeople,
                             onLocation = { page = Page.LOCATION },
                             onMaps = { page = Page.MAPS },
                             onNetwork = { page = Page.NETWORK },
@@ -375,16 +372,12 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
  */
 @Composable
 private fun YouScreen(
-    name: String, onMyCode: () -> Unit, onFriends: () -> Unit, onLocation: () -> Unit, onMaps: () -> Unit,
+    name: String, onMyCode: () -> Unit, onLocation: () -> Unit, onMaps: () -> Unit,
     onNetwork: () -> Unit, onProblems: () -> Unit, onPreferences: () -> Unit, onReport: () -> Unit, onAbout: () -> Unit, onErase: () -> Unit,
     onTurnOff: () -> Unit, notices: Int, onNotices: () -> Unit,
 ) {
     val prefs = MoshRuntime.prefs
     val cs = MaterialTheme.colorScheme
-    var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
-    LaunchedEffect(Unit) { while (true) { friends = MoshRuntime.friends.friends(); kotlinx.coroutines.delay(3_000) } }
-    val mutual = friends.count { it.status == com.bitchat.android.mosh.FriendStatus.FRIEND }
-    val waiting = friends.size - mutual
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
         MoshTitle("You")
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -401,11 +394,6 @@ private fun YouScreen(
             }
             // 1.7.5: three short groups instead of one long list; switches live on each topic's page.
             YouSection("Friends and finding") {
-                MoshActionRow("People", when {
-                    friends.isEmpty() -> "Nobody yet"
-                    waiting == 0 -> "$mutual ${if (mutual == 1) "friend" else "friends"}"
-                    else -> "$mutual ${if (mutual == 1) "friend" else "friends"} · $waiting waiting"
-                }, Icons.Outlined.Group, onFriends)
                 MoshActionRow("Location", if (prefs.shareLocation) "Friends can see where you are" else "Not sharing",
                     Icons.Outlined.LocationOn, onLocation)
                 val mapsContext = LocalContext.current

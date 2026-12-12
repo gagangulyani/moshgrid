@@ -535,7 +535,7 @@ private fun CentreCard(title: String, text: String, action: String, onAction: ()
 
 /** True when the phone's animator scale is off, so the sweep and pings stay still. */
 @Composable
-private fun reducedMotion(): Boolean {
+internal fun reducedMotion(): Boolean {
     val context = LocalContext.current
     return remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f

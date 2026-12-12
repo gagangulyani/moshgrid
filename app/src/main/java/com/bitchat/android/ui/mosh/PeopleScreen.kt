@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,7 +52,6 @@ import androidx.compose.ui.unit.sp
 import com.bitchat.android.mosh.FriendStatus
 import com.bitchat.android.mosh.MoshInvites
 import com.bitchat.android.mosh.MoshRuntime
-import com.bitchat.android.mosh.MoshSocials
 import com.bitchat.android.ui.ChatViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -74,13 +72,13 @@ object PeopleRequests {
 }
 
 /**
- * The People tab (1.6, replaces Share): requests first, then your crew and Swap socials. Help is in the top bar, Add a friend floats.
+ * The Friends tab: requests first, then your friends. Help is in the top bar, Add a friend floats.
  * Mockup: canvas "MoshGrid People hub", board 1.
  */
 @Composable
 fun PeopleScreen(
     helpOn: Boolean, onHelp: () -> Unit, onAddFriend: () -> Unit, onSeeAllRequests: () -> Unit, onOpenFriend: (String) -> Unit,
-    onSocials: () -> Unit, onBroadcast: () -> Unit, banners: @Composable () -> Unit = {},
+    onBroadcast: () -> Unit, banners: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -88,13 +86,12 @@ fun PeopleScreen(
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     var paused by remember { mutableStateOf(MoshRuntime.prefs.pausedFriends) }
     var sharing by remember { mutableStateOf(MoshRuntime.prefs.shareLocation) }
-    val met by remember { MoshSocials.of(context) }.met.collectAsState()
     LaunchedEffect(Unit) { while (true) { delay(3_000); friends = MoshRuntime.friends.friends(); paused = MoshRuntime.prefs.pausedFriends; sharing = MoshRuntime.prefs.shareLocation } }
     val mutual = friends.count { it.status == FriendStatus.FRIEND }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        MoshTitle("People") { HelpButton(helpOn, onClick = onHelp) }
+        MoshTitle("Friends") { HelpButton(helpOn, onClick = onHelp) }
         banners()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (friends.isEmpty()) 24.dp else ADD_FRIEND_ROOM),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -124,7 +121,7 @@ fun PeopleScreen(
             } else {
                 item {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.Bottom) {
-                        Text("Your crew", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                        Text("Your friends", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
                         Text("Help reaches $mutual of ${friends.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold,
                             color = if (mutual < friends.size) amberText() else cs.onSurfaceVariant)
                     }
@@ -155,10 +152,6 @@ fun PeopleScreen(
                     PeopleRow(Icons.Outlined.Campaign, MoshColors.Amber, "Broadcast to friends", "One message, to everyone you tick", null, onBroadcast,
                         iconBg = broadcastWash())
                 }
-            }
-            item {
-                PeopleRow(Icons.Outlined.QrCode, MoshColors.Pink, "Swap socials", "With someone new · they don't need MoshGrid",
-                    if (met.isEmpty()) null else "${met.size} met", onSocials)
             }
             item {
                 PeopleRow(Icons.Outlined.Share, cs.primary, "Share MoshGrid", "Send the app to anyone. Nobody is added as a friend.", null,

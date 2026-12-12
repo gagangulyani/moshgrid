@@ -131,9 +131,6 @@ class Phone:
         if not any(t == "Find" for t, _, _ in ns):
             self.launch()
             ns = self.nodes()
-        # 1.6: friends live on the People tab.
-        if label == "Friends":
-            label = "People"
         hits = [b for t, b, _ in ns if t == label]
         if hits:
             self.tap_bounds(max(hits, key=lambda b: b[1]))
@@ -533,7 +530,7 @@ def sc_back_navigation(r: Run):
     a.sh("input keyevent 4")
     time.sleep(2)
     r.check("back closes Help screen, app stays", PKG in a.top_activity() and "Alert. Hold for 3 seconds." not in a.texts())
-    for t in ("Find", "People", "You"):
+    for t in ("Find", "Friends", "Socials", "You"):
         a.launch()
         a.tab(t)
         time.sleep(1)
@@ -864,13 +861,11 @@ def sc_invite_link(r: Run):
 
 
 def sc_share_and_report_ui(r: Run):
-    """Swap socials (People tab) and Report a problem open on both phones; with Internet off the report says why it can't send."""
+    """Swap socials (its own tab) and Report a problem open on both phones; with Internet off the report says why it can't send."""
     for p, other in ((r.a, r.b), (r.b, r.a)):
         p.launch()
-        p.tab("People")
+        p.tab("Socials")
         time.sleep(1)
-        p.tap("Swap socials")
-        time.sleep(1.5)
         tx = p.texts()
         r.check(f"{p.alias} Swap socials shows", "Swap socials" in tx and ("My code" in tx or "Add my links" in tx), tx[:10])
         p.sh("input keyevent 4")
@@ -922,10 +917,10 @@ def sc_add_friend_invite(r: Run):
     """1.8 Add a friend is one page: Share invite link above my code, Text a contact, Scan with paste; the link opens the share sheet."""
     p = r.a
     p.launch()
-    p.tab("People")
+    p.tab("Friends")
     time.sleep(1)
     tx = p.texts()
-    r.check("People tab: Add a friend, your crew, Swap socials", all(x in tx for x in ("Add a friend", "Your crew", "Swap socials"))
+    r.check("Friends tab: Add a friend and your friends", all(x in tx for x in ("Add a friend", "Your friends"))
             and any(t.startswith("Help reaches") for t in tx), tx[:16])
     r.check("Add a friend opens", p.tap("Add a friend"))
     time.sleep(2)
@@ -948,7 +943,7 @@ def sc_add_friend_invite(r: Run):
     r.check("Scan offers paste", "Got a link? Paste it" in tx, tx[:12])
     p.sh("input keyevent 4"); time.sleep(1.5)
     tx = p.texts()
-    r.check("one Back returns to People", "Your crew" in tx and "Share invite link" not in tx, tx[:12])
+    r.check("one Back returns to Friends", "Your friends" in tx and "Share invite link" not in tx, tx[:12])
 
 
 def sc_add_friend_one_screen(r: Run):
@@ -973,8 +968,8 @@ def sc_add_friend_one_screen(r: Run):
     check("Chats menu", p.tap("More options") and p.tap("Add a friend", last=True), on_chats)
     p.tab("Find"); time.sleep(1.5)
     check("Find menu", p.tap("More options") and p.tap("Add a friend", last=True), lambda tx: "Find" in tx and "Search chats" not in tx)
-    p.tab("People"); time.sleep(1)
-    on_people = lambda tx: "Swap socials" in tx
+    p.tab("Friends"); time.sleep(1)
+    on_people = lambda tx: "Share MoshGrid" in tx
     check("People button", p.tap("Add a friend"), on_people)
     p.tab("You"); time.sleep(1)
     check("You code tile", p.tap("Your name and friend code") or p.tap("Tap the circle to add a photo"),
@@ -1540,7 +1535,7 @@ def sc_friend_battery(r: Run):
         r.check("A has B's new location", wait(lambda: (a.state_of(b).get("location_at") or 0) > before, 60))
         a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List")
         r.check("Find's list shows B's low battery", wait(lambda: any("battery low, 9%" in t for t in a.texts()), 30), a.texts())
-        a.tab("People"); time.sleep(1.5)
+        a.tab("Friends"); time.sleep(1.5)
         r.check("B's profile shows the battery", a.tap(b.name) and wait(lambda: "Battery low, 9%" in a.texts(), 10), a.texts())
         # (A level of 0, "couldn't read it", showing nothing is a unit test.)
         a.sh("input keyevent 4")
@@ -1673,7 +1668,7 @@ def sc_qr_add_over_internet(r: Run):
 
 
 def _safety_words(p: Phone, friend: Phone) -> list[str]:
-    p.launch(); p.tab("People"); time.sleep(1.5)
+    p.launch(); p.tab("Friends"); time.sleep(1.5)
     p.tap(friend.name); time.sleep(2)
     p.tap("Safety code", starts=True); time.sleep(2)
     tx = p.texts()
@@ -1712,8 +1707,8 @@ def sc_short_invite_link(r: Run):
     b.tap("Send request")
     r.check("A's phone shows a notification for B's request",
             wait(lambda: f"{b.name} wants to add you" in a.sh("dumpsys notification --noredact"), 150, 10))
-    a.launch(); a.tab("People"); time.sleep(2)
-    r.check("A accepts on the People tab", a.tap("Accept"))
+    a.launch(); a.tab("Friends"); time.sleep(2)
+    r.check("A accepts on the Friends tab", a.tap("Accept"))
     r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
     r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
 
@@ -1966,11 +1961,11 @@ def sc_announcement(r: Run):
 
 
 def open_broadcast(p: Phone) -> bool:
-    """People tab, then the "Broadcast to friends" row (below the crew list, so scroll to it). Stays if already open."""
+    """Friends tab, then the "Broadcast to friends" row (below the crew list, so scroll to it). Stays if already open."""
     tx = p.texts()
     if "Broadcast" in tx and "Change" in tx:
         return True
-    p.launch(); p.tab("People"); time.sleep(2)
+    p.launch(); p.tab("Friends"); time.sleep(2)
     for _ in range(4):
         if p.tap("Broadcast to friends"):
             time.sleep(2)
@@ -2101,7 +2096,7 @@ def sc_broadcast_to_two(r: Run):
 def sc_invite_picture_share(r: Run):
     """Smart network: Share invite link shares a PNG code picture plus the link text; the picture's QR is the same link."""
     a = r.a
-    a.launch(); a.tab("People"); time.sleep(1.5)
+    a.launch(); a.tab("Friends"); time.sleep(1.5)
     a.tap("Add a friend"); time.sleep(1.5)
     a.tap("Share invite link")
     sheet = lambda t: "Chooser" in t or "Resolver" in t or "intentresolver" in t.lower()

@@ -2,6 +2,8 @@ package com.bitchat.android.ui.mosh
 
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -105,40 +107,41 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** The four places in the bottom bar, all the same size: Chats, Find, Share and You. */
-enum class HomeTab { CHATS, FIND, PEOPLE, YOU }
+/** The five places in the bottom bar (owner, 2026-12-12). Find is in the middle and larger: it is why people open MoshGrid. */
+enum class HomeTab { CHATS, FRIENDS, FIND, SOCIALS, YOU }
 
-/**
- * Bottom bar with four equal tabs. The open tab is one green block, icon and label together,
- * filled icon on top; the others are outlines in grey. Nothing in the bar is louder than the rest.
- */
+/** The open tab is one green block, icon and label together; Find keeps a green outline when it isn't open. */
 @Composable
 fun MoshHomeNav(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 14.dp).fillMaxWidth()
-            .height(72.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(RoundedCornerShape(30.dp)).background(cs.surface).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         NavTab("Chats", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, selected == HomeTab.CHATS) { onSelect(HomeTab.CHATS) }
-        NavTab("Find", Icons.Filled.Explore, Icons.Outlined.Explore, selected == HomeTab.FIND) { onSelect(HomeTab.FIND) }
-        NavTab("People", Icons.Filled.Group, Icons.Outlined.Group, selected == HomeTab.PEOPLE) { onSelect(HomeTab.PEOPLE) }
+        NavTab("Friends", Icons.Filled.Group, Icons.Outlined.Group, selected == HomeTab.FRIENDS) { onSelect(HomeTab.FRIENDS) }
+        NavTab("Find", Icons.Filled.Explore, Icons.Outlined.Explore, selected == HomeTab.FIND, main = true) { onSelect(HomeTab.FIND) }
+        NavTab("Socials", Icons.Filled.QrCode, Icons.Outlined.QrCode, selected == HomeTab.SOCIALS) { onSelect(HomeTab.SOCIALS) }
         NavTab("You", Icons.Filled.Person, Icons.Outlined.Person, selected == HomeTab.YOU) { onSelect(HomeTab.YOU) }
     }
 }
 
 @Composable
-private fun RowScope.NavTab(label: String, on: ImageVector, off: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun RowScope.NavTab(label: String, on: ImageVector, off: ImageVector, selected: Boolean, main: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val ink = if (selected) cs.onPrimary else if (main) cs.primary else cs.onSurfaceVariant
+    val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.weight(1f).fillMaxHeight().padding(horizontal = 6.dp, vertical = 9.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.weight(if (main) 1.25f else 1f).heightIn(min = if (main) 66.dp else 58.dp).clip(shape)
             .background(if (selected) cs.primary else Color.Transparent)
-            .clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected },
+            .then(if (main) Modifier.border(2.dp, cs.primary, shape) else Modifier)
+            .clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Icon(if (selected) on else off, contentDescription = null, tint = if (selected) cs.onPrimary else cs.onSurfaceVariant)
-        Text(label, fontSize = 12.sp, maxLines = 1, fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
-            color = if (selected) cs.onPrimary else cs.onSurfaceVariant)
+        Icon(if (selected) on else off, contentDescription = null, tint = ink, modifier = Modifier.size(if (main) 28.dp else 23.dp))
+        Text(label, fontSize = if (main) 13.sp else 12.sp, maxLines = 1, softWrap = false,
+            fontWeight = if (selected || main) FontWeight.ExtraBold else FontWeight.Bold, color = ink)
     }
 }
 

@@ -197,7 +197,7 @@ object MoshRings {
     }
 
     /** Who is ringing me now: title, line and names; null when nobody is. */
-    data class Incoming(val title: String, val line: String, val names: List<String>, val groupName: String?)
+    data class Incoming(val title: String, val line: String, val names: List<String>, val groupName: String?, val peer: String)
 
     @Synchronized fun incoming(): Incoming? {
         dropOld()
@@ -208,7 +208,7 @@ object MoshRings {
         // A group ring says which group and why ("Camp crew: Meet up now") and opens the group.
         val groupName = newest.groupId.takeIf { it.isNotEmpty() }?.let { id -> MoshGroups.store.groups.value.firstOrNull { it.id == id }?.roster?.name }
         val line = if (groupName != null) "$groupName: " + (RingBook.reasonText(newest.reason) ?: "pick up") else "Tap to open the chat."
-        return Incoming(title, line, names, groupName)
+        return Incoming(title, line, names, groupName, ringers.keys.first())
     }
 
     /** A ring nobody answered is over when its sound stops (with a few seconds for a late tap). */

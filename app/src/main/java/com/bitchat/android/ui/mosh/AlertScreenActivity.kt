@@ -7,20 +7,15 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,15 +23,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.bitchat.android.MainActivity
 import com.bitchat.android.mosh.HelpNotifier
 import com.bitchat.android.mosh.HelpRepeater
@@ -130,17 +118,14 @@ class AlertScreenActivity : ComponentActivity() {
         val inc = remember(now) { MoshRings.incoming() }
         val ends = remember(now) { MoshRings.ringEndsAt() }
         if (inc == null || (ends != null && now > ends)) { LaunchedEffect(Unit) { finish() }; return }
-        Screen(
-            tone = MoshColors.Amber, kicker = "Ringing", title = inc.title,
-            line = inc.groupName?.let { inc.line },
-        ) {
-            BigButton("I'm OK", MoshColors.Acid) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_OK); finish() }
-            BigButton("On my way", MoshColors.Acid) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_ON_MY_WAY); finish() }
-            BigButton(if (inc.groupName != null) "Open group" else "Open chat", Color.White) {
-                MoshRings.openIntent(this@AlertScreenActivity)?.let { openApp(it) } ?: finish()
-            }
-            QuietButton(if (inc.names.size == 1) "Silence ${inc.names[0]} 1 h" else "Silence 1 h") {
-                MoshRings.silenceForAnHour(this@AlertScreenActivity); finish()
+        AskPage(inc.title, inc.groupName?.let { inc.line }, picture = { RingPicture(inc.names[0], inc.peer, it) }) {
+            AskButton("On my way", Icons.AutoMirrored.Filled.DirectionsWalk) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_ON_MY_WAY); finish() }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AskTile("I'm OK", Icons.Outlined.Check) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_OK); finish() }
+                AskTile(if (inc.groupName != null) "Open group" else "Open chat", Icons.Outlined.ChatBubbleOutline) {
+                    MoshRings.openIntent(this@AlertScreenActivity)?.let { openApp(it) } ?: finish()
+                }
+                AskTile("Silence 1 h", Icons.Outlined.NotificationsOff) { MoshRings.silenceForAnHour(this@AlertScreenActivity); finish() }
             }
         }
     }
@@ -153,14 +138,13 @@ class AlertScreenActivity : ComponentActivity() {
         val ask = remember(now) { com.bitchat.android.mosh.MoshFlash.pendingAsk(peer) }
         if (ask == null) { LaunchedEffect(Unit) { finish() }; return }
         val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
-        Screen(tone = MoshColors.Acid, kicker = "Looking for you", title = "$name is nearby",
-            line = "Light up your screen and hold it up high so $name can spot you.") {
-            BigButton("Light up my screen", MoshColors.Acid) {
+        AskPage("$name is close but can't see you", "Hold up your phone, lit up bright", picture = { LightPicture(avatarColor(peer), it) }) {
+            AskButton("Light up my screen", Icons.Filled.FlashlightOn) {
                 com.bitchat.android.mosh.MoshFlash.accept(this@AlertScreenActivity, peer, ask)
                 openApp(Intent(this@AlertScreenActivity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
-            QuietButton("Not now") { com.bitchat.android.mosh.MoshFlash.decline(this@AlertScreenActivity, peer); finish() }
+            AskNo("Not now") { com.bitchat.android.mosh.MoshFlash.decline(this@AlertScreenActivity, peer); finish() }
         }
     }
 
@@ -175,15 +159,22 @@ class AlertScreenActivity : ComponentActivity() {
         val ask = remember(now) { com.bitchat.android.mosh.MoshFindSession.pendingAsk(peer) }
         if (ask == null) { LaunchedEffect(Unit) { finish() }; return }
         val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
-        Screen(tone = MoshColors.Acid, kicker = "Looking for you", title = "$name is coming to find you",
-            line = "Stay where you are? $name gets your location every few seconds until they find you.") {
-            BigButton("Stay here", MoshColors.Acid) {
+        val locked by lockedState
+        val me by MoshRuntime.myLocation.collectAsState()
+        val places by MoshRuntime.store.locations.collectAsState()
+        val heading = rememberHeadingState()
+        // An old place would point the wrong way: they are walking.
+        val them = places[peer]?.takeIf { now - it.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS }
+        AskPage("$name is coming to find you", "Can you stay where you are?",
+            note = if (locked) null else "If you stay, $name gets your location every few seconds until they find you.",
+            picture = { ComingPicture(name, peer, me, them, locked, heading, it) }) {
+            AskButton("Stay here", Icons.Outlined.LocationOn) {
                 com.bitchat.android.mosh.MoshFindSession.accept(this@AlertScreenActivity, peer)
                 openApp(Intent(this@AlertScreenActivity, MainActivity::class.java)
                     .putExtra(com.bitchat.android.mosh.HelpNotifier.EXTRA_OPEN_FIND, peer)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
-            QuietButton("Not now") { com.bitchat.android.mosh.MoshFindSession.decline(this@AlertScreenActivity, peer); finish() }
+            AskNo("Not now") { com.bitchat.android.mosh.MoshFindSession.decline(this@AlertScreenActivity, peer); finish() }
         }
     }
 
@@ -194,51 +185,24 @@ class AlertScreenActivity : ComponentActivity() {
         if (alert == null) { LaunchedEffect(Unit) { finish() }; return }
         val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
         val locked by lockedState
+        val me by MoshRuntime.myLocation.collectAsState()
+        val heading = rememberHeadingState()
+        val here = me
+        val unknown = HelpRepeater.isLocationUnknown(alert)
         // Locked: who, not the note or where (same as the lock-screen notification).
-        val line = when {
-            locked -> "Unlock to see where they are."
-            HelpRepeater.isLocationUnknown(alert) -> listOfNotNull(alert.note.takeIf { it.isNotBlank() }?.let { "Look for: $it" }, "Location unknown.").joinToString("\n")
-            else -> alert.note.takeIf { it.isNotBlank() }?.let { "Look for: $it" }
-        }
-        Screen(tone = MoshColors.Red, kicker = "Alert", title = "$name needs help", line = line) {
-            BigButton("See where", Color.White) {
+        val way by remember(here, alert, unknown) { androidx.compose.runtime.derivedStateOf {
+            if (here == null || unknown) null else com.bitchat.android.mosh.whereabouts(here,
+                com.bitchat.android.mosh.LocationUpdate(alert.lat, alert.lon, alert.accuracyM, alert.raisedAtMs, 0), heading.value.headingDeg).line
+        } }
+        AskPage("$name needs help", if (locked) "Unlock to see where they are" else if (unknown) "Location unknown" else way,
+            note = if (locked) null else alert.note.takeIf { it.isNotBlank() }?.let { "Look for: $it" },
+            picture = { AlertPicture(name, peer, it) }) {
+            AskButton("See where", Icons.Outlined.LocationOn, Color.White) {
                 HelpNotifier.quiet(this@AlertScreenActivity, peer)
                 openApp(Intent(this@AlertScreenActivity, MainActivity::class.java).putExtra(HelpNotifier.EXTRA_OPEN_FIND, peer)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
-            QuietButton("Silence") { HelpNotifier.quiet(this@AlertScreenActivity, peer); finish() }
-        }
-    }
-
-    @Composable
-    private fun Screen(tone: Color, kicker: String, title: String, line: String?, buttons: @Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().background(Color(0xFF0E0E10)).safeDrawingPadding().padding(24.dp)) {
-            Column(Modifier.align(Alignment.Center).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(kicker.uppercase(), color = tone, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-                Spacer(Modifier.height(12.dp))
-                Text(title, color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, lineHeight = 38.sp)
-                if (line != null) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(line, color = Color.White.copy(alpha = 0.8f), fontSize = 18.sp, textAlign = TextAlign.Center)
-                }
-            }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) { buttons() }
-        }
-    }
-
-    @Composable
-    private fun BigButton(label: String, bg: Color, onClick: () -> Unit) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(28.dp)).background(bg)
-            .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-            Text(label, color = Color(0xFF0E0E10), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        }
-    }
-
-    @Composable
-    private fun QuietButton(label: String, onClick: () -> Unit) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
-            .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-            Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            AskNo("Silence") { HelpNotifier.quiet(this@AlertScreenActivity, peer); finish() }
         }
     }
 }
