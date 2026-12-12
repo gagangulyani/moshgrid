@@ -16,6 +16,9 @@ import java.util.concurrent.ConcurrentHashMap
 object CrossTransportNoise {
     const val MAX_REMEMBERED = 2048
 
+    /** After asking a peer for a new session, how long before asking again (a handshake's own time limit). */
+    const val ASK_GAP_MS = 10_000L
+
     fun interface Opener {
         fun open(payload: ByteArray, peerID: String): NoiseDecryptionResult?
     }
@@ -41,6 +44,23 @@ object CrossTransportNoise {
     private val lock = Any()
     private val opened = object : LinkedHashMap<String, Unit>(256, 0.75f, false) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > MAX_REMEMBERED
+    }
+
+    private val askedAt = HashMap<String, Long>()
+
+    /**
+     * True while a new session with [peerID] was asked for within [ASK_GAP_MS], on any transport. Their messages
+     * sealed with the old session may still be arriving, so a failure now says nothing about the new one.
+     */
+    fun askedRecently(peerID: String, nowMs: Long = System.currentTimeMillis()): Boolean = synchronized(lock) {
+        askedAt[peerID]?.let { nowMs - it in 0 until ASK_GAP_MS } ?: false
+    }
+
+    /** Claims the one request for a new session with [peerID]; false if a transport already made it. */
+    fun tryAskForSession(peerID: String, nowMs: Long = System.currentTimeMillis()): Boolean = synchronized(lock) {
+        if (askedRecently(peerID, nowMs)) return false
+        askedAt[peerID] = nowMs
+        true
     }
 
     fun register(transportId: String, opener: Opener) {
@@ -72,6 +92,6 @@ object CrossTransportNoise {
     fun resetForTesting() {
         openers.clear()
         handlers.clear()
-        synchronized(lock) { opened.clear() }
+        synchronized(lock) { opened.clear(); askedAt.clear() }
     }
 }

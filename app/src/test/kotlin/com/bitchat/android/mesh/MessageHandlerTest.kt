@@ -479,17 +479,69 @@ class MessageHandlerTest {
         assertFalse(captor.firstValue.content.startsWith("\u0000"))
     }
 
+    private fun knownPeer() = PeerInfo(peerID, nickname, true, true, noiseKey, signingKey, true, 0L, hasVerifiedAnnouncement = true)
+
     @Test
-    fun `a message we hold no session for asks for a new session at once`() = runBlocking {
+    fun `a message we hold no session for asks for a new session at once, and only once for a while`() = runBlocking {
         // 1.8: we dropped the session while the friend was out of range, they kept theirs. Staying silent left
         // them sending messages we could not open for over a minute.
         whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(null)
         whenever(delegate.hasNoiseSession(peerID)).thenReturn(false)
+        whenever(delegate.getPeerInfo(peerID)).thenReturn(knownPeer())
 
-        assertFalse(handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link")))
+        repeat(4) { assertFalse(handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link"))) }
 
         verify(delegate).initiateNoiseHandshake(peerID)
         verify(delegate, never()).removeNoiseSession(any())
+    }
+
+    @Test
+    fun `a message from someone who never announced themselves asks for nothing`() = runBlocking {
+        // These packets are unsigned, so a forged sender must not make us send handshakes.
+        whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(null)
+        whenever(delegate.hasNoiseSession(peerID)).thenReturn(false)
+
+        repeat(4) { assertFalse(handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link"))) }
+
+        verify(delegate, never()).initiateNoiseHandshake(any())
+    }
+
+    @Test
+    fun `messages still sealed with the old session do not tear down the new one`() = runBlocking {
+        whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(null)
+        whenever(delegate.hasNoiseSession(peerID)).thenReturn(false)
+        whenever(delegate.getPeerInfo(peerID)).thenReturn(knownPeer())
+        handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link"))
+
+        whenever(delegate.hasNoiseSession(peerID)).thenReturn(true) // the new session is up on our side
+        repeat(5) { handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link")) }
+
+        verify(delegate, never()).removeNoiseSession(any())
+        verify(delegate).initiateNoiseHandshake(peerID)
+    }
+
+    @Test
+    fun `only one transport asks for the session`() = runBlocking {
+        val wifiDelegate: MessageHandlerDelegate = mock()
+        val wifi = MessageHandler(myPeerID, RuntimeEnvironment.getApplication()).also { it.delegate = wifiDelegate; it.transportId = "WIFI" }
+        listOf(delegate, wifiDelegate).forEach {
+            whenever(it.getPeerInfo(peerID)).thenReturn(knownPeer())
+            whenever(it.hasNoiseSession(peerID)).thenReturn(false)
+        }
+
+        handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link"))
+        wifi.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link"))
+
+        verify(delegate).initiateNoiseHandshake(peerID)
+        verify(wifiDelegate, never()).initiateNoiseHandshake(any())
+    }
+
+    @Test
+    fun `a session can be asked for again after the gap`() {
+        assertTrue(CrossTransportNoise.tryAskForSession(peerID, 1_000))
+        assertFalse(CrossTransportNoise.tryAskForSession(peerID, 10_999))
+        assertTrue(CrossTransportNoise.tryAskForSession(peerID, 11_000))
+        assertTrue("a clock set back must not block asking", CrossTransportNoise.tryAskForSession(peerID, 500))
     }
 
     @Test

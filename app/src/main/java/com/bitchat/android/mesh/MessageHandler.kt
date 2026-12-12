@@ -291,9 +291,13 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
      */
     private fun registerDecryptFailure(peerID: String) {
         if (peerID == "unknown" || peerID == myPeerID) return
+        if (CrossTransportNoise.askedRecently(peerID)) return
         if (delegate?.hasNoiseSession(peerID) != true) {
             // 1.8: we dropped our session (they were out of range) but they kept theirs, so nothing they send can
-            // be opened until a new handshake. Does nothing while one is already under way.
+            // be opened until a new handshake. These packets are unsigned: only ask someone who has announced themselves.
+            if (delegate?.getPeerInfo(peerID)?.hasVerifiedAnnouncement != true) return
+            if (!CrossTransportNoise.tryAskForSession(peerID)) return
+            Log.i(TAG, "No session for a message from $peerID; asking for a new one")
             try { delegate?.initiateNoiseHandshake(peerID) } catch (e: Exception) {
                 Log.w(TAG, "Failed to initiate handshake with $peerID: ${e.message}")
             }
@@ -302,6 +306,7 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
         val failures = (consecutiveDecryptFailures[peerID] ?: 0) + 1
         if (failures >= MAX_CONSECUTIVE_DECRYPT_FAILURES) {
             consecutiveDecryptFailures.remove(peerID)
+            if (!CrossTransportNoise.tryAskForSession(peerID)) return
             Log.w(TAG, "Noise session with $peerID stale after $failures decrypt failures; resetting and re-handshaking")
             try { delegate?.removeNoiseSession(peerID) } catch (e: Exception) {
                 Log.w(TAG, "Failed to reset Noise session for $peerID: ${e.message}")
