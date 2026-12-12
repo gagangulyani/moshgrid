@@ -1525,14 +1525,26 @@ def open_find_on(a: Phone, b: Phone) -> bool:
 def sc_friend_battery(r: Run):
     """1.8 (W5.4): a friend's battery from their location update shows on Find's list and on their profile; low in amber words."""
     a, b = r.a, r.b
-    b.hook("mosh_send", peer=a.peer_id, kind="location", battery="9")
-    r.check("A has B's location", wait(lambda: a.state_of(b).get("has_location"), 60))
-    a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List"); time.sleep(1.5)
-    r.check("Find's list shows B's low battery", any("battery low, 9%" in t for t in a.texts()), a.texts())
-    a.tab("People"); time.sleep(1.5)
-    r.check("B's profile shows the battery", a.tap(b.name) and wait(lambda: "Battery low, 9%" in a.texts(), 10), a.texts())
-    # (A level of 0, "couldn't read it", showing nothing is a unit test: B's own sharing may send a real level here.)
-    a.sh("input keyevent 4")
+
+    def level(pct: int):
+        # The phone's real level: B's own sharing sends it too and would overwrite a made-up one.
+        subprocess.run(["adb", "-s", b.serial, "emu", "power", "capacity", str(pct)], capture_output=True)
+    if not b.is_emulator():
+        r.skip("friend's battery", "needs an emulator to set the battery level")
+        return
+    level(9)
+    try:
+        time.sleep(3)
+        b.hook("mosh_send", peer=a.peer_id, kind="location", battery="9")
+        r.check("A has B's location", wait(lambda: a.state_of(b).get("has_location"), 60))
+        a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List")
+        r.check("Find's list shows B's low battery", wait(lambda: any("battery low, 9%" in t for t in a.texts()), 30), a.texts())
+        a.tab("People"); time.sleep(1.5)
+        r.check("B's profile shows the battery", a.tap(b.name) and wait(lambda: "Battery low, 9%" in a.texts(), 10), a.texts())
+        # (A level of 0, "couldn't read it", showing nothing is a unit test.)
+        a.sh("input keyevent 4")
+    finally:
+        level(100)
 
 
 def sc_find_stay_put(r: Run):
