@@ -37,3 +37,18 @@ friend who has confirmed a ring before) or "Ring sent. Jo's MoshGrid may be olde
   Phone in use: Android shows it as a heads-up call notification that stays at the top with its buttons.
   MoshGrid never asks for "Show over other apps" (Android greys it out for apps installed from an APK);
   if the user grants it anyway, the ring screen opens over other apps too. Help uses the same path.
+
+## Alert proof (1.8.1)
+
+A friend's Alert is answered with the same RING message. `ringId` is the Alert's id, `groupId` is empty:
+
+- kind 3 (received): the Alert reached this phone; reply 1 means notifications are off there. Sent with every
+  repeat, at most once in 50 s.
+- kind 1 with reply 2 (on my way): the friend tapped On my way. Sent again with every repeat in place of kind 3,
+  with the time they first said it.
+- kind 2 (stop), from the person who raised the Alert: it ended without an "I'm OK" (24 h, MoshGrid turned off or
+  erased). Never a HELP_CANCEL, because 1.8.0 and older show that as "is OK now"; those get one last Alert whose
+  note says why, and ignore the stop.
+
+Only a current friend's answer to the Alert that is on now counts. "On my way" is never taken back by a later
+"received". Phones from 1.5 to 1.8.0 ignore all three: they match no ring.
