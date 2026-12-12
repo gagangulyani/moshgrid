@@ -172,7 +172,8 @@ internal fun LightPicture(color: Color, side: Dp) {
  * screen, so their face waits in the middle. Without a place or a compass it says what is known and draws no direction.
  */
 @Composable
-internal fun ComingPicture(name: String, key: String, me: LocationUpdate?, them: LocationUpdate?, locked: Boolean, heading: State<Compass>, side: Dp) {
+internal fun ComingPicture(name: String, key: String, me: LocationUpdate?, them: LocationUpdate?, locked: Boolean, heading: State<Compass>, side: Dp,
+                           wedge: Color = Color(0xFF24300B)) {
     val way by remember(me, them, heading, locked) {
         derivedStateOf { if (locked || me == null || them == null) null else whereabouts(me, them, heading.value.headingDeg) }
     }
@@ -183,7 +184,7 @@ internal fun ComingPicture(name: String, key: String, me: LocationUpdate?, them:
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(side).drawBehind {
             val r = size.minDimension / 2 - 1.dp.toPx()
-            if (pointed) drawArc(Color(0xFF24300B), -90f - 17f, 34f, true, Offset(center.x - r, center.y - r), Size(r * 2, r * 2))
+            if (pointed) drawArc(wedge, -90f - 17f, 34f, true, Offset(center.x - r, center.y - r), Size(r * 2, r * 2))
             drawCircle(ASK_LINE, r, style = Stroke(1.5.dp.toPx())); drawCircle(ASK_LINE, r * 0.52f, style = Stroke(1.5.dp.toPx()))
             // Getting closer: the ring closes in on the middle.
             if (!pointed && inward.value > 0f) drawCircle(color.copy(alpha = 0.8f * (1 - inward.value)), r * (1 - 0.5f * inward.value), style = Stroke(2.dp.toPx()))

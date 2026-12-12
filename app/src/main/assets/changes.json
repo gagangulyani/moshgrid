@@ -11,16 +11,16 @@
     "Invite links that keep working, and typing that keeps up with you"
    ],
    "details": [
-    "The bar at the bottom is now Chats, Friends, Find, Socials and You. Find is the round one in the middle.",
+    "The bar at the bottom is now Chats, Friends, Find, Socials and You. Find is in the middle.",
     "Alerts prove themselves: your page says Sent, Reached their phone, or On the way for each friend. Friends can tap On my way on your Alert. This needs 1.8.1 on both phones.",
     "After an hour MoshGrid asks, without a sound, if you still need help. An Alert ends by itself after 24 hours, and friends are told it ended, never that you're OK. Turning MoshGrid off does the same.",
     "A new Alert page: who gets it and whether they will see where you are, one big Hold button, and Call 112 in the top bar. Say what to look for after you send it, so nothing slows you down.",
     "Setup is three steps, and MoshGrid opens whatever you allowed. It says what doesn't work without a permission, and you can allow it later.",
     "Meet here, on Find, shows friends the spot where you stand. Friends you paused sharing with don't get it, and it ends after 12 hours.",
     "Opening Find on a friend no longer rings them. Tap Tell them I'm coming when you want them to wait for you.",
-    "A ring, a friend coming to you and a light-up request each have a new full page that shows which way they are coming from.",
+    "A ring, a friend coming to you and a light-up request each have a new full page with one clear answer. A friend coming to you, and a friend's Alert, show which way they are.",
     "Chats is only chats: no notices about settings. Hold a chat to mark it as read, mute, clear or delete it. The bell lights up when something needs you.",
-    "You can change your name, in You.",
+    "You can change your name, in You. Friends who have 1.8.1 get the new one by themselves. Group lists keep the name you joined with.",
     "You, Location, Network and Preferences are shorter. Network says how each friend can be reached.",
     "Text has more contrast in the dark and the light look, and pages open with a short movement. Android's Remove animations setting turns that off.",
     "Fixes invite links that friends saw as expired. The whole invite is now in the link, so it no longer depends on our server. It renews itself, links you already sent keep working until they run out, and Add a friend has Make a new link.",
@@ -36,7 +36,10 @@
     "Fixes buttons on notifications that did nothing after Android had closed and reopened MoshGrid: Stay here, Not now, Stop, and the answers to a ring. Lighting up your screen can't start from an old notification, so MoshGrid now says the request has ended.",
     "If a reply typed in a notification can't be sent, MoshGrid tells you.",
     "Holding a message highlights it in the chat and opens a small menu next to it, instead of a sheet from the bottom.",
-    "The three-dot menus have icons and fewer rows. Main buttons have icons too.",
+    "The three-dot menus have icons and fewer rows.",
+    "When more than one friend needs help, one page lists them, each with the way to them, Find, or Message when no place came. Help is on a group's compass too, and Alert your friends is in the chat menu.",
+    "Fixes a friend's Alert or a request staying hidden behind a chat that was open, and setup starting over when you switched Location or Bluetooth on or off.",
+    "Bluetooth also needs the precise location on Android. MoshGrid now says so, instead of showing Bluetooth as ready.",
     "Fixes Stop finding being hard to read on a friend's bright colour."
    ]
   },

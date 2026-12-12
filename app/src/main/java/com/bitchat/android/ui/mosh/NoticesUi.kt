@@ -147,7 +147,7 @@ private fun iconOf(id: Notices.Id): ImageVector = when (id) {
 
 /** One notice as a rounded tile: icon, bold title, at most one short line, and one pill action that does something. */
 @Composable
-internal fun NoticeTile(n: Notices.Notice, onClose: (() -> Unit)?, onTap: () -> Unit) {
+internal fun NoticeTile(n: Notices.Notice, onClose: (() -> Unit)?, way: (@Composable () -> Unit)? = null, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val help = n.level == Notices.Level.HELP
     val bg = when (n.level) {
@@ -174,10 +174,11 @@ internal fun NoticeTile(n: Notices.Notice, onClose: (() -> Unit)?, onTap: () -> 
         Icon(iconOf(n.id), contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f)) {
             Text(n.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = fg)
-            if (n.line != null) Text(n.line, fontSize = 14.sp, color = if (help) Color.White.copy(alpha = 0.85f) else cs.onSurfaceVariant)
+            way?.invoke()
+            if (n.line != null) Text(n.line, fontSize = 14.sp, color = if (help) Color.White else cs.onSurfaceVariant)
         }
         if (!tight) button(Modifier)
-        if (onClose != null) IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+        if (onClose != null) IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Close, contentDescription = "Hide: ${n.title}", tint = fg)
         }
     }
@@ -215,6 +216,10 @@ internal fun NoticesBell(notices: List<Notices.Notice>, onClick: () -> Unit) {
 @Composable
 internal fun NoticesPage(notices: List<Notices.Notice>, onAnnouncements: () -> Unit, onTap: (Notices.Notice) -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val mine = remember { com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(context), appVersion(context)) }
+    var showNew by remember { mutableStateOf(false) }
+    if (showNew && mine != null) WhatsNewDialog(mine) { showNew = false }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (notices.isEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -223,19 +228,26 @@ internal fun NoticesPage(notices: List<Notices.Notice>, onAnnouncements: () -> U
             Text("Friend requests, updates and anything that stops friends reaching you show up here.", fontSize = 15.sp,
                 color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
-        notices.forEach { n -> NoticeTile(n, onClose = null) { onTap(n) } }
+        // Friends first: an alert or a request is a person waiting.
+        listOf("From friends" to notices.filter { it.id in FROM_FRIENDS }, "Needs you" to notices.filter { it.id !in FROM_FRIENDS }).forEach { (title, some) ->
+            if (some.isNotEmpty()) Box(Modifier.padding(horizontal = 16.dp)) { RowHeading(title) }
+            some.forEach { n -> NoticeTile(n, onClose = null) { onTap(n) } }
+        }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.padding(horizontal = 16.dp)) {
             Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
                 val newest = com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState().value.firstOrNull()
                 MoshActionRow("From MoshGrid", newest?.let { com.bitchat.android.mosh.MessageMarkup.preview(it.text).lineSequence().first() } ?: "News from the people who make it",
                     Icons.Outlined.Campaign, onAnnouncements)
+                mine?.let { v -> MoshActionRow("What's new", "In MoshGrid ${v.version}", Icons.Outlined.SystemUpdate) { showNew = true } }
             }
         }
         // Switches only this phone's maker has. No app can read or ask for them, so the steps stay here to look up.
         Box(Modifier.padding(horizontal = 16.dp)) { KeepRunningSteps() }
     }
 }
+
+private val FROM_FRIENDS = setOf(Notices.Id.FRIENDS_ALERT, Notices.Id.REQUESTS)
 
 /** The update: which version, how far along, what it brings, and the one thing to press. */
 @Composable

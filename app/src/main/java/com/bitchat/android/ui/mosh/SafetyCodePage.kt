@@ -93,7 +93,7 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
             }
         }
         Text(if (details) "Hide technical details" else "Show technical details", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold,
-            fontSize = 15.sp, modifier = Modifier.clickable(role = Role.Button) { details = !details }.heightIn(min = 44.dp).padding(vertical = 12.dp))
+            fontSize = 15.sp, modifier = Modifier.clickable(role = Role.Button) { details = !details }.heightIn(min = 48.dp).padding(vertical = 12.dp))
         if (details) {
             listOf("Yours" to me, name to f.noiseKeyHex).forEach { (who, key) ->
                 val fp = ContactIdentityResolver.bytesFromHex(key)?.let { ContactIdentityResolver.fingerprintHex(it) } ?: key

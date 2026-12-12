@@ -1,16 +1,12 @@
 package com.bitchat.android.ui.mosh
 
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.semantics.heading
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,10 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +36,7 @@ import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.ui.ChatViewModel
 
 /** Pages opened from home (⋮ menu, network button, You), shown full screen with a back arrow. */
-private enum class Page { ME, FRIEND_CODE, REQUESTS, WHAT_SHARED, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST, NOTICES, UPDATE }
+private enum class Page { ME, FRIEND_CODE, REQUESTS, WHAT_SHARED, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST, NOTICES, UPDATE, NEED_HELP, FIX }
 
 /**
  * MoshGrid's top level: first-run setup, then Chats as home, and a bottom bar of five tabs
@@ -79,7 +72,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     var newGroup by remember { mutableStateOf(false) }
     LaunchedEffect(openGroup) { if (openGroup != null) { groupOpen = openGroup.first; groupInfo = false; page = null } }
     var showHelp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var helpList by remember { mutableStateOf(false) }
     // "Turn off MoshGrid?" (You page, Chats ⋮ menu, or the service notification's Turn off).
     var turnOffAsk by remember { mutableStateOf(false) }
     LaunchedEffect(askTurnOff) { if (askTurnOff != null) turnOffAsk = true }
@@ -99,7 +91,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     }
     // Everything drawn over the tabs. Whatever asks for a tab from outside must close all of it, or the tab stays hidden.
     val closeOverlays = {
-        showHelp = false; helpList = false; page = null; newGroup = false; groupOpen = null; groupInfo = false; groupCompass = false
+        showHelp = false; page = null; newGroup = false; groupOpen = null; groupInfo = false; groupCompass = false
         profileOpen = null; safetyFor = null
         chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat()
     }
@@ -169,18 +161,17 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         when (n.id) {
             com.bitchat.android.mosh.Notices.Id.MY_ALERT -> showHelp = true
             com.bitchat.android.mosh.Notices.Id.FRIENDS_ALERT ->
-                if (n.peer == null) helpList = true else goFind(n.peer, false)
+                if (n.peer == null) page = Page.NEED_HELP else goFind(n.peer, false)
             com.bitchat.android.mosh.Notices.Id.REQUESTS -> goPeople()
             com.bitchat.android.mosh.Notices.Id.UPDATE -> { pageFrom = page; page = Page.UPDATE }
-            com.bitchat.android.mosh.Notices.Id.NOT_ALLOWED -> allow(com.bitchat.android.mosh.Allowed.BLUETOOTH.takeIf { !facts.bluetoothAllowed }.orEmpty() +
-                com.bitchat.android.mosh.Allowed.LOCATION.takeIf { !facts.locationAllowed }.orEmpty())
+            com.bitchat.android.mosh.Notices.Id.NOT_ALLOWED -> page = Page.FIX
             else -> openSettingFor(context, n.id)
         }
     }
     // Only a friend's Alert gets a strip (owner, 2026-12-12). Settings, updates and requests are in the bell, and requests also on Friends.
     val banners: @Composable () -> Unit = {
         com.bitchat.android.mosh.Notices.banners(facts, hiddenNotices).filter { it.id == com.bitchat.android.mosh.Notices.Id.FRIENDS_ALERT }
-            .forEach { n -> NoticeTile(n, onClose = if (n.hideKeys.isEmpty()) null else ({ hiddenNotices = hiddenNotices + n.hideKeys })) { onNotice(n) } }
+            .forEach { n -> NoticeTile(n, onClose = if (n.hideKeys.isEmpty()) null else ({ hiddenNotices = hiddenNotices + n.hideKeys }), way = n.peer?.let { p -> { AlertWay(help[p]) } }) { onNotice(n) } }
     }
 
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -219,6 +210,16 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 NoticesPage(notices, onAnnouncements = { com.bitchat.android.mosh.MoshAnnouncements.dismiss(context); page = Page.ANNOUNCEMENTS }, onTap = onNotice)
             }
             page == Page.UPDATE -> MoshPage("Update", { page = pageFrom }) { UpdatePage(appVersion(context)) }
+            page == Page.NEED_HELP -> MoshPage("They need help", { page = null }, action = { Call112() }) {
+                NeedHelpPage(help, MoshRuntime.myLocation.collectAsState().value, clockNow, onFind = { goFind(it, false) },
+                    onMessage = { page = null; chatViewModel.showPrivateChatSheet(it) })
+            }
+            page == Page.FIX -> MoshPage("Friends nearby can't reach you", { page = Page.NOTICES }) {
+                FixPage(facts.bluetoothAllowed, facts.locationAllowed, onAllow = {
+                    allow(com.bitchat.android.mosh.Allowed.BLUETOOTH.takeIf { !facts.bluetoothAllowed }.orEmpty() +
+                        com.bitchat.android.mosh.Allowed.LOCATION.takeIf { !facts.locationAllowed }.orEmpty())
+                }, onClose = { page = Page.NOTICES })
+            }
             page == Page.LINKS -> MoshPage("My links", { page = null }) { EditLinksPage() }
             page == Page.MET -> MoshPage("People I met", { page = null }) { PeopleMetPage() }
             page == Page.BROADCAST -> BroadcastPage(chatViewModel, onBack = { page = null })
@@ -291,8 +292,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         }
     }
     if (ready) ReadyDialog { ready = false; prefs.readyAsked = true }
-    if (helpList) HelpListSheet(help, MoshRuntime.myLocation.collectAsState().value, clockNow,
-        onFind = { peer -> helpList = false; goFind(peer, false) }, onDismiss = { helpList = false })
     // Anything asking for the old "Add a friend" sheet (bitchat's VerificationSheet) opens the one Add a friend page on Scan.
     LaunchedEffect(showVerification) {
         if (showVerification) { chatViewModel.hideVerificationSheet(); codeScan = true; page = Page.FRIEND_CODE }
@@ -350,40 +349,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     }
 }
 
-/** Two or more friends need help (1.6, board A4): each one with distance, what to look for, age, and Find. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun HelpListSheet(help: Map<String, com.bitchat.android.mosh.HelpAlert>, me: com.bitchat.android.mosh.LocationUpdate?, now: Long,
-                          onFind: (String) -> Unit, onDismiss: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("${help.size} friends need help", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Newest first. Tap Find for an arrow to them.", fontSize = 14.sp, color = cs.onSurfaceVariant)
-            val heading = rememberHeadingState()
-            help.entries.sortedByDescending { it.value.raisedAtMs }.forEach { (peer, h) ->
-                val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
-                val mins = ((now - h.raisedAtMs).coerceAtLeast(0) / 60_000)
-                Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MoshAvatar(name, peer, 44.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(name, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = cs.error)
-                        if (me != null && !com.bitchat.android.mosh.HelpRepeater.isLocationUnknown(h)) WayLine(me,
-                            com.bitchat.android.mosh.LocationUpdate(h.lat, h.lon, h.accuracyM, h.raisedAtMs, 0), heading, cs.onSurface)
-                        Text(if (mins < 1) "Just now" else "$mins min ago", fontSize = 13.sp, color = cs.onSurfaceVariant)
-                        if (h.note.isNotBlank()) Text("Look for: ${h.note}", fontSize = 14.sp)
-                    }
-                    Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(MoshColors.Red)
-                        .clickable(role = androidx.compose.ui.semantics.Role.Button) { onFind(peer) }.padding(horizontal = 18.dp),
-                        contentAlignment = Alignment.Center) { Text("Find", color = Color.White, fontWeight = FontWeight.ExtraBold) }
-                }
-            }
-        }
-    }
-}
-
 /** What a version brought: its highlights, and a link to the full history on the website (1.6). */
 @Composable
 internal fun WhatsNewDialog(v: com.bitchat.android.mosh.Changes.Version, onClose: () -> Unit) {
@@ -395,7 +360,7 @@ internal fun WhatsNewDialog(v: com.bitchat.android.mosh.Changes.Version, onClose
                 v.highlights.forEach { Text("• $it", fontSize = 15.sp) }
                 Text("See everything that changed", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { openWeb(context, com.bitchat.android.mosh.Changes.HISTORY_URL) }
-                        .heightIn(min = 44.dp).padding(vertical = 12.dp))
+                        .heightIn(min = 48.dp).padding(vertical = 14.dp))
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("OK") } })

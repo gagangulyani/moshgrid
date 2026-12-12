@@ -349,7 +349,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     .background(cs.surfaceVariant, RoundedCornerShape(14.dp))
                     .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(shown, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { replyTo = null }, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = { replyTo = null }, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.Close, contentDescription = "Cancel reply")
                     }
                 }
@@ -517,7 +517,7 @@ private fun GroupStatusLine(g: Group, m: StoredGroupMessage) {
             .then(if (notSent) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) {
                 scope.launch(kotlinx.coroutines.Dispatchers.IO) { MoshGroups.tryAgain(g.id, m.id) }
                 tries++
-            } else Modifier)
+            }.heightIn(min = 48.dp) else Modifier)
             .padding(vertical = 4.dp))
 }
 
@@ -626,6 +626,11 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
     val cs = MaterialTheme.colorScheme
     val isCreator = g.roster.creatorKeyHex == me && !g.closed
     val friends = remember { MoshRuntime.friends.friends() }
+    val places by MoshRuntime.store.locations.collectAsState()
+    val here by MoshRuntime.myLocation.collectAsState()
+    val heading = rememberHeadingState()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
     var renaming by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(startAdding) }
     var removing by remember { mutableStateOf<GroupMember?>(null) }
@@ -695,6 +700,9 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
                         Column(Modifier.weight(1f)) {
                             Text(if (m.noiseKeyHex == me) "You" else m.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(line, fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val at = friend?.let { places[it.peerID] }
+                            val mine = here
+                            if (at != null && mine != null && now - at.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS) WayLine(mine, at, heading, cs.onSurface)
                         }
                         if (friend != null && friend.status == FriendStatus.FRIEND && m.noiseKeyHex !in g.left)
                             TextButton(onClick = { onFind(friend.peerID) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Find ${m.name}" }) {

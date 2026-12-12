@@ -158,7 +158,7 @@ private fun MyCode(name: String, onEditLinks: () -> Unit, onPeopleMet: () -> Uni
                 val on = link !in hidden
                 // Two links on the same site show their addresses, so the chips can be told apart.
                 val text = if (labels.count { it == labels[i] } > 1) SocialsCode.shown(link) else labels[i]
-                Row(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill)
+                Row(Modifier.heightIn(min = 48.dp).clip(MoshShapes.Pill)
                     .background(if (on) cs.primary else Color.Transparent)
                     .border(1.5.dp, if (on) cs.primary else cs.outline, MoshShapes.Pill)
                     .clickable(role = Role.Checkbox) { book.setShown(link, !on) }
@@ -382,7 +382,7 @@ fun SocialsCardSheet(card: SocialsCard, savedAt: MetPerson?, onDismiss: () -> Un
                             Text(SocialsCode.label(link), fontSize = 13.sp, color = cs.onSurfaceVariant)
                             Text(SocialsCode.shown(link), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
-                        Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.surfaceVariant)
+                        Box(Modifier.heightIn(min = 48.dp).clip(MoshShapes.Pill).background(cs.surfaceVariant)
                             .clickable(role = Role.Button) { openLink(context, link) }
                             .semantics { contentDescription = "Open ${SocialsCode.shown(link)}" }.padding(horizontal = 18.dp),
                             contentAlignment = Alignment.Center) { Text("Open", fontWeight = FontWeight.Bold) }
@@ -435,11 +435,11 @@ fun EditLinksPage() {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (bad) Color(0xFFFF8A80) else cs.onSurfaceVariant)
+                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (bad) cs.error else cs.onSurfaceVariant)
                         BasicTextField(value = value, onValueChange = { drafts[i] = it.replace("\n", ""); save() }, singleLine = true,
                             textStyle = TextStyle(color = cs.onSurface, fontSize = 16.sp), cursorBrush = SolidColor(cs.primary),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics { contentDescription = "Link ${i + 1}" },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Link ${i + 1}" },
                             decorationBox = { inner ->
                                 Box(contentAlignment = Alignment.CenterStart) {
                                     if (value.isEmpty()) Text("https://", color = cs.onSurfaceVariant, fontSize = 16.sp)
@@ -448,7 +448,7 @@ fun EditLinksPage() {
                             })
                     }
                     IconButton(onClick = { drafts.removeAt(i); if (drafts.isEmpty()) drafts.add(""); save() },
-                        modifier = Modifier.size(44.dp).clip(CircleShape).background(cs.surfaceVariant)) {
+                        modifier = Modifier.size(48.dp).clip(CircleShape).background(cs.surfaceVariant)) {
                         Icon(Icons.Filled.Close, contentDescription = "Remove link ${i + 1}", modifier = Modifier.size(18.dp))
                     }
                 }
@@ -478,7 +478,7 @@ fun PeopleMetPage() {
         if (met.isEmpty()) {
             Spacer(Modifier.height(24.dp))
             Text("Nobody saved yet", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Scan someone's socials code on the Share tab, then tap Save to People I met. Their links wait here for when you have signal.",
+            Text("Scan someone's socials code in Socials, then tap Save to People I met. Their links wait here for when you have signal.",
                 fontSize = 16.sp, color = cs.onSurfaceVariant)
         }
         met.groupBy { com.bitchat.android.mosh.DayLabels.label(it.atMs) }.forEach { (day, people) ->

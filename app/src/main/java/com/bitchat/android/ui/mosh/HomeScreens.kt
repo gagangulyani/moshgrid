@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.outlined.Notifications
@@ -163,7 +164,7 @@ fun HelpButton(helpOn: Boolean, modifier: Modifier = Modifier, onClick: () -> Un
     val ink = if (helpOn) Color.White else MaterialTheme.colorScheme.error
     Row(
         modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-            .background(if (helpOn) MoshColors.Red else MoshColors.Red.copy(alpha = 0.18f))
+            .background(if (helpOn) MoshColors.Red else MoshColors.Red.copy(alpha = 0.14f))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = if (helpOn) "Help. Your alert to friends is on. Open it." else "Help. Alert your friends" }
             .padding(start = 13.dp, end = 16.dp),
@@ -313,7 +314,7 @@ fun ChatsHome(
                     Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("All", "Unread", "Close by", "Groups").forEachIndexed { i, label ->
                             val on = chip == i
-                            Box(Modifier.height(40.dp).clip(RoundedCornerShape(20.dp))
+                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .background(if (on) cs.primary.copy(alpha = 0.16f) else cs.surface)
                                 .selectable(selected = on, role = Role.RadioButton) { chip = i }.padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center) {
@@ -529,12 +530,13 @@ private fun timeLabel(at: Long): String {
 
 /** Full-screen page with a back arrow and a title, for Friends, Network and Settings opened from home. */
 @Composable
-fun MoshPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+fun MoshPage(title: String, onBack: () -> Unit, action: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).semantics { heading() })
+            action()
         }
         Box(Modifier.weight(1f).riseIn()) { content() }
     }

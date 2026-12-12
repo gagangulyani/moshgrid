@@ -275,6 +275,7 @@ internal fun AlertOnContent(people: List<AlertPerson>, headline: Pair<String, St
                                 com.bitchat.android.mosh.AlertAnswer.REACHED -> cs.secondary
                                 else -> amberText()
                             })
+                            if (p.answer == com.bitchat.android.mosh.AlertAnswer.COMING) ComingWay(p.peerID)
                         }
                     }
                 }
@@ -303,6 +304,16 @@ internal fun AlertOnContent(people: List<AlertPerson>, headline: Pair<String, St
         }
         StopAlertButton(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), onStop)
     }
+}
+
+/** Where someone on their way is from here, when their place is fresh enough to point at. */
+@Composable
+private fun ComingWay(peerID: String) {
+    if (!MoshRuntime.isInitialised) return
+    val me = MoshRuntime.myLocation.collectAsState().value ?: return
+    val them = MoshRuntime.store.locations.collectAsState().value[peerID] ?: return
+    if (System.currentTimeMillis() - them.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS)
+        WayLine(me, them, rememberHeadingState(), MaterialTheme.colorScheme.onSurface)
 }
 
 @Composable
@@ -342,7 +353,6 @@ internal fun withWords(note: String, words: String): String =
 /** The title, and Call 112 at the top right: far from the Hold and stop buttons, and always in the same place. */
 @Composable
 private fun AlertHeader(title: String, onBack: () -> Unit) {
-    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
@@ -352,19 +362,26 @@ private fun AlertHeader(title: String, onBack: () -> Unit) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
             Text("Goes to friends, not the police", fontSize = 14.sp, color = cs.onSurfaceVariant)
         }
-        Button(onClick = {
-            runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                .onFailure {
-                    MoshMonitor.failed("dial_failed", it)
-                    android.widget.Toast.makeText(context, "Couldn't open the phone app. Dial 112 yourself.", android.widget.Toast.LENGTH_LONG).show()
-                }
-        }, modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = cs.errorContainer, contentColor = cs.onErrorContainer)) {
-            Icon(Icons.Outlined.Phone, null, Modifier.size(18.dp))
-            androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
-            Text("Call 112", fontWeight = FontWeight.Bold)
-        }
+        Call112()
+    }
+}
+
+@Composable
+internal fun Call112() {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    Button(onClick = {
+        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure {
+                MoshMonitor.failed("dial_failed", it)
+                android.widget.Toast.makeText(context, "Couldn't open the phone app. Dial 112 yourself.", android.widget.Toast.LENGTH_LONG).show()
+            }
+    }, modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = cs.errorContainer, contentColor = cs.onErrorContainer)) {
+        Icon(Icons.Outlined.Phone, null, Modifier.size(18.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+        Text("Call 112", fontWeight = FontWeight.Bold)
     }
 }
 

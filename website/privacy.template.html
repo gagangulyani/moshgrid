@@ -37,7 +37,7 @@
       <li>No accounts. No ads. No tracking. We never sell or share data for marketing.</li>
       <li>Your messages, photos, voice notes, location and friends are encrypted so only the friends they are for can open them. We can't read them.</li>
       <li>Crash reports and “Help improve MoshGrid” are off until you say yes in You, under Help improve. Neither ever contains your location, messages, name or friends. Help improve MoshGrid sends coarse lines about your Find searches to our own server, which doesn’t keep your IP address.</li>
-      <li>Erase everything on this phone, in You, deletes everything MoshGrid keeps on your phone.</li>
+      <li>Erase all, in You, deletes everything MoshGrid keeps on your phone.</li>
     </ul>
   </section>
 
@@ -57,7 +57,7 @@
   <p>The same encrypted messages also go through relay servers, so friends out of Bluetooth range get them: our own relay (relay.gagangulyani.com) and four public relays run by other people (relay.damus.io, relay.primal.net, offchain.pub, nostr21.com). Relays see your phone’s IP address, the app’s random key for you (not your name or number) and when you send, but not what you send. Our relay deletes everything after 4 days. Public relays keep data under their own rules, which we don’t control. Turn Internet off in You, then Network, and MoshGrid uses Bluetooth only.</p>
 
   <h3>Photos, voice notes and rings</h3>
-  <p>A photo you send in a chat is made smaller on your phone first, and everything stored in the photo’s file about where and when it was taken (its EXIF data, including any GPS position) is removed before it leaves your phone. Photos and voice notes go to that friend only: over Bluetooth when they are near, otherwise encrypted through our own relay (never the public ones), in a few pieces that it deletes after 4 days. When you ring a friend, their phone gets a small encrypted note saying so; nothing else is sent. When you open a friend’s message, their phone gets an encrypted “read” note (over Bluetooth, or through the relays like a message); turn off Read receipts in You, then Preferences, and none are sent. The “last seen” a friend’s phone shows for you is the time it last got any MoshGrid message from you; nothing extra is sent for it.</p>
+  <p>A photo you send in a chat is made smaller on your phone first, and everything stored in the photo’s file about where and when it was taken (its EXIF data, including any GPS position) is removed before it leaves your phone. Photos and voice notes go to that friend only: over Bluetooth when they are near, otherwise encrypted through our own relay (never the public ones), in a few pieces that it deletes after 4 days. When you ring a friend, their phone gets a small encrypted note saying so; nothing else is sent. When you open a friend’s message, their phone gets an encrypted “read” note (over Bluetooth, or through the relays like a message); turn off Show when I've read messages in You, then Preferences, and none are sent. The “last seen” a friend’s phone shows for you is the time it last got any MoshGrid message from you; nothing extra is sent for it.</p>
 
   <h3>Deleting a message for everyone (from version 1.8.0)</h3>
   <p>When you delete your own text message for everyone, your friends’ phones get a small encrypted request to remove it, sent like a message. It works if their MoshGrid is 1.8.0 or newer and gets the request; they may have read it already. The encrypted copy on a relay can’t be deleted early: our relay removes it after 4 days. Photos and voice notes can only be deleted from your own phone.</p>
@@ -99,7 +99,7 @@
   </ul>
 
   <h2>Your choices and rights</h2>
-  <p>You control what leaves your phone with the switches in You: Location, Network (Bluetooth and Internet), and Help improve MoshGrid (Find results and crash reports). Erase everything on this phone, at the bottom of You, deletes all MoshGrid data on it, including reports not yet sent. Uninstalling does the same.</p>
+  <p>You control what leaves your phone with the switches in You: Location, Network (Bluetooth and Internet), and Help improve MoshGrid (Find results and crash reports). Erase all, at the bottom of You, deletes all MoshGrid data on it, including reports not yet sent. Uninstalling does the same.</p>
   <p>We hold no account or profile for you, so in most cases there is nothing on our side to look up or delete. If you want to ask about, correct or delete anything we may hold (such as a problem report you sent), or to raise a complaint, write to <a href="{{CONTACT_HREF}}">{{CONTACT}}</a>. We will reply within 30 days. In India you can also take a complaint to the Data Protection Board of India.</p>
 
   <h2>Children</h2>

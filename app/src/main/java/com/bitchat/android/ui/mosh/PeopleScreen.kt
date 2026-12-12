@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -299,7 +300,7 @@ private fun SeeCard(title: String, color: Color, yes: Boolean, lines: List<Strin
 
 @Composable
 private fun InfoLink(label: String, onClick: () -> Unit) {
-    Row(Modifier.clickable(role = Role.Button, onClick = onClick).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
         Text(label, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
@@ -314,7 +315,7 @@ private fun TwoWayTabs(left: String, right: String, rightOn: Boolean, onChange: 
         listOf(left to false, right to true).forEach { (label, isRight) ->
             val on = rightOn == isRight
             Box(Modifier.weight(1f).fillMaxSize().clip(MoshShapes.Pill).background(if (on) cs.primary else Color.Transparent)
-                .clickable(role = Role.Tab) { onChange(isRight) }, contentAlignment = Alignment.Center) {
+                .selectable(selected = on, role = Role.Tab) { onChange(isRight) }, contentAlignment = Alignment.Center) {
                 Text(label, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.Bold, fontSize = 15.sp,
                     color = if (on) cs.onPrimary else cs.onSurface)
             }

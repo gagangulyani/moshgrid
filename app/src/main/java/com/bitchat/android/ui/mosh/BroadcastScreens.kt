@@ -312,7 +312,7 @@ private fun PickChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(Modifier.heightIn(min = 48.dp).clip(MoshShapes.Pill)
         .background(if (selected) broadcastWash() else Color.Transparent)
         .border(1.5.dp, if (selected) MoshColors.Amber else cs.outline, MoshShapes.Pill)
-        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+        .toggleable(value = selected, role = Role.Checkbox) { onClick() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
         Text(label, color = if (selected) amberText() else cs.onSurface,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold, fontSize = 15.sp)
     }

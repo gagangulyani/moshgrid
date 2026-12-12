@@ -2116,7 +2116,7 @@ fun PrivateChatSheet(
                             .padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(replyQuote(if (r.sender == nickname) "You" else displayName, r), fontSize = 14.sp, maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { replyTo = null }, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = { replyTo = null }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Filled.Close, contentDescription = "Cancel reply")
                             }
                         }
@@ -2183,10 +2183,10 @@ fun PrivateChatSheet(
                         }
                         if (moshFriend != null && onFind != null) {
                             Box(
-                                Modifier.padding(end = 4.dp).heightIn(min = 40.dp)
+                                Modifier.padding(end = 4.dp).heightIn(min = 48.dp)
                                     .clip(com.bitchat.android.ui.mosh.MoshShapes.Pill)
                                     .background(colorScheme.primary.copy(alpha = 0.16f))
-                                    .clickable { onFind(moshFriend.peerID) }
+                                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { onFind(moshFriend.peerID) }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -2208,6 +2208,7 @@ fun PrivateChatSheet(
                                     com.bitchat.android.ui.mosh.MenuEntry("View profile", Icons.Outlined.Person) { onProfile(moshFriend?.peerID ?: peerID) },
                                     if (muted) com.bitchat.android.ui.mosh.MenuEntry("Unmute notifications", Icons.Outlined.Notifications) { viewModel.unmuteChat(peerID) }
                                     else com.bitchat.android.ui.mosh.MenuEntry("Mute notifications", Icons.Outlined.NotificationsOff) { muting = true },
+                                    com.bitchat.android.ui.mosh.MenuEntry("Alert your friends", Icons.Outlined.FrontHand) { com.bitchat.android.mosh.AlertShortcut.request() },
                                     null,
                                     // 1.8: same as the Chats long-press. Only this phone.
                                     com.bitchat.android.ui.mosh.MenuEntry("Clear chat", Icons.Outlined.CleaningServices) { removal = com.bitchat.android.mosh.ChatRemoval.CLEAR },

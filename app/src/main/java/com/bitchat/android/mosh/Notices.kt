@@ -91,8 +91,8 @@ object Notices {
         val line = listOfNotNull(newest.note.takeIf { it.isNotBlank() }?.let { "Look for: $it" },
             if (mins < 3) null else "Updated $mins min ago").joinToString(" · ").ifEmpty { null }
         val keys = alerts.map { it.hideKey }.toSet()
-        return if (alerts.size > 1) Notice(Id.FRIENDS_ALERT, "${alerts.size} friends asked for help", names, Level.HELP, "See all", keys)
-        else Notice(Id.FRIENDS_ALERT, "$names asked for help", line, Level.HELP, "Find", keys, alerts[0].peerID)
+        return if (alerts.size > 1) Notice(Id.FRIENDS_ALERT, "${alerts.size} friends need help", names, Level.HELP, "See all", keys)
+        else Notice(Id.FRIENDS_ALERT, "$names needs help", line, Level.HELP, "Find", keys, alerts[0].peerID)
     }
 
     /** Every action opens the Update page, which shows what is going on. */

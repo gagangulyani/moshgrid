@@ -96,7 +96,7 @@ fun RingStatusLine(peerID: String?) {
         Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = RingAmber, modifier = Modifier.size(18.dp))
         Text(text, fontSize = 14.sp, modifier = Modifier.weight(1f))
         if (ringing) Text("Stop", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = cs.onSurface,
-            modifier = Modifier.heightIn(min = 40.dp).clickable(role = Role.Button) { MoshRings.stop(context, peerID) }.padding(horizontal = 8.dp, vertical = 10.dp))
+            modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { MoshRings.stop(context, peerID) }.padding(horizontal = 8.dp, vertical = 14.dp))
     }
 }
 
@@ -148,7 +148,7 @@ fun GroupRingStatus(groupId: String) {
             Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = RingAmber, modifier = Modifier.size(18.dp))
             Text(" Group ring" + (RingBook.reasonText(g.reason)?.let { ": $it" } ?: ""), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
             if (ringing) Text("Stop", fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                modifier = Modifier.heightIn(min = 40.dp).clickable(role = Role.Button) { MoshRings.stopGroup(groupId) }.padding(horizontal = 8.dp, vertical = 10.dp))
+                modifier = Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { MoshRings.stopGroup(groupId) }.padding(horizontal = 8.dp, vertical = 14.dp))
         }
         g.members.forEach { p ->
             val o = outgoing[p]?.takeIf { it.ringId == g.ringId } ?: return@forEach

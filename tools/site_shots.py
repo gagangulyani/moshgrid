@@ -208,7 +208,7 @@ def run(a: Phone, b: Phone, only=None):
             for theme in ("dark", "light"):
                 a.hook("theme", value=theme); time.sleep(2)
                 fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); tap_row_button(a, "Priya", "Find")
-                expect(a, "asked for help")
+                expect(a, "needs help")
                 record(a, "help_alert", theme, lambda: time.sleep(4), 5, Path(t))
     a.hook("theme", value="dark")
 

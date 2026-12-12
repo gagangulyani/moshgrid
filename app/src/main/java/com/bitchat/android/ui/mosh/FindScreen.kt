@@ -484,6 +484,7 @@ fun GroupCompassScreen(groupId: String, onBack: () -> Unit, onMessage: (String) 
                 Text(g.roster.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 Text(split.countLine, fontSize = 14.sp, color = soft)
             }
+            if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         }
         CompassView(split.onCompass, locations, me, meeting, now, locationOn, turnOnLocation, onAddFriend = {}, nextToYou,
             groupOff = {
@@ -538,7 +539,7 @@ private fun FindTabs(view: FindView, onPick: (FindView) -> Unit) {
         .background(MaterialTheme.colorScheme.surface).padding(3.dp)) {
         FindView.entries.forEach { v ->
             val on = v == view
-            Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(22.dp))
+            Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
                 .background(if (on) MaterialTheme.colorScheme.background else Color.Transparent)
                 .selectable(selected = on, role = Role.Tab) { onPick(v) }, contentAlignment = Alignment.Center) {
                 Text(v.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
@@ -584,6 +585,10 @@ internal fun reducedMotion(): Boolean {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
 }
+
+/** Moves the map smoothly, or straight there when the phone's animations are off. */
+internal fun org.maplibre.android.maps.MapLibreMap.glide(still: Boolean, to: org.maplibre.android.camera.CameraUpdate, ms: Int = 600) =
+    if (still) moveCamera(to) else animateCamera(to, ms)
 
 private data class Blip(val id: String, val name: String, val color: Color, val distanceM: Double, val bearingDeg: Double,
                         val stale: Boolean, val place: Boolean, val closeSlot: Int? = null, val closeSlots: Int = 0,
@@ -1046,6 +1051,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     // Someone picked: show the two of you together, once. After that the map is yours to move.
     val to = markers.firstOrNull { it.id == picked && it.kind != MarkerKind.ME }
     var framed by remember { mutableStateOf<String?>(null) }
+    val still = reducedMotion()
     LaunchedEffect(styleReady, to?.id, me != null) {
         if (to == null) { framed = null; return@LaunchedEffect }
         val m = map ?: return@LaunchedEffect
@@ -1057,7 +1063,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
         val px = context.resources.displayMetrics.density
         // Room for the buttons above and the card below; on a short map at most 3/5 of it, or nothing would fit between.
         val tall = minOf(1f, mapView.height * 0.6f / (318 * px))
-        m.animateCamera(CameraUpdateFactory.newLatLngBounds(
+        m.glide(still, CameraUpdateFactory.newLatLngBounds(
             LatLngBounds.Builder().include(LatLng(box.south, box.west)).include(LatLng(box.north, box.east)).build(),
             (56 * px).toInt(), (88 * px * tall).toInt(), (56 * px).toInt(), (230 * px * tall).toInt()), 600)
         framed = key
@@ -1073,7 +1079,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
         if (recenter == 0) return@LaunchedEffect
         val here = me ?: return@LaunchedEffect
         // No padding: the map keeps the one from showing a friend, which would put you off centre.
-        map?.animateCamera(CameraUpdateFactory.newCameraPosition(org.maplibre.android.camera.CameraPosition.Builder()
+        map?.glide(still, CameraUpdateFactory.newCameraPosition(org.maplibre.android.camera.CameraPosition.Builder()
             .target(LatLng(here.lat, here.lon)).zoom(17.0).padding(0.0, 0.0, 0.0, 0.0).build()), 600)
     }
 
@@ -1184,7 +1190,7 @@ private fun metres(d: Double): String = com.bitchat.android.mosh.distanceWords(d
  */
 @Composable
 internal fun WayLine(me: LocationUpdate, them: LocationUpdate, heading: androidx.compose.runtime.State<Compass>, color: Color,
-                     arrow: Boolean = true, fontSize: androidx.compose.ui.unit.TextUnit = 14.sp) {
+                     arrow: Boolean = true, fontSize: androidx.compose.ui.unit.TextUnit = 14.sp, arrowColor: Color = MaterialTheme.colorScheme.primary) {
     val way by remember(me, them, heading) {
         androidx.compose.runtime.derivedStateOf { com.bitchat.android.mosh.whereabouts(me, them, heading.value.headingDeg).copy(arrowDeg = null) }
     }
@@ -1193,7 +1199,7 @@ internal fun WayLine(me: LocationUpdate, them: LocationUpdate, heading: androidx
         androidx.compose.runtime.derivedStateOf { com.bitchat.android.mosh.whereabouts(me, them, heading.value.headingDeg).arrowDeg != null }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (arrow && showArrow) Icon(Icons.Filled.Navigation, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+        if (arrow && showArrow) Icon(Icons.Filled.Navigation, contentDescription = null, tint = arrowColor,
             modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = (bearing - (heading.value.headingDeg ?: bearing)).toFloat() })
         Text(way.line, fontSize = fontSize, fontWeight = FontWeight.SemiBold, color = color)
     }

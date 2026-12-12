@@ -44,7 +44,7 @@ class NoticesTest {
         val a = Notices.FriendAlert("p1", "Priya", 1_000, "red hat")
         val all = Notices.of(Facts(alerts = listOf(a), canNotify = false, update = states[0], nowMs = 1_000))
         assertEquals(listOf(Id.FRIENDS_ALERT, Id.NOTIFICATIONS_OFF, Id.UPDATE), all.map { it.id })
-        assertEquals("Priya asked for help", all[0].title); assertEquals("Look for: red hat", all[0].line)
+        assertEquals("Priya needs help", all[0].title); assertEquals("Look for: red hat", all[0].line)
         assertNotEquals(all[0].hideKeys, one(Facts(alerts = listOf(a.copy(alertId = "h2")))).hideKeys)
         assertEquals("a repeat of the same alert", all[0].hideKeys, one(Facts(alerts = listOf(a.copy(raisedAtMs = 2_000)))).hideKeys)
     }

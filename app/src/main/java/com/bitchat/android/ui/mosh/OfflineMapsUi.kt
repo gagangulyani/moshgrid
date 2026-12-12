@@ -106,15 +106,19 @@ fun OfflineMapsScreen() {
         Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val canSave = internet && box?.let { OfflineMapMath.fits(it) } == true
-            if (internet) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (internet) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (canSave) FindPill("Save this area") { naming = true }
                 FindPill("Save a city") { pickingCity = true }
+                MoshRuntime.myLocation.collectAsState().value?.let { at ->
+                    FindPill("Around me") { com.bitchat.android.mosh.fitBox(listOf(at.lat to at.lon), minSpanM = 3_000.0)?.let { goTo = it to ((goTo?.second ?: 0) + 1) } }
+                }
             }
             Text(if (internet) "Move and zoom the map to the place you need, then save it. Saving tells OpenFreeMap your internet address and the area; the map then stays on this phone and works with no signal."
                 else "Saved maps work with Internet off. Turn it on in Network to save more.",
                 fontSize = 13.sp, color = cs.onSurfaceVariant)
             error?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error) }
             if (maps.isEmpty()) Text("No saved maps yet.", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            else Text("${maps.size} saved, ${mb(maps.sumOf { it.bytes })} in all", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             val nextParts = CitySave.nextParts(maps)
             maps.forEach { m ->
                 val next = nextParts[m.id]
@@ -332,10 +336,11 @@ private fun StreetMap(goTo: Pair<GeoBox, Int>?, onFailed: () -> Unit, onMoved: (
         mapView
     }, modifier = Modifier.fillMaxSize())
 
+    val still = reducedMotion()
     LaunchedEffect(map, goTo) {
         val m = map ?: return@LaunchedEffect
         val b = goTo?.first ?: return@LaunchedEffect
-        m.animateCamera(CameraUpdateFactory.newLatLngBounds(
+        m.glide(still, CameraUpdateFactory.newLatLngBounds(
             LatLngBounds.from(b.north, b.east, b.south, b.west), (24 * context.resources.displayMetrics.density).toInt()))
     }
 }

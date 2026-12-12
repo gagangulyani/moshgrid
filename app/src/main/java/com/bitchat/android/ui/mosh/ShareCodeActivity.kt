@@ -74,7 +74,7 @@ class ShareCodeActivity : ComponentActivity() {
                     Spacer(Modifier.weight(1f))
                     if (shared.isEmpty()) {
                         Text("No links to share yet", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("Add links to your profiles on MoshGrid's Share tab first.", color = Color(0xFFBDBDBD), fontSize = 16.sp)
+                        Text("Add links to your profiles in MoshGrid, under Socials, first.", color = Color(0xFFBDBDBD), fontSize = 16.sp)
                         TextButton(onClick = ::openApp) { Text("Open MoshGrid", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
                     } else {
                         CodeCard(SocialsCode.encode(name, shared), name, shared, codeSize = 280.dp)
@@ -85,7 +85,7 @@ class ShareCodeActivity : ComponentActivity() {
                     Spacer(Modifier.weight(1f))
                     if (!locked && shared.isNotEmpty()) {
                         TextButton(onClick = ::openApp, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                            Text("Open the Share tab", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text("Open Socials", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Spacer(Modifier.height(4.dp))

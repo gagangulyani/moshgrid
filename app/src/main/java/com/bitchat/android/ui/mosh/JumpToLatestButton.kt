@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +45,7 @@ fun JumpToLatestButton(visible: Boolean, newCount: Int, onClick: () -> Unit, mod
             JumpToLatest.badge(newCount)?.let { n ->
                 Box(Modifier.align(Alignment.TopEnd).heightIn(min = 20.dp).widthIn(min = 20.dp).clip(RoundedCornerShape(10.dp))
                     .background(cs.secondary).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
-                    Text(n, color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(n, color = cs.onSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

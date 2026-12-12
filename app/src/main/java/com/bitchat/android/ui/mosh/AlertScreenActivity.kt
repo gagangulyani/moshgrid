@@ -1,5 +1,6 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.ui.graphics.Color
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Build
@@ -165,7 +166,7 @@ class AlertScreenActivity : ComponentActivity() {
         // An old place would point the wrong way: they are walking.
         val them = places[peer]?.takeIf { now - it.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS }
         AskPage("$name is coming to find you", "Can you stay where you are?",
-            note = if (locked) null else "If you stay, $name gets your location every few seconds until they find you.",
+            note = if (locked) null else "If you stay, $name gets your location every few seconds until they find you, for up to 15 minutes.",
             picture = { ComingPicture(name, peer, me, them, locked, heading, it) }) {
             AskButton("Stay here", Icons.Outlined.LocationOn) {
                 com.bitchat.android.mosh.MoshFindSession.accept(this@AlertScreenActivity, peer)
@@ -188,14 +189,15 @@ class AlertScreenActivity : ComponentActivity() {
         val heading = rememberHeadingState()
         val here = me
         val unknown = HelpRepeater.isLocationUnknown(alert)
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(10_000); now = System.currentTimeMillis() } }
+        val mins = (now - alert.raisedAtMs).coerceAtLeast(0) / 60_000
         // Locked: who, not the note or where (same as the lock-screen notification).
-        val way by remember(here, alert, unknown) { androidx.compose.runtime.derivedStateOf {
-            if (here == null || unknown) null else com.bitchat.android.mosh.whereabouts(here,
-                com.bitchat.android.mosh.LocationUpdate(alert.lat, alert.lon, alert.accuracyM, alert.raisedAtMs, 0), heading.value.headingDeg).line
-        } }
-        AskPage("$name needs help", if (locked) "Unlock to see where they are" else if (unknown) "Location unknown" else way,
+        val place = if (unknown) null else com.bitchat.android.mosh.LocationUpdate(alert.lat, alert.lon, alert.accuracyM, alert.raisedAtMs, 0)
+        AskPage("$name needs help", if (locked) "Unlock to see where they are" else if (unknown) "No place sent"
+            else if (mins < 1) null else "This place is $mins min old",
             note = if (locked) null else alert.note.takeIf { it.isNotBlank() }?.let { "Look for: $it" },
-            picture = { AlertPicture(name, peer, it) }) {
+            picture = { if (!locked && here != null && place != null) ComingPicture(name, peer, here, place, false, heading, it, wedge = Color(0xFF5A0D12)) else AlertPicture(name, peer, it) }) {
             val seeWhere = {
                 HelpNotifier.quiet(this@AlertScreenActivity, peer)
                 openApp(Intent(this@AlertScreenActivity, MainActivity::class.java).putExtra(HelpNotifier.EXTRA_OPEN_FIND, peer)

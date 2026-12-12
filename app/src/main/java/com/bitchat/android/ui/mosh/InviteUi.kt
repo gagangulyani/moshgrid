@@ -293,7 +293,7 @@ fun OpenedInviteDialog() {
             Text(when {
                 expired -> "Ask ${l.name} to share their link again. Their MoshGrid makes a new one."
                 !MoshRuntime.prefs.internet -> "Invites travel over the internet. Turn Internet on in Network, then open the link again."
-                else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and get each other's Alerts."
+                else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and get each other's Alerts. You can pause or remove ${l.name} any time."
             } + if (pasted && !expired) "\n\n${l.name}'s key starts ${com.bitchat.android.mosh.shortKey(l.noiseKeyHex)}. " +
                 "If you weren't expecting an invite from ${l.name}, check it with them first." else "")
         },

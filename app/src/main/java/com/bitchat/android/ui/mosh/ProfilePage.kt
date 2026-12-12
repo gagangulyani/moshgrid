@@ -1,5 +1,8 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -98,9 +101,9 @@ fun ProfilePage(
             fontSize = 14.sp, color = if (mutual) cs.onSurfaceVariant else amberText())
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProfileAction("Message", Modifier.weight(1f), onMessage)
-            if (mutual) ProfileAction("Find", Modifier.weight(1f), onFind)
-            if (onRing != null && mutual) ProfileAction("Ring", Modifier.weight(1f), onRing)
+            ProfileAction("Message", Icons.AutoMirrored.Outlined.Chat, Modifier.weight(1f), onMessage)
+            if (mutual) ProfileAction("Find", Icons.Outlined.NearMe, Modifier.weight(1f), onFind)
+            if (onRing != null && mutual) ProfileAction("Ring", Icons.Outlined.NotificationsActive, Modifier.weight(1f), onRing)
         }
 
         ProfileCard {
@@ -152,10 +155,13 @@ fun ProfilePage(
 }
 
 @Composable
-private fun ProfileAction(label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun ProfileAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Box(modifier.height(56.dp).background(cs.surface, MoshShapes.Tile).clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center) { Text(label, color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+    Column(modifier.heightIn(min = 72.dp).clip(MoshShapes.Tile).background(cs.surface).clickable(role = Role.Button, onClick = onClick).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+        Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+        Text(label, color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    }
 }
 
 @Composable

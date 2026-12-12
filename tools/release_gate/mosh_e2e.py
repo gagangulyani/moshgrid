@@ -506,7 +506,7 @@ def sc_own_help_banner(r: Run):
     tx = a.texts()
     r.check("other tabs show the 'Your alert is on' banner", any(t.startswith("Your alert is on") for t in tx),
             [t for t in tx if "help" in t.lower()][:4])
-    r.check("receiver banner names the friend", wait(lambda: (b.launch(2) or True) and any(t.startswith(f"{a.name} asked for help") for t in b.texts()), 90),
+    r.check("receiver banner names the friend", wait(lambda: (b.launch(2) or True) and any(t.startswith(f"{a.name} needs help") for t in b.texts()), 90),
             [t for t in b.texts() if "help" in t.lower()][:3])
     open_help(a)
     r.check("A's page says B's phone has it", wait(lambda: any("Reached their phone" in t for t in a.texts()), 60), a.texts()[:8])
@@ -1937,7 +1937,7 @@ def sc_help_list(r: Run):
         r.check("two alerts active", res.get("active", 0) >= 2, res)
         a.launch(); a.tab("Chats"); time.sleep(2)
         tx = a.texts()
-        r.check("banner: 2 friends asked for help", any(t.startswith("2 friends asked for help") for t in tx), tx[:10])
+        r.check("banner: 2 friends need help", any(t.startswith("2 friends need help") for t in tx), tx[:10])
         r.check("banner opens the list", a.tap("See all"))
         time.sleep(1.5)
         tx = a.texts()
