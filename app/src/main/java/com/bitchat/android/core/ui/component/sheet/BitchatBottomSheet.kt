@@ -10,11 +10,13 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -49,6 +51,16 @@ fun BitchatBottomSheet(
                 runCatching { sheetState.hide() }
                 onDismissRequest()
             }
+        }
+    }
+
+    // Opened while the keyboard is up, the sheet could settle on Hidden: the keyboard sliding away moves the
+    // sheet's anchors and cancels its opening animation. It was then invisible but still took every touch.
+    // Until it has been on screen once, ask again.
+    LaunchedEffect(sheetState) {
+        while (!sheetState.isVisible) {
+            delay(400)
+            if (!sheetState.isVisible) runCatching { sheetState.show() }
         }
     }
 
