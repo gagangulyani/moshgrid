@@ -525,7 +525,7 @@ private fun BigButton(label: String, icon: androidx.compose.ui.graphics.vector.I
 private fun ColumnScope.LockNote(text: String) {
     val cs = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Outlined.Lock, null, tint = MoshColors.Cyan, modifier = Modifier.size(18.dp).padding(top = 1.dp))
+        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp).padding(top = 1.dp))
         Text(text, fontSize = 13.sp, color = cs.onSurfaceVariant, lineHeight = 18.sp)
     }
 }

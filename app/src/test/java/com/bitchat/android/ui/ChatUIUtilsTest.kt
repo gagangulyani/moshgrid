@@ -520,8 +520,9 @@ class ChatUIUtilsTest {
         rgbToHsv(light.red, light.green, light.blue, lightHsv)
 
         assertEquals(darkHsv[0].toDouble(), lightHsv[0].toDouble(), 1.0)
-        assertEquals(PeerColorStyle.Dark.saturation.toDouble(), darkHsv[1].toDouble(), 0.01)
-        assertEquals(PeerColorStyle.Dark.value.toDouble(), darkHsv[2].toDouble(), 0.01)
+        // 1.8: dark-theme names too dim for the grey bubble are mixed with white, so never more saturated or darker.
+        assertTrue(darkHsv[1] <= PeerColorStyle.Dark.saturation + 0.01f)
+        assertTrue(darkHsv[2] >= PeerColorStyle.Dark.value - 0.01f)
         assertEquals(PeerColorStyle.Light.saturation.toDouble(), lightHsv[1].toDouble(), 0.01)
         assertEquals(PeerColorStyle.Light.value.toDouble(), lightHsv[2].toDouble(), 0.01)
         // Dark theme: muted chroma, never dark (readable on near-black).

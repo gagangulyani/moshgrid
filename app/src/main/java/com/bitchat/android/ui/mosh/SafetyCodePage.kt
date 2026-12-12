@@ -85,7 +85,7 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
                 PillButton("Remove $name", primary = false, onClick = onRemove)
             }
         }
-        Text(if (details) "Hide technical details" else "Show technical details", color = MoshColors.Cyan, fontWeight = FontWeight.Bold,
+        Text(if (details) "Hide technical details" else "Show technical details", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold,
             fontSize = 15.sp, modifier = Modifier.clickable(role = Role.Button) { details = !details }.heightIn(min = 44.dp).padding(vertical = 12.dp))
         if (details) {
             listOf("Yours" to me, name to f.noiseKeyHex).forEach { (who, key) ->

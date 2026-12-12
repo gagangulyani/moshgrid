@@ -47,4 +47,14 @@ class BubbleColorsTest {
             }
         }
     }
+
+    @Test
+    fun `every friend's name is readable on their bubble in both themes`() {
+        // Many ids, so every hue comes up.
+        for ((cs, palette) in listOf(DarkBitchatColorScheme to DarkBitchatPalette, LightBitchatColorScheme to LightBitchatPalette)) {
+            val bubble = BubbleColors.of(cs, isSelf = false)
+            val worst = (0 until 5000).minOf { contrastRatio(colorForPeer(com.bitchat.android.ui.PeerIdentity.mesh("peer$it"), palette), bubble) }
+            assertTrue("worst $worst", worst >= 4.5)
+        }
+    }
 }

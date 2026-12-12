@@ -50,9 +50,28 @@ fun colorForPeer(identity: PeerIdentity, palette: BitchatPalette): Color {
     }
 
     val style = palette.peerColors
-    return Color.hsv(
+    return readableOnDarkBubble(Color.hsv(
         hue = (hue * 360).toFloat(),
         saturation = style.saturation,
         value = style.value
-    )
+    ), style)
+}
+
+/**
+ * 1.8: names sit on the grey bubble (#2A2A2A), where blues and purples were as low as 2.7:1. Those are mixed
+ * with white, keeping their hue, until they reach 4.5:1. Other hues and the light theme are unchanged.
+ */
+private fun readableOnDarkBubble(color: Color, style: PeerColorStyle): Color {
+    if (style != PeerColorStyle.Dark) return color
+    var c = color
+    var white = 0f
+    while (contrastRatio(c, BubbleColors.DarkTheirs) < 4.5 && white < 1f) {
+        white += 0.02f
+        c = Color(
+            red = color.red + (1f - color.red) * white,
+            green = color.green + (1f - color.green) * white,
+            blue = color.blue + (1f - color.blue) * white,
+        )
+    }
+    return c
 }

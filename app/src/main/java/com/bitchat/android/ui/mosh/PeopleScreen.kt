@@ -110,10 +110,10 @@ fun PeopleScreen(
                     if (requests.size > 1) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button, onClick = onSeeAllRequests),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("${requests.size} friend requests", color = MoshColors.Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
+                            Text("${requests.size} friend requests", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
                                 modifier = Modifier.weight(1f))
-                            Text("See all", color = MoshColors.Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MoshColors.Cyan)
+                            Text("See all", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.secondary)
                         }
                     }
                     RequestRow(requests.maxBy { it.atMs })
@@ -263,7 +263,7 @@ internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite:
                 InfoLink("What can friends see?", onWhatShared)
             }
         }
-        Text("Meeting someone new? Swap socials instead", color = MoshColors.Pink, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+        Text("Meeting someone new? Swap socials instead", color = readableOn(cs.background, MoshColors.Pink), fontWeight = FontWeight.Bold, fontSize = 15.sp,
             modifier = Modifier.align(Alignment.CenterHorizontally).clickable(role = Role.Button, onClick = onSocials).heightIn(min = 44.dp).padding(vertical = 12.dp))
     }
 }
@@ -276,7 +276,7 @@ fun WhatFriendsSeePage(onDone: () -> Unit) {
         SeeCard("Friends get", MoshColors.Acid, true, listOf("Where you are, on Find", "Your Help alerts", "Meeting points you drop", "Your rings, if you allow them"))
         SeeCard("Never", cs.onSurfaceVariant, false, listOf("Your phone number or contacts", "Your chats with anyone else", "Anything once you remove them"))
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("You're in control", color = MoshColors.Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+            Text("You're in control", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
             listOf("Pause your location for one friend, any time.", "Remove a friend from their profile.",
                 "Invite links stop after 7 days, or stop them now.").forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
         }
@@ -303,8 +303,8 @@ private fun SeeCard(title: String, color: Color, yes: Boolean, lines: List<Strin
 private fun InfoLink(label: String, onClick: () -> Unit) {
     Row(Modifier.clickable(role = Role.Button, onClick = onClick).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(Icons.Outlined.Info, null, tint = MoshColors.Cyan, modifier = Modifier.size(18.dp))
-        Text(label, color = MoshColors.Cyan, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
+        Text(label, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }
 

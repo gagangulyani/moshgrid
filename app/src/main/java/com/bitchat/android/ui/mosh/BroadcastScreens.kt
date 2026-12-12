@@ -188,7 +188,7 @@ fun BroadcastScreen(friends: List<Friend>, picked: Set<String>, draft: String, s
             Spacer(Modifier.size(((minOf(n, 5).coerceAtLeast(1) - 1) * 24 + 10).dp))
             Text(if (n == 0) "Nobody ticked" else chosen.joinToString { it.displayName }, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("Change", color = MoshColors.Cyan, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp))
+            Text("Change", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(start = 8.dp))
         }
         // My earlier broadcasts, newest at the bottom like a chat.
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true,
