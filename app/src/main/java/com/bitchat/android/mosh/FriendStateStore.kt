@@ -242,8 +242,9 @@ class FriendStateStore(
         const val MEETING_MS = 12 * 3_600_000L
         const val STALE_AFTER_MS = 600_000L
         const val SILENT_AFTER_MS = 900_000L
-        /** Longer than relays replay (48 h, with gift-wrap times up to 22 h early), so a replayed alert stays cancelled. */
+        /** Another alert this much older than now is a late copy: it doesn't replace the one that is on. */
         const val LATE_ALERT_MS = 10 * 60_000L
+        /** Longer than relays replay (48 h, with gift-wrap times up to 22 h early), so a replayed alert stays cancelled. */
         const val CANCEL_MEMORY_MS = 72 * 3_600_000L
         /** Payloads stamped further ahead of our clock than this are dropped. */
         const val MAX_FUTURE_MS = 15 * 60_000L

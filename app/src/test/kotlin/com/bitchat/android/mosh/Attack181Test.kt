@@ -130,11 +130,20 @@ class Attack181Test {
         assertTrue(withAlertPositions(emptyMap(), mapOf("jo" to lost)).isEmpty())
     }
 
-    @Test fun `a new Alert counts after their clock was set back, a late old copy doesn't`() {
+    @Test fun `a new Alert counts after their clock was set back`() {
         val s = FriendStateStore(clock = { now })
         s.apply("jo", HelpAlert("h1", 0.5, 0.25, 8f, "", now))
-        assertEquals(HelpChange.NEW, s.apply("jo", HelpAlert("h2", 0.5, 0.25, 8f, "", now - 3_600_000)))
-        s.apply("jo", HelpAlert("h1", 0.5, 0.25, 8f, "", now - 7_200_000))
+        // A little, while the first is still on.
+        assertEquals(HelpChange.NEW, s.apply("jo", HelpAlert("h2", 0.5, 0.25, 8f, "", now - 5 * 60_000)))
+        // A lot, once the one before has ended.
+        s.apply("jo", HelpCancel("h2", now))
+        assertEquals(HelpChange.NEW, s.apply("jo", HelpAlert("h3", 0.5, 0.25, 8f, "", now - 3_600_000)))
+    }
+
+    @Test fun `a late old copy never hides the Alert that is on`() {
+        val s = FriendStateStore(clock = { now })
+        s.apply("jo", HelpAlert("h2", 0.5, 0.25, 8f, "", now))
+        assertEquals(HelpChange.NONE, s.apply("jo", HelpAlert("h1", 0.5, 0.25, 8f, "", now - 3_600_000)))
         assertEquals("h2", s.activeHelp.value.getValue("jo").alertId)
     }
 }

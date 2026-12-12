@@ -2,10 +2,13 @@ package com.bitchat.android.ui
 
 import android.app.Application
 import android.content.ComponentName
+import android.content.res.Resources
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import com.bitchat.android.R
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -26,10 +29,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Both message boxes: the buttons stay level with the text at every text size, and typing doesn't save each letter. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ComposerTest {
     private val compose = createComposeRule()
 
@@ -50,9 +55,17 @@ class ComposerTest {
         assertTrue("$what is $off dp off the text at text size ${fontScale.value}", kotlin.math.abs(off) <= 1f)
     }
 
+    /** These tests run without the app's own texts (the rest of the suite relies on that): Send is the only one needed. */
+    @Suppress("DEPRECATION")
+    private fun texts(): Resources = RuntimeEnvironment.getApplication().resources.let { real ->
+        object : Resources(real.assets, real.displayMetrics, real.configuration) {
+            override fun getText(id: Int): CharSequence = if (id == R.string.send_message) "Send" else runCatching { super.getText(id) }.getOrDefault("text")
+        }
+    }
+
     @Test fun `private chat, the plus and send sit level with the text`() {
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale.value)) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale.value), LocalResources provides texts()) {
                 MessageInput(value = TextFieldValue("Hi"), onValueChange = {}, onSend = {}, onSendVoiceNote = { _, _, _ -> },
                     onSendImageNote = { _, _, _ -> }, onSendFileNote = { _, _, _ -> }, selectedPrivatePeer = "peer",
                     currentChannel = null, nickname = "Sam", showMediaButtons = true)
@@ -63,7 +76,7 @@ class ComposerTest {
             compose.waitForIdle()
             val text = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot()
             assertLevel("Plus", compose.onNodeWithContentDescription("Attach a photo", useUnmergedTree = true).getUnclippedBoundsInRoot(), text)
-            assertLevel("Send", compose.onNodeWithContentDescription("Send message", useUnmergedTree = true, ignoreCase = true).getUnclippedBoundsInRoot(), text)
+            assertLevel("Send", compose.onNodeWithContentDescription("Send", useUnmergedTree = true).getUnclippedBoundsInRoot(), text)
         }
     }
 

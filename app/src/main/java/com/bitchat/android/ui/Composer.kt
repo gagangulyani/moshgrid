@@ -26,17 +26,21 @@ import kotlinx.coroutines.launch
  * centred in [rowHeight], so they stay level at every text size. Don't line them up with separate paddings.
  */
 internal object ComposerMetrics {
+    private val FontSize = 16.sp
     private val LineHeight = 22.sp
 
-    /** Height of one line of typed text. */
-    val line: Dp @Composable get() = with(LocalDensity.current) { LineHeight.toDp() }
+    /**
+     * Height of one line of typed text. From the font size: Android enlarges big text less than small text, and the line
+     * grows with the letters, so 22.sp on its own comes out too short when the phone's text is larger.
+     */
+    val line: Dp @Composable get() = with(LocalDensity.current) { FontSize.toDp() * (LineHeight.value / FontSize.value) }
 
     /** Height of the box with one line in it, and of the space each button is centred in. */
     val rowHeight: Dp @Composable get() = max(48.dp, line + 20.dp)
 
     @Composable
     fun textStyle(color: Color): TextStyle = MaterialTheme.typography.bodyMedium.copy(
-        color = color, fontFamily = BitchatFontFamily, fontSize = 16.sp, lineHeight = LineHeight,
+        color = color, fontFamily = BitchatFontFamily, fontSize = FontSize, lineHeight = LineHeight,
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     )
 }
