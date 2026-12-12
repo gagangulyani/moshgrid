@@ -1492,9 +1492,12 @@ private fun deliveryCheckRank(status: DeliveryStatus): Int = when (status) {
 
 @Composable
 fun DeliveryStatusIcon(status: DeliveryStatus, showLabel: Boolean = false) {
+    // Read receipts off: the icon, its spoken label and the pop all follow the same rule as the tick colour.
+    val receiptsOn = !com.bitchat.android.mosh.MoshRuntime.isInitialised || com.bitchat.android.mosh.MoshRuntime.prefs.readReceipts
+    val shown = com.bitchat.android.mosh.ReadReceiptPolicy.shown(status, receiptsOn)
     val colorScheme = MaterialTheme.colorScheme
     // MoshGrid 1.8: time alone never changes the tick (see tickFor).
-    val tick = com.bitchat.android.mosh.tickFor(status)
+    val tick = com.bitchat.android.mosh.tickFor(shown)
     val (firstTarget, secondTarget) = deliveryCheckColors(status, colorScheme)
     val first by animateColorAsState(
         targetValue = firstTarget,
@@ -1510,8 +1513,8 @@ fun DeliveryStatusIcon(status: DeliveryStatus, showLabel: Boolean = false) {
     // Snappy micro pop when the state advances to (more) acknowledged. Keyed on the rank, not
     // the instance, because Delivered/Read carry timestamps that would retrigger it otherwise.
     val scale = remember { Animatable(1f) }
-    LaunchedEffect(deliveryCheckRank(status)) {
-        if (deliveryCheckRank(status) >= 2) {
+    LaunchedEffect(deliveryCheckRank(shown)) {
+        if (deliveryCheckRank(shown) >= 2) {
             scale.snapTo(1.3f)
             scale.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 900f))
         }
