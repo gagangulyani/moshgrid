@@ -568,7 +568,7 @@ fun rememberNetState(internetSwitch: Boolean? = null): NetState {
         }
     }
     val up = relays.filter { it.isConnected }
-    return netStateFor(internetSwitch ?: internetOn, online, up.any { it.url.contains(OWN_RELAY_HOST) }, up.isNotEmpty(), answering)
+    return netStateFor(internetSwitch ?: internetOn, online, up.any { it.url == com.bitchat.android.nostr.DefaultNostrRelays.own() }, up.isNotEmpty(), answering)
 }
 
 /** Pure: which internet state the Network page shows. A relay that stopped answering beats "connected". */
@@ -580,8 +580,6 @@ fun netStateFor(switchOn: Boolean, online: Boolean, ownRelayUp: Boolean, anyRela
     anyRelayUp -> NetState.BACKUP
     else -> NetState.CONNECTING
 }
-
-private const val OWN_RELAY_HOST = "relay.gagangulyani.com"
 
 @Composable
 private fun InternetStatus(internet: Boolean) {
