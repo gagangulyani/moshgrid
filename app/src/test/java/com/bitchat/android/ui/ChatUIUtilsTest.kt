@@ -398,7 +398,7 @@ class ChatUIUtilsTest {
             timeFormatter = timeFormatter,
         ).text
 
-        assertEquals("// Tor started. Routing all chats via Tor  00:00", text)
+        assertEquals("Tor started. Routing all chats via Tor  00:00", text)
     }
 
     @Test
@@ -423,7 +423,7 @@ class ChatUIUtilsTest {
         )
 
         val action = annotated.spanStyles.first {
-            annotated.text.substring(it.start, it.end) == "// tor restarting"
+            annotated.text.substring(it.start, it.end) == "tor restarting"
         }.item
         val time = annotated.spanStyles.first {
             annotated.text.substring(it.start, it.end) == "  00:00"

@@ -131,6 +131,9 @@ class Phone:
         if not any(t == "Find" for t, _, _ in ns):
             self.launch()
             ns = self.nodes()
+        if not any(t == "Find" for t, _, _ in ns):  # a full page is open (a friend's compass): leave it first
+            self.sh("input keyevent 4"); time.sleep(1)
+            ns = self.nodes()
         hits = [b for t, b, _ in ns if t == label]
         if hits:
             self.tap_bounds(max(hits, key=lambda b: b[1]))
@@ -492,7 +495,7 @@ def sc_friend_phone_dies(r: Run):
 
 
 def sc_own_help_banner(r: Run):
-    """Own Alert shows a 'Your alert is on' banner and the Alerting button; cancelling in the UI clears it for the friend."""
+    """Own Alert shows on the Friends tab and on the Help button; cancelling in the UI clears it for the friend."""
     a, b = r.a, r.b
     a.hook("mosh_help", action="raise")
     a.launch()
@@ -504,7 +507,7 @@ def sc_own_help_banner(r: Run):
     a.tab("Chats")
     time.sleep(1)
     tx = a.texts()
-    r.check("other tabs show the 'Your alert is on' banner", any(t.startswith("Your alert is on") for t in tx),
+    r.check("other tabs say my alert is on, at Friends", any("Your alert is on" in t for t in tx),
             [t for t in tx if "help" in t.lower()][:4])
     r.check("receiver banner names the friend", wait(lambda: (b.launch(2) or True) and any(t.startswith(f"{a.name} needs help") for t in b.texts()), 90),
             [t for t in b.texts() if "help" in t.lower()][:3])
@@ -554,14 +557,23 @@ def sc_back_navigation(r: Run):
     r.check("back on Chats leaves the app", PKG not in a.top_activity())
 
 def sc_radios_off_never_block(r: Run):
-    """Bluetooth or Location off never blocks the app or the Help screen; banners offer to turn them on."""
+    """Bluetooth or Location off never blocks the app or the Help screen; the bell offers to turn them on."""
     a = r.a
     a.bluetooth(False)
     a.stop()
     a.launch(7)
     tx = a.texts()
     r.check("Bluetooth off: app opens on its tabs", "Chats" in tx and "Find" in tx and "Bluetooth Recommended" not in tx, tx[:4])
-    r.check("Bluetooth-off banner", wait(lambda: any(t.startswith("Bluetooth is off") for t in (a.launch(2) or a.texts())), 30, 3))
+    def in_bell(title: str) -> bool:
+        """1.8.1: what needs you is behind the bell on Chats, not a banner over every tab."""
+        a.launch(2); a.tab("Chats"); time.sleep(1)
+        if not a.tap("Notifications", starts=True):
+            return False
+        time.sleep(1.5)
+        seen = any(t.startswith(title) for t in a.texts())
+        a.sh("input keyevent 4"); time.sleep(1)
+        return seen
+    r.check("the bell says Bluetooth is off", wait(lambda: in_bell("Bluetooth is off"), 60, 3), a.texts()[:10])
     r.check("Help screen opens with Bluetooth off", open_help(a) and any("Hold for 3 seconds" in t for t in a.texts()))
     a.location(False)
     a.sh("input keyevent 3")
@@ -569,11 +581,11 @@ def sc_radios_off_never_block(r: Run):
     a.launch(5)
     r.check("Location off on resume: still on Help screen", any("Hold for 3 seconds" in t for t in a.texts()))
     a.tap("Back")
-    r.check("Location-off banner", any(t.startswith("Location is off") for t in a.texts()))
+    r.check("the bell says Location is off", wait(lambda: in_bell("Location is off"), 60, 3), a.texts()[:10])
     a.location(True)
     a.bluetooth(True)
     a.launch(2)
-    r.check("banners go away", wait(lambda: not any(t.startswith(("Bluetooth is off", "Location is off")) for t in a.texts()), 30))
+    r.check("the bell drops both once they are on", wait(lambda: not in_bell("Bluetooth is off") and not in_bell("Location is off"), 60, 3))
 
 def sc_messages_both_ways(r: Run):
     """Private messages through the UI both ways; a message to a backgrounded app notifies without crashing."""
@@ -716,7 +728,8 @@ def set_switch(p: Phone, page: str, label: str, on: bool, key: str, other: Phone
     """Flip a switch in You > page through the UI until the app reports [key] == on."""
     open_you_page(p, page)
     if p.state_of(other).get(key) != on:
-        p.tap(label, last=True)
+        # Network lists how each friend is reached under the switches, also as "Internet" or "Bluetooth": the switch comes first.
+        p.tap(label, last=page != "Network")
         time.sleep(2)
     p.sh("input keyevent 4")
     return p.state_of(other).get(key) == on
@@ -1429,15 +1442,11 @@ def sc_find_found(r: Run):
     a, b = r.a, r.b
     _internet_only(r, True)
     try:
-        a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List"); time.sleep(1.5)
-        nodes = a.nodes()
-        y = next(((bx[1] + bx[3]) // 2 for t, bx, _ in nodes if t == b.name or t.startswith(b.name + " ")), None)
-        finds = [bx for t, bx, _ in nodes if t == "Find"]
-        r.check("B's row has a Find button", y is not None and bool(finds), [t for t, _, _ in nodes][:30])
-        if y is None or not finds:
+        # Tapping the row opens the Finding page (1.8.1: no separate button on it).
+        opened = open_find_on(a, b, tell=False)
+        r.check("B's row opens from Find's list", opened, a.texts()[:20])
+        if not opened:
             return
-        hit = min(finds, key=lambda bx: abs((bx[1] + bx[3]) // 2 - y))
-        a.sh(f"input tap {(hit[0] + hit[2]) // 2} {(hit[1] + hit[3]) // 2}"); time.sleep(3)
         a.hook("close_demo", name=b.name, seconds="60")
         r.check("A's Finding page is close range", wait(lambda: f"Light up {b.name}'s phone" in a.texts(), 20, 1), a.texts()[:20])
         r.check("A sees Found B", f"Found {b.name}" in a.texts(), a.texts()[:20])
@@ -1941,7 +1950,7 @@ def sc_help_list(r: Run):
         r.check("banner opens the list", a.tap("See all"))
         time.sleep(1.5)
         tx = a.texts()
-        r.check("list shows both notes and Find", "Look for: E2E note 0" in tx and "Look for: E2E note 1" in tx and tx.count("Find") >= 2, tx[:20])
+        r.check("list shows both notes and Find", "Look for: E2E note 0" in tx and "Look for: E2E note 1" in tx and sum(t.startswith("Find ") for t in tx) >= 2, tx[:20])
         a.sh("input keyevent 4")
     finally:
         a.hook("fake_help_two", clear="true")
@@ -2000,7 +2009,7 @@ def pick_on_broadcast(p: Phone, names: list[str] | None) -> int:
 
 
 def type_broadcast(p: Phone, text: str):
-    p.tap("e.g. Leaving at 11, meet at the gate")
+    p.tap("Message to ", starts=True)
     p.type_text(f"{text}"); time.sleep(1)
     # Back closes the keyboard while it shows; with no keyboard it would leave the Broadcast page.
     if "mInputShown=true" in p.sh("dumpsys input_method"):
@@ -2050,7 +2059,7 @@ def sc_message_friends(r: Run):
     a.hook("mosh_demo", lat="0.5", lon="0.25")
     time.sleep(2)
     r.check("Friends shows Message everyone, which opens its page", open_broadcast(a), a.texts()[:16])
-    r.check("Broadcast says how many friends it goes to", any(re.match(r"To \d+ of \d+ friends", t) for t in a.texts()), a.texts()[:12])
+    r.check("Broadcast says how many friends it goes to", any(re.match(r"To (all \d+|\d+ of \d+) friends", t) for t in a.texts()), a.texts()[:12])
     n = pick_on_broadcast(a, [b.name])
     tx = a.texts()
     r.check("only Ben ticked", n == 1 and f"Message to {b.name}" in tx and f"Send to {b.name}" in tx, (n, tx[-12:]))

@@ -64,7 +64,16 @@ object MoshShapes {
 }
 
 /** A friend's colour, the same everywhere: avatar, compass blip and Find arrow. */
-fun avatarColor(key: String): Color = MoshColors.Avatars[Math.floorMod(key.hashCode(), MoshColors.Avatars.size)]
+fun avatarColor(key: String): Color = MoshColors.Avatars[Math.floorMod(colorKey(key).hashCode(), MoshColors.Avatars.size)]
+
+private val colorKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/** Chats know a person by their chat's id, groups by their key, the rest by their short id: one colour needs one name, the short id. */
+internal fun colorKey(key: String): String = colorKeys.getOrPut(key) {
+    val ids = com.bitchat.android.services.ContactIdentityResolver
+    ids.fingerprintFromContactConversationId(key)?.take(16)
+        ?: key.takeIf { it.length == 64 }?.let { ids.bytesFromHex(it) }?.let { com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(it) } ?: key
+}
 
 /** The photo behind [key] (see [MoshAvatar]), or null when they have none. */
 @Composable
@@ -114,7 +123,8 @@ fun MoshTile(label: String, modifier: Modifier = Modifier, content: @Composable 
 /** Screen title row: big bold title, optional actions on the right. */
 @Composable
 fun MoshTitle(title: String, modifier: Modifier = Modifier, actions: @Composable () -> Unit = {}) {
-    Row(modifier.padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    // As tall with a button as without, so the title stays in place from tab to tab.
+    Row(modifier.padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
         actions()
     }

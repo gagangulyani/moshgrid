@@ -265,7 +265,6 @@ fun formatSystemMessage(
             fontWeight = FontWeight.Medium,
         )
     )
-    builder.append("// ")
     builder.append(message.content)
     builder.pop()
 
