@@ -18,6 +18,10 @@ object HelpNotifier {
     /** Same alarm channel, created after the user granted Do Not Disturb access, so it may bypass DND. */
     const val CHANNEL_ID_DND = "mosh_help_dnd"
     const val EXTRA_OPEN_FIND = "moshgrid_open_find"
+    /** In [EXTRA_OPEN_FIND] instead of a friend: open my own alert. */
+    const val OPEN_MY_ALERT = "my-alert"
+    const val EXTRA_PEER = "moshgrid_alert_peer"
+    const val EXTRA_ALERT = "moshgrid_alert_id"
 
     /**
      * Android fixes a channel's DND bypass when the channel is created, and honours it only if the app
@@ -108,26 +112,62 @@ object HelpNotifier {
         show(context, fromPeerID, alert, ring = false, silent = true)
     }
 
+    /** They stopped it. That could also be MoshGrid being turned off, so it doesn't say they're fine. */
     private fun showOk(context: Context, fromPeerID: String) {
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
-        // Its own quiet channel: a calm "is OK" is not an alarm (and shouldn't look like one in settings).
-        val nm = context.getSystemService(NotificationManager::class.java)
-        if (nm != null && nm.getNotificationChannel(OK_CHANNEL_ID) == null) {
-            nm.createNotificationChannel(NotificationChannel(OK_CHANNEL_ID, "Friends who are OK again", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "A friend cancelled their alert"
-                setSound(null, null)
-            })
+        calm(context, notificationId(fromPeerID), "$name stopped their alert", "You can stop looking. Message them if you're not sure.", fromPeerID)
+    }
+
+    /** A friend's alert ended without them: it ran out after a day ([heard]), or nothing came from their phone for a day. */
+    @Synchronized
+    fun ranOut(context: Context, fromPeerID: String, heard: Boolean) {
+        rings.remove(fromPeerID)
+        val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
+        val nm = NotificationManagerCompat.from(context)
+        nm.cancel(notificationId(fromPeerID))
+        calm(context, notificationId(fromPeerID), "$name's alert has timed out",
+            if (heard) "It was on for a day. That doesn't mean they're OK." else "Nothing came from their phone for a day. That doesn't mean they're OK.",
+            fromPeerID, keep = true)
+    }
+
+    enum class Mine { STILL_NEED, RAN_OUT }
+    private var mineShown: Mine? = null
+
+    /** About my own alert, without a sound: it could give me away. */
+    @Synchronized
+    fun showMine(context: Context, what: Mine?) {
+        if (what == mineShown || (what == null && mineShown == Mine.RAN_OUT)) return
+        mineShown = what
+        when (what) {
+            null -> NotificationManagerCompat.from(context).cancel(MINE_ID)
+            Mine.STILL_NEED -> calm(context, MINE_ID, "Still need help?", "Your alert has been on for an hour. It stays on if you do nothing.", OPEN_MY_ALERT, keep = true)
+            Mine.RAN_OUT -> calm(context, MINE_ID, "Your alert ended after 24 hours", "Friends are told it timed out, not that you're OK.", OPEN_MY_ALERT, keep = true)
         }
+    }
+
+    /** Its own quiet channel: calm news is not an alarm (and shouldn't look like one in settings). */
+    private fun calm(context: Context, id: Int, title: String, line: String, open: String, keep: Boolean = false) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm?.createNotificationChannel(NotificationChannel(OK_CHANNEL_ID, "When an alert ends", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "An alert was stopped or timed out"
+            setSound(null, null)
+        })
         val n = NotificationCompat.Builder(context, OK_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("$name is OK now")
-            .setContentText("They cancelled their alert.")
+            .setContentTitle(title)
+            .setContentText(line)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(line))
+            .setContentIntent(openIntent(context, id, open))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setOnlyAlertOnce(true).setSilent(true).setAutoCancel(true)
-            .setTimeoutAfter(RE_RING_FOR_MS)
+            .apply { if (!keep) setTimeoutAfter(RE_RING_FOR_MS) }
             .build()
-        try { NotificationManagerCompat.from(context).notify(notificationId(fromPeerID), n) } catch (_: SecurityException) { }
+        try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { }
     }
+
+    private fun openIntent(context: Context, id: Int, open: String) = PendingIntent.getActivity(context, id,
+        Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_FIND, open).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun show(context: Context, fromPeerID: String, alert: HelpAlert, ring: Boolean, insistent: Boolean = false,
                      silent: Boolean = false) {
@@ -135,15 +175,18 @@ object HelpNotifier {
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "A friend"
         val where = if (HelpRepeater.isLocationUnknown(alert)) "Location unknown." else "Tap to see where."
         val body = listOf(alert.note.takeIf { it.isNotBlank() }, where).filterNotNull().joinToString(" ")
-        val open = PendingIntent.getActivity(
-            context, notificationId(fromPeerID),
-            Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_FIND, fromPeerID).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val open = openIntent(context, notificationId(fromPeerID), fromPeerID)
+        val coming = AlertProof.isComing(fromPeerID)
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$name needs help")
             .setContentText(body)
+            .apply {
+                if (coming) setSubText("You said you're on your way")
+                else addAction(0, "On my way", PendingIntent.getBroadcast(context, notificationId(fromPeerID),
+                    Intent(context, AlertActionReceiver::class.java).putExtra(EXTRA_PEER, fromPeerID).putExtra(EXTRA_ALERT, alert.alertId),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            }
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setGroup(TakeOver.GROUP_HELP + fromPeerID)
@@ -196,5 +239,6 @@ object HelpNotifier {
     const val RE_RING_EVERY_MS = 110_000L
     const val INSISTENT_MS = 60_000L
     const val OK_CHANNEL_ID = "mosh_help_ok"
+    private const val MINE_ID = 0x414C5254
     const val RE_RING_FOR_MS = 10 * 60_000L
 }

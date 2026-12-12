@@ -169,7 +169,8 @@ def clips(a: Phone, b: Phone, tmp: Path, theme: str):
         btn = next(bd for t, bd, _ in a.nodes() if t == "Hold")
         x, y = (btn[0] + btn[2]) // 2, (btn[1] + btn[3]) // 2
         record(a, "help_hold", theme, lambda: (a.sh(f"input swipe {x} {y} {x} {y} 3600"), time.sleep(1)), 6, tmp)
-        a.tap("I'm OK now, cancel")
+        a.tap("I'm OK, stop the alert")
+        a.tap("Yes, I'm OK")
         compass(a, b)
         record(a, "compass", theme, lambda: time.sleep(4), 5, tmp)
         fresh(a, "Chats"); a.tap("Camp crew"); expect(a, "Battery low")

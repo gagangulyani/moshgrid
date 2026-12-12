@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.bitchat.android.MainActivity
 import com.bitchat.android.mosh.HelpNotifier
@@ -197,12 +196,19 @@ class AlertScreenActivity : ComponentActivity() {
         AskPage("$name needs help", if (locked) "Unlock to see where they are" else if (unknown) "Location unknown" else way,
             note = if (locked) null else alert.note.takeIf { it.isNotBlank() }?.let { "Look for: $it" },
             picture = { AlertPicture(name, peer, it) }) {
-            AskButton("See where", Icons.Outlined.LocationOn, Color.White) {
+            val seeWhere = {
                 HelpNotifier.quiet(this@AlertScreenActivity, peer)
                 openApp(Intent(this@AlertScreenActivity, MainActivity::class.java).putExtra(HelpNotifier.EXTRA_OPEN_FIND, peer)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
-            AskNo("Silence") { HelpNotifier.quiet(this@AlertScreenActivity, peer); finish() }
+            // Their phone says so, then Find shows the way.
+            AskButton("On my way", Icons.AutoMirrored.Filled.DirectionsWalk) {
+                com.bitchat.android.mosh.AlertProof.sayComing(this@AlertScreenActivity, peer); seeWhere()
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AskTile("See where", Icons.Outlined.LocationOn, seeWhere)
+                AskTile("Silence", Icons.Outlined.NotificationsOff) { HelpNotifier.quiet(this@AlertScreenActivity, peer); finish() }
+            }
         }
     }
 }

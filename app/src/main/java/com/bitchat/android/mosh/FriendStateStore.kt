@@ -56,6 +56,8 @@ class FriendStateStore(
      * versus mesh), and repeats can arrive late through relays; neither may bring a Help back.
      */
     private val cancelledHelp = HashMap<String, Long>()
+    /** When each friend's alert was last heard, on this phone's clock and since this start. */
+    private val helpHeardMs = HashMap<String, Long>()
     /** Alerts already shown since the start: a late copy of an earlier one must not replace a newer one. */
     private val shownHelp = HashSet<String>()
 
@@ -121,6 +123,7 @@ class FriendStateStore(
                         HelpRepeater.isLocationUnknown(p) && !HelpRepeater.isLocationUnknown(current)
                     val stored = if (keep) p.copy(lat = current!!.lat, lon = current.lon, accuracyM = current.accuracyM) else p
                     _activeHelp.value = _activeHelp.value + (fromPeerID to stored)
+                    helpHeardMs[fromPeerID] = now
                     saveHelp()
                     change = if (current?.alertId == p.alertId) HelpChange.UPDATED else HelpChange.NEW
                 }
@@ -176,6 +179,28 @@ class FriendStateStore(
     /** The current meeting point if this phone set it (for re-sending), else null. */
     val ownLatestMeeting: MeetingPoint? @Synchronized get() = latestMeetingRecord?.takeIf { latestIsOwn }
 
+    /** Their alert ran out by itself. Late copies of it don't bring it back. False when it isn't the one shown. */
+    @Synchronized
+    fun endHelp(peerID: String, alertId: String): Boolean {
+        if (_activeHelp.value[peerID]?.alertId != alertId) return false
+        cancelledHelp["$peerID|$alertId"] = clock()
+        _activeHelp.value = _activeHelp.value - peerID
+        saveHelp()
+        return true
+    }
+
+    /** Alerts not heard for a day while MoshGrid ran: their phone is off or away. If it comes back, the alert does too. */
+    @Synchronized
+    fun expireHelp(): Set<String> {
+        val now = clock()
+        val over = _activeHelp.value.keys.filter { now - helpHeardMs.getOrPut(it) { now } > HELP_SILENT_MS }.toSet()
+        if (over.isEmpty()) return over
+        over.forEach { helpHeardMs.remove(it) }
+        _activeHelp.value = _activeHelp.value - over
+        saveHelp()
+        return over
+    }
+
     /** A removed friend: forget their location, Help and last-heard time. */
     @Synchronized
     fun forget(peerID: String) {
@@ -190,7 +215,7 @@ class FriendStateStore(
     fun wipe() {
         _locations.value = emptyMap(); _activeHelp.value = emptyMap(); _lastHeardMs.value = emptyMap()
         latestMeetingRecord = null; latestIsOwn = false; _meetingPoint.value = null
-        cancelledHelp.clear(); shownHelp.clear()
+        cancelledHelp.clear(); shownHelp.clear(); helpHeardMs.clear()
         saveHelp()
         saveSnapshot()
     }
@@ -229,6 +254,7 @@ class FriendStateStore(
         const val STALE_AFTER_MS = 600_000L
         const val SILENT_AFTER_MS = 900_000L
         /** Longer than relays replay (48 h, with gift-wrap times up to 22 h early), so a replayed alert stays cancelled. */
+        const val HELP_SILENT_MS = 24 * 3_600_000L
         const val CANCEL_MEMORY_MS = 72 * 3_600_000L
         /** Payloads stamped further ahead of our clock than this are dropped. */
         const val MAX_FUTURE_MS = 15 * 60_000L

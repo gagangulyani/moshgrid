@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PinDrop
@@ -1483,6 +1484,17 @@ private fun FindingView(
             if (canTell && !closeRange && peerID != null) PillButton("Tell $name I'm coming", MaterialTheme.colorScheme.primary,
                 MaterialTheme.colorScheme.onPrimary, Modifier.fillMaxWidth(), Icons.Outlined.NotificationsActive) {
                 ringScope.launch(kotlinx.coroutines.Dispatchers.Default) { com.bitchat.android.mosh.MoshFindSession.startSeeking(peerID) }
+            }
+            // They asked for help: their phone stays silent, so the words go to their alert page instead.
+            val alertId = peerID?.let { p -> MoshRuntime.store.activeHelp.collectAsState().value[p]?.alertId }
+            if (peerID != null && alertId != null) {
+                var coming by remember(alertId) { mutableStateOf(com.bitchat.android.mosh.AlertProof.isComing(peerID)) }
+                if (coming) Text("$name can see you're on your way", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface)
+                else PillButton("On my way", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Modifier.fillMaxWidth(),
+                    Icons.AutoMirrored.Filled.DirectionsWalk) {
+                    coming = true
+                    ringScope.launch(kotlinx.coroutines.Dispatchers.Default) { com.bitchat.android.mosh.AlertProof.sayComing(context, peerID) }
+                }
             }
             // 1.8 (W3.4): Ring again alerts them as a new search; offered a minute after the last one started.
             val ringAgain = ask != null && com.bitchat.android.mosh.FindSessionBook.canRingAgain(ask, now)

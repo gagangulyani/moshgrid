@@ -1,6 +1,5 @@
 package com.bitchat.android.mosh
 
-import com.bitchat.android.ui.mosh.helpStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -71,20 +70,42 @@ class HelpRepeaterTest {
         assertEquals(2, sent.size)
     }
 
-    @Test fun status_with_no_friends_says_nobody() {
-        val s = helpStatus(emptyMap()) { it }
-        assertFalse(s.reachedAnyone); assertTrue(s.headline.startsWith("Nobody to send to"))
+    private fun runFor(ms: Long) { val end = now + ms; while (now < end) { now += 60_000; r.tick() } }
+
+    @Test fun after_an_hour_it_asks_once_and_stays_on() {
+        r.raise(""); runFor(HelpRepeater.STILL_NEED_AFTER_MS - 60_000); assertFalse(r.stillNeedDue)
+        runFor(60_000); assertTrue(r.stillNeedDue)
+        r.keepOn(); runFor(2 * HelpRepeater.STILL_NEED_AFTER_MS)
+        assertFalse(r.stillNeedDue); assertTrue(r.activeAlertId != null)
     }
 
-    @Test fun status_with_nobody_reachable_does_not_claim_success() {
-        val s = helpStatus(mapOf("ana" to MoshRoute.NONE)) { it }
-        assertFalse(s.reachedAnyone); assertTrue(s.lines.single().contains("ana"))
+    @Test fun after_a_day_it_ends_by_itself_and_never_says_cancel() {
+        val id = r.raise(""); runFor(HelpRepeater.END_AFTER_MS)
+        assertNull(r.activeAlertId)
+        val last = sent.last() as Ring
+        assertEquals(id, last.ringId); assertEquals(Ring.STOP, last.kind)
+        assertTrue(sent.none { it is HelpCancel })
+        assertTrue(r.takeRanOut()); assertFalse(r.takeRanOut())
+        val count = sent.size; runFor(3_600_000); assertEquals(count, sent.size)
     }
 
-    @Test fun status_lists_how_each_friend_was_reached() {
-        val s = helpStatus(mapOf("ana" to MoshRoute.MESH_AND_NOSTR, "ben" to MoshRoute.NONE)) { it }
-        assertTrue(s.reachedAnyone)
-        assertEquals(listOf("Sent to ana (Bluetooth and internet)", "Not reachable right now: ben"), s.lines)
+    @Test fun a_clock_that_jumps_a_week_does_not_end_an_alert() {
+        r.raise(""); now += 7 * HelpRepeater.END_AFTER_MS; r.tick()
+        assertTrue(r.activeAlertId != null); assertFalse(r.stillNeedDue)
+    }
+
+    @Test fun how_long_it_was_on_survives_a_restart() {
+        val store = object : HelpOutboxPersistence {
+            var o: HelpOutbox? = null
+            override fun load() = o
+            override fun save(o: HelpOutbox?) { this.o = o }
+        }
+        val first = HelpRepeater({ now }, { pos }, { sent += it; mapOf("ana" to MoshRoute.MESH) }, store)
+        first.raise(""); repeat(50) { now += 60_000; first.tick() }
+        val second = HelpRepeater({ now }, { pos }, { sent += it; mapOf("ana" to MoshRoute.MESH) }, store)
+        assertFalse(second.stillNeedDue)
+        repeat(15) { now += 60_000; second.tick() }
+        assertTrue(second.stillNeedDue)
     }
 
     @Test fun wipe_tells_friends_once_then_forgets_everything() {

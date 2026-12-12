@@ -6,7 +6,7 @@ import com.bitchat.android.model.NoisePayload
 import com.bitchat.android.model.NoisePayloadType
 
 /** Our own Help: survives the app being killed so repeats and cancel repeats resume on restart. */
-data class HelpOutbox(val alertId: String?, val note: String, val cancelledId: String?, val cancelledAtMs: Long)
+data class HelpOutbox(val alertId: String?, val note: String, val cancelledId: String?, val cancelledAtMs: Long, val onForMs: Long = 0L)
 
 interface HelpOutboxPersistence {
     fun load(): HelpOutbox?
@@ -31,13 +31,15 @@ class PrefsHelpOutbox(private val prefs: SharedPreferences) : HelpOutboxPersiste
             note = prefs.getString(K_NOTE, "") ?: "",
             cancelledId = prefs.getString(K_CANCELLED, null),
             cancelledAtMs = prefs.getLong(K_CANCELLED_AT, 0L),
+            onForMs = prefs.getLong(K_ON_FOR, 0L),
         )
     }.onFailure { MoshMonitor.failed("help_out_load_failed", it) }.getOrNull()
 
     override fun save(o: HelpOutbox?) {
         val e = prefs.edit()
-        if (o == null) e.remove(K_ID).remove(K_NOTE).remove(K_CANCELLED).remove(K_CANCELLED_AT)
+        if (o == null) e.remove(K_ID).remove(K_NOTE).remove(K_CANCELLED).remove(K_CANCELLED_AT).remove(K_ON_FOR)
         else e.putString(K_ID, o.alertId).putString(K_NOTE, o.note).putString(K_CANCELLED, o.cancelledId).putLong(K_CANCELLED_AT, o.cancelledAtMs)
+            .putLong(K_ON_FOR, o.onForMs)
         e.apply()
     }
 
@@ -46,6 +48,7 @@ class PrefsHelpOutbox(private val prefs: SharedPreferences) : HelpOutboxPersiste
         const val K_NOTE = "help_out_note"
         const val K_CANCELLED = "help_out_cancelled"
         const val K_CANCELLED_AT = "help_out_cancelled_at"
+        const val K_ON_FOR = "help_out_on_for"
     }
 }
 

@@ -10,6 +10,8 @@ import java.util.UUID
  * Survives the app being killed ([persistence]): on restart the next tick resends straight away.
  * A cancel is repeated for [CANCEL_REPEAT_FOR_MS], because a cancel sent with no signal would
  * otherwise leave friends looking for someone who is fine.
+ *
+ * After [END_AFTER_MS] it ends by itself. That is never a cancel: friends are told it ran out, not that I'm OK.
  */
 class HelpRepeater(
     private val clock: () -> Long,
@@ -30,6 +32,14 @@ class HelpRepeater(
     private var lastSentMs = 0L
     /** Set when state was restored after a restart: send on the next tick instead of waiting. */
     private var resumeDue = false
+    /**
+     * How long the alert has run since it was sent or last confirmed. Added up tick by tick, so a phone
+     * clock that jumps a day can't end an alert.
+     */
+    private var onForMs = 0L
+    private var lastTickMs = 0L
+    private var asked = false
+    private var ranOut = false
 
     /** Route per friend for the most recent send. Empty means there was nobody to send to. */
     @Volatile var lastRoutes: Map<String, MoshRoute> = emptyMap()
@@ -43,7 +53,7 @@ class HelpRepeater(
 
     init {
         persistence?.load()?.let {
-            alertId = it.alertId; note = it.note; cancelledId = it.cancelledId; cancelledAtMs = it.cancelledAtMs
+            alertId = it.alertId; note = it.note; cancelledId = it.cancelledId; cancelledAtMs = it.cancelledAtMs; onForMs = it.onForMs
             resumeDue = true
         }
     }
@@ -54,15 +64,32 @@ class HelpRepeater(
         alertId = id
         cancelledId = null
         this.note = note.take(MoshCodec.MAX_NOTE_BYTES)
+        onForMs = 0L; lastTickMs = clock(); asked = false; ranOut = false
         save()
         sendNow()
         LocationSharer.retuneNow()   // fixes every 15 s while Help is on, even on a still phone
         return id
     }
 
+    /** On for an hour and not asked yet: "Still need help?". Nothing happens if it isn't answered. */
+    val stillNeedDue: Boolean get() = alertId != null && !asked && onForMs >= STILL_NEED_AFTER_MS
+
+    /** "Yes, keep it on": another [END_AFTER_MS] from now. */
+    @Synchronized
+    fun keepOn() { asked = true; onForMs = 0L; save() }
+
+    /** True once after the alert ended by itself. */
+    @Synchronized
+    fun takeRanOut(): Boolean = ranOut.also { ranOut = false }
+
     @Synchronized
     fun tick() {
         val now = clock()
+        if (alertId != null) {
+            if (lastTickMs != 0L) onForMs += (now - lastTickMs).coerceIn(0L, MAX_TICK_GAP_MS)
+            lastTickMs = now
+            if (onForMs >= END_AFTER_MS) { runOut(now); return }
+        }
         // Until a send has gone out over Bluetooth to someone, retry on every tick: after a restart or
         // out of range, the mesh session may come back any moment and Help should not wait 2 minutes.
         val viaMesh = lastRoutes.values.any { it == MoshRoute.MESH || it == MoshRoute.MESH_AND_NOSTR }
@@ -96,6 +123,15 @@ class HelpRepeater(
         }
     }
 
+    /** Ended by itself: the alert's id with "stop". Phones before 1.8.1 ignore it and keep showing how old my place is. */
+    private fun runOut(now: Long) {
+        val id = alertId ?: return
+        alertId = null; note = ""; ranOut = true
+        save()
+        lastSentMs = now
+        lastRoutes = send(Ring(id, Ring.STOP, Ring.REASON_NONE, Ring.REPLY_NONE, "", now))
+    }
+
     @Synchronized
     fun cancel() {
         val id = alertId ?: return
@@ -116,12 +152,12 @@ class HelpRepeater(
     fun wipe() {
         alertId?.let { send(HelpCancel(it, clock())) }
         alertId = null; note = ""; cancelledId = null; cancelledAtMs = 0L
-        resumeDue = false; lastRoutes = emptyMap(); lastSentAtMs = 0L
+        resumeDue = false; lastRoutes = emptyMap(); lastSentAtMs = 0L; ranOut = false; onForMs = 0L
         persistence?.save(null)
     }
 
     private fun save() {
-        persistence?.save(if (alertId == null && cancelledId == null) null else HelpOutbox(alertId, note, cancelledId, cancelledAtMs))
+        persistence?.save(if (alertId == null && cancelledId == null) null else HelpOutbox(alertId, note, cancelledId, cancelledAtMs, onForMs))
     }
 
     private fun sendNow() {
@@ -137,6 +173,7 @@ class HelpRepeater(
         lastSentMs = now
         lastSentAtMs = now
         lastRoutes = send(alert)
+        save()
     }
 
     private fun safeNote(): String {
@@ -152,6 +189,10 @@ class HelpRepeater(
         /** Bluetooth-only cancel repeats continue this long after a cancel. */
         const val CANCEL_MESH_REPEAT_FOR_MS = 3 * 3_600_000L
         const val LATE_CANCEL_REPEAT_MS = 180_000L
+        const val STILL_NEED_AFTER_MS = 3_600_000L
+        const val END_AFTER_MS = 24 * 3_600_000L
+        /** Longest time one tick can add: a minute between ticks, more when Android holds them back. */
+        const val MAX_TICK_GAP_MS = 10 * 60_000L
         /** Accuracy used when the phone has no fix yet. Receivers show "location unknown". */
         const val UNKNOWN_ACCURACY_M = 1_000_000f
         /** How far someone may have walked since an old fix, for the uncertainty circle. */

@@ -116,7 +116,7 @@ object MoshRuntime {
         MoshInbox.sink = { from, p ->
             if (p is GroupRoster || p is GroupMessage || p is GroupReceipt) MoshGroups.onReceived(app, from, p)
             else if (p is ProfilePhoto) ProfilePhotos.onReceived(from, p)
-            else if (p is Ring) MoshRings.onReceived(app, from, p)
+            else if (p is Ring) { if (!AlertProof.onReceived(app, from, p)) MoshRings.onReceived(app, from, p) }
             else if (p is FindFlash) MoshFlash.onReceived(app, from, p)
             else if (p is FindSession) MoshFindSession.onReceived(app, from, p)
             else {
@@ -126,6 +126,7 @@ object MoshRuntime {
                 val change = store.apply(from, p)
                 if (p is MeetingPoint) store.latestMeeting?.takeIf { it != metBefore }?.let { MeetingNotifier.onChange(app, from, it) }
                 HelpNotifier.onChange(app, from, change, store.activeHelp.value[from])
+                if (p is HelpAlert && (change == HelpChange.NEW || change == HelpChange.UPDATED)) AlertProof.confirm(app, from, p)
                 onReceived?.invoke(app, from, p)
             }
         }
@@ -203,6 +204,7 @@ object MoshRuntime {
         val app = context.applicationContext
         if (isInitialised) {
             help.wipe()
+            AlertProof.wipe()
             MoshGroups.wipe()
             broadcasts.wipe()
             ProfilePhotos.wipe()

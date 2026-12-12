@@ -105,12 +105,13 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     val openCode by PeopleRequests.openFriendCode.collectAsState()
     LaunchedEffect(openCode) { PeopleRequests.take()?.let { scan -> tab = HomeTab.FRIENDS; codeScan = scan; page = Page.FRIEND_CODE } }
     // Friend to focus on Find, from a tapped Help notification. Cleared when Find is opened by hand.
-    var findFocus by remember { mutableStateOf(openFind?.first) }
+    var findFocus by remember { mutableStateOf(openFind?.first?.takeIf { it != com.bitchat.android.mosh.HelpNotifier.OPEN_MY_ALERT }) }
     val findView = remember { mutableStateOf(FindView.COMPASS) }
     // Bumped whenever a banner asks Find to open on someone, so Find refocuses even if already open.
     var findRequest by remember { mutableStateOf(0) }
     LaunchedEffect(openFind) {
-        if (openFind != null) { findFocus = openFind.first; showHelp = false; page = null; tab = HomeTab.FIND }
+        if (openFind?.first == com.bitchat.android.mosh.HelpNotifier.OPEN_MY_ALERT) showHelp = true
+        else if (openFind != null) { findFocus = openFind.first; showHelp = false; page = null; tab = HomeTab.FIND }
     }
     var findMeeting by remember { mutableStateOf(false) }
     // The app icon shortcut and socials links (https://moshgrid.vercel.app/s#…) open Swap socials.

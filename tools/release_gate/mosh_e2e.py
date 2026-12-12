@@ -509,9 +509,11 @@ def sc_own_help_banner(r: Run):
     r.check("receiver banner names the friend", wait(lambda: (b.launch(2) or True) and any(t.startswith(f"{a.name} asked for help") for t in b.texts()), 90),
             [t for t in b.texts() if "help" in t.lower()][:3])
     open_help(a)
-    a.tap("I'm OK now, cancel")
+    r.check("A's page says B's phone has it", wait(lambda: any("Reached their phone" in t for t in a.texts()), 60), a.texts()[:8])
+    a.tap("I'm OK, stop the alert")
+    a.tap("Yes, I'm OK")
     time.sleep(2)
-    r.check("'I'm OK now, cancel' stops Help", a.hook("mosh_help", action="status").get("alert_id") is None)
+    r.check("'I'm OK, stop the alert' stops Help", a.hook("mosh_help", action="status").get("alert_id") is None)
     r.check("receiver Help cleared", wait(lambda: not help_seen(r, b, a), 120))
 
 def sc_notification_opens_find(r: Run):

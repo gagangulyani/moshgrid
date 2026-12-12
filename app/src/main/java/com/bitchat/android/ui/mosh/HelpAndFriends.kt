@@ -13,6 +13,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -182,44 +184,134 @@ internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, place: Pair<S
     }
 }
 
-/** My alert is on: who it went to and how, what to look for, and "I'm OK". */
+/** My alert is on: is anyone coming, whose phone has it, what to look for, and "I'm OK". */
 @Composable
 private fun AlertOnPage(onClose: () -> Unit, onCancel: () -> Unit) {
-    val soft = MaterialTheme.colorScheme.onSurfaceVariant
-    // Honest status: who it went to and how. A Bluetooth send has no receipt, so say "sent", not "received".
+    val context = LocalContext.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var routes by remember { mutableStateOf(MoshRuntime.help.lastRoutes) }
-    LaunchedEffect(Unit) { while (true) { routes = MoshRuntime.help.lastRoutes; delay(2_000) } }
-    val status = helpStatus(routes)
-    var sentNote by remember { mutableStateOf(MoshRuntime.help.activeNote) }
-    var note by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(MoshRuntime.help.activeNote) }
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                AlertHeader("Your alert is on", onClose)
-                Column(Modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(status.headline, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
-                        color = if (status.reachedAnyone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
-                    status.lines.forEach { Text(it, fontSize = 17.sp) }
-                    Text("Trying again every minute or two", color = soft)
-                }
-                OutlinedTextField(value = note, onValueChange = { note = it.take(120) },
-                    label = { Text("What should they look for?") },
-                    placeholder = { Text("e.g. Red cap, near the sound desk") },
-                    supportingText = { if (sentNote.isNotBlank() && note.trim() == sentNote) Text("Sent to your friends") },
-                    shape = MoshShapes.Card, modifier = Modifier.fillMaxWidth())
-                // Same alert, sent again with the new words.
-                if (note.trim() != sentNote) PillButton("Tell them", primary = true, icon = Icons.AutoMirrored.Outlined.Send) {
-                    MoshRuntime.help.raise(note.trim()); sentNote = note.trim()
-                }
-            }
-            androidx.compose.material3.OutlinedButton(onClick = onCancel,
-                modifier = Modifier.padding(top = 24.dp).fillMaxWidth().heightIn(min = 56.dp), shape = MoshShapes.Pill) {
-                Text("I'm OK now, cancel", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
-            }
+    var stillNeed by remember { mutableStateOf(MoshRuntime.help.stillNeedDue) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            routes = MoshRuntime.help.lastRoutes; stillNeed = MoshRuntime.help.stillNeedDue; now = System.currentTimeMillis()
+            // It ended by itself (24 hours), or was stopped somewhere else: this page is no longer true.
+            if (MoshRuntime.help.activeAlertId == null) { onClose(); break }
+            delay(2_000)
         }
     }
+    var stopping by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (stopping) androidx.compose.material3.AlertDialog(onDismissRequest = { stopping = false },
+        title = { Text("Are you OK?") }, text = { Text("Your friends are told you stopped your alert.") },
+        confirmButton = { TextButton(onClick = onCancel) { Text("Yes, I'm OK", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { stopping = false }) { Text("Keep it on") } })
+    if (stillNeed) {
+        StillNeedPage(onClose, onKeep = { MoshRuntime.help.keepOn(); stillNeed = false }, onStop = onCancel)
+        return
+    }
+    val allSaid by com.bitchat.android.mosh.AlertProof.said.collectAsState()
+    val said = remember(allSaid, now) { com.bitchat.android.mosh.AlertProof.current() }
+    val places by MoshRuntime.store.locations.collectAsState()
+    val me by MoshRuntime.myLocation.collectAsState()
+    val people = alertPeople(routes, said) { MoshRuntime.friends.displayName(it) ?: "A friend" }
+    val first = people.firstOrNull { it.answer == com.bitchat.android.mosh.AlertAnswer.COMING }
+    val away = first?.let { p -> me?.let { m -> places[p.peerID]?.takeIf { now - it.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS }
+        ?.let { com.bitchat.android.mosh.distanceWords(com.bitchat.android.mosh.distanceM(m.lat, m.lon, it.lat, it.lon)) } } }
+    var sentNote by remember { mutableStateOf(MoshRuntime.help.activeNote) }
+    AlertOnContent(people, alertHeadline(people, first?.let { said[it.peerID] }?.let { now - it.atMs }, away, me != null), sentNote,
+        onTell = { MoshRuntime.help.raise(it); sentNote = it }, onClose = onClose, onStop = { stopping = true })
 }
+
+@Composable
+internal fun AlertOnContent(people: List<AlertPerson>, headline: Pair<String, String>, sentNote: String,
+                            onTell: (String) -> Unit, onClose: () -> Unit, onStop: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var all by remember { mutableStateOf(false) }
+    var note by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(sentNote) }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(top = 4.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AlertHeader("Your alert is on", onClose)
+            // Read out when it changes: help coming is the news this page exists for.
+            Column(Modifier.padding(horizontal = 6.dp).semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(headline.first, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold)
+                Text(headline.second, fontSize = 16.sp, color = cs.onSurfaceVariant)
+            }
+            if (people.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                (if (all) people else people.take(3)).forEach { p ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                        MoshAvatar(p.name, p.peerID, 42.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(p.words, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = when (p.answer) {
+                                com.bitchat.android.mosh.AlertAnswer.COMING -> cs.primary
+                                com.bitchat.android.mosh.AlertAnswer.REACHED -> cs.secondary
+                                else -> amberText()
+                            })
+                        }
+                    }
+                }
+                if (people.size > 3 && !all) TextButton(onClick = { all = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("See all ${people.size}", fontWeight = FontWeight.Bold)
+                }
+            }
+            Text("What should they look for?", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 6.dp).semantics { heading() })
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LOOK_FOR.forEach { w ->
+                    val on = note.contains(w, ignoreCase = true)
+                    Box(Modifier.heightIn(min = 48.dp).clip(MoshShapes.Pill).background(if (on) cs.primary else cs.surfaceVariant)
+                        .clickable(enabled = !on, role = androidx.compose.ui.semantics.Role.Button) { note = withWords(note, w) }
+                        .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        Text(w, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (on) cs.onPrimary else cs.onSurface)
+                    }
+                }
+            }
+            OutlinedTextField(value = note, onValueChange = { note = it.take(NOTE_MAX) },
+                placeholder = { Text("Red cap, left of the sound desk") },
+                supportingText = { if (sentNote.isNotBlank() && note.trim() == sentNote) Text("Sent to your friends") },
+                shape = MoshShapes.Card, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What should they look for?" })
+            // Same alert, sent again with the new words.
+            if (note.trim() != sentNote) PillButton("Tell them", primary = true, icon = Icons.AutoMirrored.Outlined.Send) { onTell(note.trim()) }
+        }
+        StopAlertButton(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp), onStop)
+    }
+}
+
+@Composable
+private fun StopAlertButton(modifier: Modifier, onStop: () -> Unit) {
+    androidx.compose.material3.OutlinedButton(onClick = onStop, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MoshShapes.Pill) {
+        Text("I'm OK, stop the alert", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** After an hour, once. Not answering changes nothing: the alert stays on. */
+@Composable
+private fun StillNeedPage(onClose: () -> Unit, onKeep: () -> Unit, onStop: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        AlertHeader("Your alert is on", onClose)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Still need help?", fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+            Text("Your alert has been on for an hour. It stays on if you do nothing.", fontSize = 17.sp, textAlign = TextAlign.Center)
+            Text("After 24 hours it ends. Friends are told it timed out, not that you're OK.", fontSize = 15.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        Button(onClick = onKeep, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MoshShapes.Pill,
+            colors = ButtonDefaults.buttonColors(containerColor = MoshColors.Red, contentColor = Color.White)) {
+            Text("Yes, keep it on", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        }
+        StopAlertButton(Modifier, onStop)
+    }
+}
+
+private val LOOK_FOR = listOf("By the stage", "By the toilets", "At the entrance", "At the bar")
+private const val NOTE_MAX = 120
+
+/** Adds a ready-made phrase to what is already written. */
+internal fun withWords(note: String, words: String): String =
+    (if (note.isBlank()) words else "${note.trim().trimEnd(',')}, ${words.replaceFirstChar { it.lowercase() }}").take(NOTE_MAX)
 
 /** The title, and Call 112 at the top right: far from the Hold and stop buttons, and always in the same place. */
 @Composable
@@ -267,29 +359,42 @@ private fun AlertRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text
     }
 }
 
-internal data class HelpStatus(val headline: String, val lines: List<String>, val reachedAnyone: Boolean)
+/** One friend on my alert page. [answer] is what their phone said, null when it has said nothing. */
+internal data class AlertPerson(val peerID: String, val name: String, val answer: com.bitchat.android.mosh.AlertAnswer?, val words: String, val sent: Boolean)
 
-/** Turns per-friend routes into plain words. Names come from the friend list. */
-internal fun helpStatus(routes: Map<String, com.bitchat.android.mosh.MoshRoute>,
-                        name: (String) -> String = { MoshRuntime.friends.displayName(it) ?: "A friend" }): HelpStatus {
-    if (routes.isEmpty()) return HelpStatus("Nobody to send to: no friend has scanned you back yet.", emptyList(), false)
-    fun how(r: com.bitchat.android.mosh.MoshRoute) = when (r) {
-        com.bitchat.android.mosh.MoshRoute.MESH -> "Bluetooth"
-        com.bitchat.android.mosh.MoshRoute.MESH_AND_NOSTR -> "Bluetooth and internet"
-        com.bitchat.android.mosh.MoshRoute.NOSTR -> "internet"
-        else -> null
-    }
-    val sent = routes.filter { how(it.value) != null }
-    val waiting = routes.filter { it.value == com.bitchat.android.mosh.MoshRoute.QUEUED }
-    val missed = routes.keys - sent.keys - waiting.keys
-    val lines = buildList {
-        if (sent.isNotEmpty()) add("Sent to " + sent.entries.joinToString { "${name(it.key)} (${how(it.value)})" })
-        if (waiting.isNotEmpty()) add("Waiting for signal, sends as soon as you are online: " + waiting.keys.joinToString { name(it) })
-        if (missed.isNotEmpty()) add("Not reachable right now: " + missed.joinToString { name(it) })
-    }
+/** Everyone the alert goes to, whoever is coming first. Sent is not received: only their phone's answer says that. */
+internal fun alertPeople(routes: Map<String, com.bitchat.android.mosh.MoshRoute>, said: Map<String, com.bitchat.android.mosh.AlertSaid>,
+                         name: (String) -> String): List<AlertPerson> = routes.map { (peer, route) ->
+    val sent = route == com.bitchat.android.mosh.MoshRoute.MESH || route == com.bitchat.android.mosh.MoshRoute.MESH_AND_NOSTR || route == com.bitchat.android.mosh.MoshRoute.NOSTR
+    val answer = said[peer]?.answer
+    AlertPerson(peer, name(peer), answer, when (answer) {
+        com.bitchat.android.mosh.AlertAnswer.COMING -> "On the way"
+        com.bitchat.android.mosh.AlertAnswer.REACHED -> "Reached their phone"
+        com.bitchat.android.mosh.AlertAnswer.REACHED_QUIET -> "Reached their phone, but its notifications are off"
+        null -> when {
+            sent -> "Sent, not confirmed"
+            route == com.bitchat.android.mosh.MoshRoute.QUEUED -> "Waiting for signal"
+            else -> "Can't reach them yet"
+        }
+    }, sent)
+}.sortedByDescending { p -> p.answer?.let { it.ordinal + 2 } ?: if (p.sent) 1 else 0 }
+
+/** The big line and the one under it. [saidAgoMs] and [away]: when the first one coming said so, and how far they are. */
+internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: String?, hasPlace: Boolean): Pair<String, String> {
+    val coming = people.filter { it.answer == com.bitchat.android.mosh.AlertAnswer.COMING }
+    val reached = people.filter { it.answer != null }
+    val place = if (hasPlace) "Friends see where you are." else "Your phone doesn't have your location yet."
     return when {
-        sent.isNotEmpty() -> HelpStatus("Alert sent", lines, true)
-        waiting.isNotEmpty() -> HelpStatus("Not sent yet: no signal and no friend nearby.", lines, false)
-        else -> HelpStatus("Not sent yet: no friend nearby and no internet.", lines, false)
+        people.isEmpty() -> "Nobody gets this yet" to "No friend has added you back. In danger, call 112."
+        coming.isNotEmpty() -> when (coming.size) {
+            1 -> "${coming[0].name} is on the way"
+            2 -> "${coming[0].name} and ${coming[1].name} are on the way"
+            else -> "${coming[0].name} and ${coming.size - 1} more are on the way"
+        } to listOfNotNull(away?.let { "$it from you" }, saidAgoMs?.let { "said so " + if (it < 60_000) "just now" else if (it < 3_600_000) "${it / 60_000} min ago" else "${it / 3_600_000} h ago" })
+            .joinToString(", ").replaceFirstChar { it.uppercase() } + ". " + place
+        reached.isNotEmpty() -> (if (reached.size == 1) "${reached[0].name}'s phone has it" else "${reached.size} phones have it") to
+            "Nobody has said they're coming yet. $place"
+        people.any { it.sent } -> "No answer yet" to (if (hasPlace) "Sent with your location. MoshGrid keeps trying." else "Sent. $place MoshGrid keeps trying.")
+        else -> "Not sent yet" to "No signal and no friend nearby. MoshGrid keeps trying. In danger, call 112."
     }
 }
