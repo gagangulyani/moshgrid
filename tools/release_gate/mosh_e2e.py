@@ -689,7 +689,7 @@ def sc_wipe(r: Run):
     time.sleep(1)
     a.sh("input swipe 540 1800 540 600 300")
     time.sleep(1)
-    if not r.check("Erase row found", a.tap("Erase everything on this phone")):
+    if not r.check("Erase row found", a.tap("Erase all")):
         return
     r.check("asks to confirm", "Erase everything?" in a.texts())
     a.tap("Erase everything", last=True)
@@ -879,11 +879,11 @@ def sc_share_and_report_ui(r: Run):
         tx = p.texts()
         r.check(f"{p.alias} Swap socials shows", "Swap socials" in tx and ("My code" in tx or "Add my links" in tx), tx[:10])
         p.sh("input keyevent 4")
-        open_you_page(p, "Report a problem")
+        open_you_page(p, "Help improve"); p.tap("Report a problem"); time.sleep(1)
         r.check(f"{p.alias} Report a problem opens", "Send report" in p.texts())
         p.sh("input keyevent 4")
     set_switch(r.a, "Network", "Internet", False, "internet", r.b)
-    open_you_page(r.a, "Report a problem")
+    open_you_page(r.a, "Help improve"); r.a.tap("Report a problem"); time.sleep(1)
     r.check("Report says Internet is off", any("Internet is off for MoshGrid" in t for t in r.a.texts()))
     r.a.sh("input keyevent 4")
     set_switch(r.a, "Network", "Internet", True, "internet", r.b)
@@ -982,8 +982,7 @@ def sc_add_friend_one_screen(r: Run):
     on_people = lambda tx: "Share MoshGrid" in tx
     check("People button", p.tap("Add a friend"), on_people)
     p.tab("You"); time.sleep(1)
-    check("You code tile", p.tap("Your name and friend code") or p.tap("Tap the circle to add a photo"),
-          lambda tx: "Friends and finding" in tx)
+    r.check("You opens your name and photo", p.tap("Edit name and photo") and wait(lambda: "Your name" in p.texts() and "Save" in p.texts(), 5, 1), p.texts()[:12])
     p.sh("input keyevent 4")
 
 
@@ -1468,7 +1467,7 @@ def sc_improve_sends(r: Run):
                               env={**os.environ, "PORT": str(port), "IMPROVE_DB": str(db)},
                               stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     time.sleep(1.5)
-    page, switch = "Help improve MoshGrid", "Send how Find searches went"
+    page, switch = "Help improve", "Share how searches went"
 
     def rows():
         if not db.exists():
@@ -1701,9 +1700,9 @@ def sc_safety_and_about(r: Run):
     r.check("both phones show the same 6 words", wa == wb and len(wa) == 6, (wa, wb))
     open_you_page(a, "About")
     tx = a.texts()
-    r.check("About shows the update card and short rows", all(x in tx for x in ("How it works", "Privacy policy", "Open source", "Report a problem"))
+    r.check("About shows the update row and short rows", all(x in tx for x in ("What's new", "Privacy", "Terms", "Source code"))
             and any(t.startswith("Made by") for t in tx), tx[:20])
-    r.check("About hides the maker bio until tapped", not any("indie hacker" in t for t in tx))
+    r.check("About hides the maker's links until tapped", "LinkedIn" not in tx)
     a.sh("input keyevent 4")
 
 
@@ -2597,7 +2596,7 @@ def sc_turn_off_stays_off(r: Run):
         r.check("Chats menu opens", p.tap("More options"))
         r.check("menu has Turn off MoshGrid", p.tap("Turn off MoshGrid"))
         tx = p.texts()
-        r.check("asks first, in plain words", "Turn off MoshGrid?" in tx and any("nothing runs in the background" in t for t in tx), tx[:12])
+        r.check("asks first, in plain words", "Turn off MoshGrid?" in tx and any("won't get their messages or Alerts" in t for t in tx), tx[:12])
         r.check("Turn off is tapped", p.tap("Turn off"))
         r.check("service gone after Turn off", wait(lambda: not service_running(), 15, 1))
         r.check("no MoshGrid notification left", wait(lambda: f"pkg={PKG}" not in p.sh("dumpsys notification --noredact"), 10, 1))
@@ -2637,11 +2636,11 @@ def sc_wifi_distance_off(r: Run):
 
 
 def sc_at_a_gig(r: Run):
-    """At a gig (W9): the Network switch turns on continuous scanning and 20 s announces, shows its end time,
+    """At a gig (W9): the switch on Find turns on continuous scanning and 20 s announces, shows its end time,
     survives an app restart, and turns off again."""
     p = r.a
     try:
-        open_you_page(p, "Network")
+        p.launch(); p.tab("Find"); time.sleep(1.5)
         tx = p.texts()
         r.check("switch is there, off, and says it costs battery",
                 "At a gig" in tx and any("Uses more battery" in t for t in tx), tx[:16])
@@ -2663,7 +2662,7 @@ def sc_at_a_gig(r: Run):
         p.launch()
         time.sleep(3)
         r.check("still on after the app restarts", (p.hook("power").get("gig_until") or 0) == until)
-        open_you_page(p, "Network")
+        p.launch(); p.tab("Find"); time.sleep(1.5)
         r.check("turned off by hand", p.tap("At a gig until", last=True, starts=True))
         time.sleep(2)
         st = p.hook("power")
@@ -2671,7 +2670,7 @@ def sc_at_a_gig(r: Run):
     finally:
         # Never leave A at a gig for the scenarios after this one.
         if p.hook("power").get("gig_until"):
-            open_you_page(p, "Network")
+            p.launch(); p.tab("Find"); time.sleep(1.5)
             p.tap("At a gig until", last=True, starts=True)
         p.sh("input keyevent 4")
 

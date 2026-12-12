@@ -10,6 +10,6 @@ object WifiAwareStatusLine {
         !available -> "Waiting for Wi-Fi to be on"
         // Battery rest: Bluetooth sees no MoshGrid phone, so there is nobody to reach yet.
         resting -> "On, resting until a MoshGrid phone is near"
-        else -> "On"
+        else -> "Reaches a bit further"
     }
 }

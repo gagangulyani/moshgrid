@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.FrontHand
@@ -55,10 +55,7 @@ import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SignalCellularAlt
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -561,12 +558,12 @@ fun MoshPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit)
 
 /** What MoshGrid's internet route is doing right now, from the phone's network and the relay connections. */
 enum class NetState(val title: String, val detail: String, val good: Boolean) {
-    OFF("Internet off for MoshGrid", "Only Bluetooth is used. Turn Internet on below to reach friends who are far away.", false),
-    OFFLINE("No internet on this phone", "No Wi-Fi or mobile data right now. Bluetooth still works; messages wait and go when signal returns.", false),
-    NOT_ANSWERING("Internet is slow here", "Your phone shows signal, but messages aren't getting through. Bluetooth goes first; anything else waits and keeps trying.", false),
-    CONNECTING("Connecting to the relay…", "The phone is online but MoshGrid hasn't reached a relay yet. Messages wait until it does.", false),
-    BACKUP("Connected through a backup relay", "MoshGrid's own relay isn't reachable, so a public relay carries your locked messages.", true),
-    CONNECTED("Connected to MoshGrid's relay", "Messages to friends far away go through now, locked so only they can read them.", true),
+    OFF("Internet off for MoshGrid", "Friends far away can't reach you.", false),
+    OFFLINE("No internet on this phone", "Messages to friends far away wait until it's back.", false),
+    NOT_ANSWERING("Internet is slow here", "Messages aren't getting through. MoshGrid keeps trying.", false),
+    CONNECTING("Internet connecting…", "Messages to friends far away wait until it's there.", false),
+    BACKUP("Internet connected", "Through a backup server. Your messages stay locked.", true),
+    CONNECTED("Internet connected", "Reaches friends far away.", true),
 }
 
 @Composable
@@ -601,77 +598,59 @@ fun netStateFor(switchOn: Boolean, online: Boolean, ownRelayUp: Boolean, anyRela
     else -> NetState.CONNECTING
 }
 
-@Composable
-private fun InternetStatus(internet: Boolean) {
-    val s = rememberNetState(internet)
-    val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.padding(top = 6.dp).size(12.dp).clip(androidx.compose.foundation.shape.CircleShape)
-            .background(if (s.good) MoshColors.Acid else if (s == NetState.CONNECTING) MoshColors.Amber else cs.outline))
-        Column {
-            Text(s.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text(s.detail, fontSize = 13.sp, color = cs.onSurfaceVariant)
-        }
-    }
-}
-
-/** Network: how messages are getting through right now, from what the app knows. */
+/** Network: who is near, whether the internet works, one switch per route, and how each friend would be reached now. */
 @Composable
 fun NetworkScreen(chatViewModel: ChatViewModel) {
-    val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = MoshRuntime.prefs
     val nearby by chatViewModel.connectedPeers.collectAsState()
-    val relay = remember { runCatching { com.bitchat.android.nostr.NostrRelayManager.getInstance(context.applicationContext) }.getOrNull() }
-    val relayUp by (relay?.isConnected ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsState()
+    val friendsNear = remember(nearby) { val mine = MoshRuntime.mutualFriends().map { it.peerID }.toSet(); nearby.count { it in mine } }
     var bluetooth by remember { mutableStateOf(prefs.bluetooth) }
     var internet by remember { mutableStateOf(prefs.internet) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val net = rememberNetState(internet)
-        MoshTile(when { net == NetState.NOT_ANSWERING -> "Internet is slow here"; internet && relayUp -> "Internet connected"; else -> "No internet route" },
-            Modifier.fillMaxWidth().heightIn(min = 140.dp)) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${nearby.size}", fontSize = 64.sp, fontWeight = FontWeight.ExtraBold, color = cs.secondary, lineHeight = 64.sp)
-                Text(if (nearby.size == 1) "phone nearby" else "phones nearby", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(bottom = 10.dp))
+    val net = rememberNetState(internet)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RowCard {
+            val others = nearby.size - friendsNear
+            NetworkLine(Icons.Outlined.People, nearby.isNotEmpty(), when (nearby.size) { 0 -> "No phones nearby"; 1 -> "1 phone nearby"; else -> "${nearby.size} phones nearby" }, when {
+                nearby.isEmpty() -> "Other MoshGrid phones show up here"
+                others == 0 -> if (friendsNear == 1) "A friend" else "All friends"
+                friendsNear == 0 -> if (others == 1) "Not a friend. It passes messages on" else "Not friends. They pass messages on"
+                else -> "$friendsNear ${if (friendsNear == 1) "is a friend" else "are friends"}, $others ${if (others == 1) "passes" else "pass"} messages on"
+            })
+            NetworkLine(Icons.Outlined.Public, net.good, net.title, net.detail)
+        }
+        RowHeading("Use")
+        RowCard {
+            MoshSwitchRow("Bluetooth", "Works with no signal", bluetooth) {
+                bluetooth = it; prefs.bluetooth = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
             }
-            Text(if (nearby.isEmpty()) "No MoshGrid phones in Bluetooth range right now." else "They pass your messages along.",
-                fontSize = 13.sp, color = cs.onSurfaceVariant)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MoshTile("Bluetooth", Modifier.weight(1f)) {
-                Text(if (bluetooth) "On" else "Off", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-            }
-            MoshTile("Internet", Modifier.weight(1f)) {
-                Text(when { !internet -> "Off"; net == NetState.NOT_ANSWERING -> "Slow"; relayUp -> "On"; else -> "No signal" }, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+            WifiAwareRow()
+            MoshSwitchRow("Internet", "Reaches friends far away", internet) {
+                internet = it; prefs.internet = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
             }
         }
-        InternetStatus(internet)
-        Spacer(Modifier.height(4.dp))
-        AtAGigRow()
-        MoshSwitchRow("Bluetooth", "Phone to phone. No signal needed.", bluetooth) {
-            bluetooth = it; prefs.bluetooth = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
-        }
-        WifiAwareRow()
-        MoshSwitchRow("Internet", if (internet) "Whenever there's signal." else "Off: nothing leaves your phone except over Bluetooth.", internet) {
-            internet = it; prefs.internet = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
-        }
-        Why("How do messages get through?", listOf(
-            "Over Bluetooth, each MoshGrid phone passes messages on to the next, so they hop across the crowd.",
-            "Wi-Fi Aware reaches MoshGrid phones further away than Bluetooth, without a Wi-Fi network or signal.",
-            "With signal, they also go over the internet, locked so only your friend can read them.",
-            "Anything that can't get through yet waits and is sent when a route appears.",
-        ))
         FriendPathsSection()
     }
 }
 
-/** "Friends": how each mutual friend would be reached right now. Refreshes every 5 s while the screen is resumed. */
+@Composable
+private fun NetworkLine(icon: androidx.compose.ui.graphics.vector.ImageVector, good: Boolean, title: String, detail: String) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Icon(icon, contentDescription = null, tint = if (good) cs.primary else cs.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, fontSize = 14.sp, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** How each friend would be reached right now. Refreshes every 5 s while the page is open. */
 @Composable
 private fun FriendPathsSection() {
     val cs = MaterialTheme.colorScheme
-    var rows by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var rows by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -681,7 +660,7 @@ private fun FriendPathsSection() {
                         val router = MessageRouter.tryGetInstance()
                         MoshRuntime.mutualFriends().map { f ->
                             val order = router?.let { PathChooser.order(it.linkSnapshot(f.peerID, f.noiseKeyHex)) } ?: emptyList()
-                            f.displayName to PathLabels.label(order)
+                            Triple(f.peerID, f.displayName, PathLabels.label(order))
                         }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -694,10 +673,17 @@ private fun FriendPathsSection() {
         }
     }
     if (rows.isEmpty()) return
-    Text("Friends", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = cs.onSurface)
-    rows.forEach { (name, label) ->
-        Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) {
-            Text("$name: $label", fontSize = 15.sp, color = cs.onSurfaceVariant)
+    RowHeading("How we reach your friends")
+    RowCard {
+        rows.forEach { (peer, name, label) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                MoshAvatar(name, peer, 40.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(label, fontSize = 14.sp, color = cs.onSurfaceVariant)
+                }
+            }
         }
     }
 }
@@ -730,7 +716,7 @@ private fun WifiAwareRow() {
     fun setOn(on: Boolean) = runCatching { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance().setWifiAwareEnabled(on) }
         .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("wifi_aware_toggle_failed", it) }
     val status = com.bitchat.android.wifiaware.WifiAwareStatusLine.of(supported, enabled, hasPermission, available, resting)
-    MoshSwitchRow("Wi-Fi Aware (longer range)", status, checked = supported && enabled, enabled = supported) { on ->
+    MoshSwitchRow("Wi-Fi nearby", status, checked = supported && enabled, enabled = supported) { on ->
         setOn(on)
         if (on && !hasPermission) ask.launch(needed.toTypedArray())
     }

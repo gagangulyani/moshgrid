@@ -18,7 +18,7 @@ internal fun atAGigLines(until: String?, canStart: Boolean): Pair<String, String
     else -> "At a gig" to "Finds friends faster. Uses more battery. Ends by itself after 4 hours."
 }
 
-/** "At a gig" switch (Find and Network): faster Bluetooth for one night, ends by itself (W9). */
+/** "At a gig" switch on Find: faster Bluetooth for one night, ends by itself (W9). */
 @Composable
 fun AtAGigRow(modifier: Modifier = Modifier) {
     val context = LocalContext.current
