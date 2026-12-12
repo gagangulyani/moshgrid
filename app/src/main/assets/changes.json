@@ -1,6 +1,28 @@
 {
  "versions": [
   {
+   "version": "1.8.0",
+   "date": "2026-12-12",
+   "highlights": [
+    "Messages go over Bluetooth first when a friend is near, even if the internet only looks connected",
+    "Messages keep retrying by themselves for 24 hours, and Send again never makes a second copy",
+    "Delete for everyone, Clear chat and Delete chat",
+    "Find your whole group on one compass, and save a whole city's map for offline",
+    "Turn MoshGrid off and it stays off until you turn it on"
+   ],
+   "details": [
+    "When a friend's phone is in Bluetooth range, messages go there first. If the internet is connected but nothing gets through, the Network page says so and messages stop waiting for it.",
+    "A message that hasn't arrived is sent again on its own, sooner when your friend comes near or the internet returns. It stays the same message, so nobody gets it twice. A grey line says it is still trying; a red one means it was not sent, and tapping it tries again.",
+    "Long-press your own text message to delete it for everyone. Your friend needs 1.8 too, and may already have seen it. Photos and voice notes can only be deleted from your own phone.",
+    "Find alerts are repeated until your friend's phone has them, and you can stop a search from the page or the notification. A group opens on a compass that shows everyone.",
+    "Saved maps open again without internet. A large city is saved in parts, which you start one at a time.",
+    "At a gig keeps Bluetooth looking for friends all the time for up to 4 hours, and stops at 15% battery.",
+    "Message boxes are easier to see in the dark. Adding a friend is one page with your code, a share button and the scanner. You can mute a chat and see and unblock the people you blocked.",
+    "Fixes the message menu sometimes opening invisibly when the keyboard was up, which made the chat look frozen.",
+    "The Precise distance switch is gone."
+   ]
+  },
+  {
    "version": "1.7.11",
    "date": "2026-12-05",
    "highlights": [
