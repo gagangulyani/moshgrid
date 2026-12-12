@@ -131,9 +131,6 @@ class Phone:
         if not any(t == "Find" for t, _, _ in ns):
             self.launch()
             ns = self.nodes()
-        if not any(t == "Find" for t, _, _ in ns):  # a full page is open (a friend's compass): leave it first
-            self.sh("input keyevent 4"); time.sleep(1)
-            ns = self.nodes()
         hits = [b for t, b, _ in ns if t == label]
         if hits:
             self.tap_bounds(max(hits, key=lambda b: b[1]))
@@ -507,8 +504,10 @@ def sc_own_help_banner(r: Run):
     a.tab("Chats")
     time.sleep(1)
     tx = a.texts()
-    r.check("other tabs say my alert is on, at Friends", any("Your alert is on" in t for t in tx),
-            [t for t in tx if "help" in t.lower()][:4])
+    # The red dot on the Friends tab has words only for TalkBack, which uiautomator doesn't read: the bell says it in text.
+    r.check("the bell on Chats says my alert is on", a.tap("Notifications", starts=True)
+            and wait(lambda: "Your alert is on" in a.texts(), 10, 1), tx[:6])
+    a.sh("input keyevent 4")
     r.check("receiver banner names the friend", wait(lambda: (b.launch(2) or True) and any(t.startswith(f"{a.name} needs help") for t in b.texts()), 90),
             [t for t in b.texts() if "help" in t.lower()][:3])
     open_help(a)
@@ -518,6 +517,23 @@ def sc_own_help_banner(r: Run):
     time.sleep(2)
     r.check("'I'm OK, stop the alert' stops Help", a.hook("mosh_help", action="status").get("alert_id") is None)
     r.check("receiver Help cleared", wait(lambda: not help_seen(r, b, a), 120))
+
+def sc_alert_over_ready_page(r: Run):
+    """1.8.1: B has the one-time battery page open when A's alert comes in: the page steps aside, and is back after."""
+    a, b = r.a, r.b
+    page = "So friends' Alerts reach your pocket"
+    b.sh(f"am force-stop {PKG}")
+    b.sh(f"run-as {PKG} sh -c \"sed -i '/ready_asked/d' shared_prefs/*.xml\"")
+    b.launch()
+    if not r.check("B has the battery page open", wait(lambda: page in b.texts(), 60, 3), b.texts()[:8]):
+        return
+    a.hook("mosh_help", action="raise")
+    r.check("A's alert shows instead of the page", wait(lambda: any(t.startswith(f"{a.name} needs help") for t in b.texts()) and page not in b.texts(), 90, 3), b.texts()[:10])
+    a.hook("mosh_help", action="cancel")
+    r.check("the page is back once the alert is over", wait(lambda: page in b.texts(), 150, 3), b.texts()[:10])
+    b.tap("Later"); time.sleep(1)
+    r.check("Later closes it", page not in b.texts())
+
 
 def sc_notification_opens_find(r: Run):
     """Tapping 'X needs help' opens Find on that friend, from any screen."""
@@ -1567,6 +1583,8 @@ def sc_find_stay_put(r: Run):
         time.sleep(15)
         r.check("looking alone tells B nothing", f"{a.name} is coming to find you" not in b.sh("dumpsys notification --noredact")
                 and not a.hook("session_state", peer=b.peer_id).get("finding"))
+        a.tab("Find"); time.sleep(1.5)
+        r.check("tapping Find again leaves B's compass", "Compass" in a.texts() and f"Finding {b.name}" not in a.texts(), a.texts()[:6])
         r.check("A tells B", open_find_on(a, b))
         r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
         b.hook("session_answer", peer=a.peer_id, stay="true")
@@ -2732,6 +2750,7 @@ SCENARIOS = {
     "group_both_ways": sc_group_both_ways,
     "group_draft": sc_group_draft,
     "share_and_report_ui": sc_share_and_report_ui,
+    "alert_over_ready_page": sc_alert_over_ready_page,
     "friend_name_over_internet": sc_friend_name_over_internet,
     "add_friend_invite": sc_add_friend_invite,
     "add_friend_one_screen": sc_add_friend_one_screen,
@@ -2889,7 +2908,7 @@ def main():
 AREAS = [
     (("MoshRings", "Ring", "AlertScreen", "TakeOver", "MoshShell"), ["ring_over_internet", "group_ring", "full_screen_alerts",
                                                                      "ring_in_use"]),
-    (("Help", "Alert", "HelpNotifier", "shortcuts.xml"), ["alert_shortcut", "alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
+    (("Help", "Alert", "HelpNotifier", "shortcuts.xml"), ["alert_shortcut", "alert_over_ready_page", "alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
                                           "no_false_alarm_after_replay", "full_screen_alerts"]),
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",

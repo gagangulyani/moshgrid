@@ -284,21 +284,27 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 } }
                 val asking = facts.requests.size
                 MoshHomeNav(tab, friendsDot = if (ownHelpOn) MoshColors.Red else if (asking > 0) MoshColors.Amber else null,
-                    friendsNote = if (ownHelpOn) "Your alert is on" else if (asking == 1) "1 request" else if (asking > 1) "$asking requests" else null) { t -> if (t != HomeTab.FIND) { findMeeting = false; findFocus = null }; tab = t }
+                    friendsNote = if (ownHelpOn) "Your alert is on" else if (asking == 1) "1 request" else if (asking > 1) "$asking requests" else null) { t ->
+                        // Find again, with someone's compass open: back to Find's first page.
+                        if (t == HomeTab.FIND && tab == HomeTab.FIND) findRequest++
+                        findMeeting = false; findFocus = null; tab = t
+                    }
             }
         }
     }
-    whatsNew?.let { v -> WhatsNewDialog(v) { whatsNew = null } }
+    // What's new and the battery page never cover an alert, mine or a friend's: they wait, and are back once it is over.
+    val alerting = help.isNotEmpty() || showHelp || ownHelpOn
+    if (!alerting) whatsNew?.let { v -> WhatsNewDialog(v) { whatsNew = null } }
     if (turnOffAsk) TurnOffDialog { turnOffAsk = false }
     // Once, when there is a friend whose Alert could need to wake this phone.
     val invite by com.bitchat.android.mosh.MoshInvites.opened.collectAsState()
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(clockNow / 30_000, showHelp, invite) {
-        if (!prefs.readyAsked && !ready && !showHelp && invite == null && whatsNew == null && help.isEmpty() && MoshRuntime.mutualFriends().isNotEmpty()) {
+        if (!prefs.readyAsked && !ready && !alerting && invite == null && whatsNew == null && MoshRuntime.mutualFriends().isNotEmpty()) {
             if (com.bitchat.android.mosh.KeepRunning.unrestricted(context) && ringsOnSilent(context)) prefs.readyAsked = true else ready = true
         }
     }
-    if (ready) ReadyDialog { ready = false; prefs.readyAsked = true }
+    if (ready && !alerting) ReadyDialog { ready = false; prefs.readyAsked = true }
     // Anything asking for the old "Add a friend" sheet (bitchat's VerificationSheet) opens the one Add a friend page on Scan.
     LaunchedEffect(showVerification) {
         if (showVerification) { chatViewModel.hideVerificationSheet(); codeScan = true; page = Page.FRIEND_CODE }
