@@ -115,10 +115,12 @@ class Phone:
             time.sleep(0.3)
         self.sh(f"input text {text}")
 
-    def long_press(self, label: str, contains: bool = False) -> bool:
+    def long_press(self, label: str, contains: bool = False, mine: bool = False) -> bool:
         hits = [b for t, b, _ in self.nodes() if (label in t if contains else t == label)]
         if not hits:
             return False
+        if mine:  # my bubbles sit on the right; a quote of the same text inside a friend's reply sits on the left
+            hits.sort(key=lambda b: -b[2])
         x, y = (hits[0][0] + hits[0][2]) // 2, (hits[0][1] + hits[0][3]) // 2
         self.sh(f"input swipe {x} {y} {x} {y} 900")
         return True
@@ -1107,9 +1109,12 @@ def sc_message_status(r: Run):
     r.check("long-press opens the actions", a.long_press("e2e_status"))
     time.sleep(1.5)
     r.check("no Try again on a sent message", "Try again" not in a.texts())
-    a.tap("Message info"); time.sleep(1.5)
-    tx = a.texts()
-    r.check("Message info shows the steps", "Sent" in tx and any("phone" in t or "Seen by" in t for t in tx), tx[-14:])
+    a.tap("Message info")
+    steps = lambda: (lambda tx: tx if "Sent" in tx and any("phone" in t or "Seen by" in t for t in tx) else None)(a.texts())
+    ok = wait(steps, 10)
+    if not ok:
+        a.sh("screencap -p /sdcard/mosh_info.png"); subprocess.run(["adb", "-s", a.serial, "pull", "/sdcard/mosh_info.png", os.environ.get("MOSH_E2E_OUT", "/sdcard/..") + "/message_info_fail.png"], capture_output=True)
+    r.check("Message info shows the steps", ok, a.texts()[-14:])
     a.sh("input keyevent 4"); time.sleep(1)
 
 
@@ -2301,6 +2306,19 @@ def sc_delete_for_everyone(r: Run):
             and b.hook("dm_deleted", msg_id=msg_id).get("deleted") is True)
 
 
+def sc_sheet_over_keyboard(r: Run):
+    """1.8: long-press with the keyboard up always shows the menu (it could open invisible and eat every touch)."""
+    a, b = r.a, r.b
+    open_chat(a, b)
+    a.tap("Message"); a.type_text("e2e_sheet"); time.sleep(1); a.tap("Send"); time.sleep(3)
+    for i in range(8):
+        a.tap("Message")
+        up = wait(lambda: "mInputShown=true" in a.sh("dumpsys input_method"), 10)
+        a.long_press("e2e_sheet", mine=True)
+        r.check(f"menu shows over the keyboard ({i + 1})", up and wait(lambda: "Message info" in a.texts(), 8), a.texts()[-8:])
+        a.sh("input keyevent 4"); time.sleep(1.5)
+
+
 def sc_deleted_reply_quote(r: Run):
     """1.8: B replied to A's message, then A deletes it for everyone. B's reply keeps its own text but its quote
     reads "Deleted message", never the deleted text; same on A."""
@@ -2310,10 +2328,14 @@ def sc_deleted_reply_quote(r: Run):
     open_chat(a, b)
     a.tap("Message"); a.type_text(text); time.sleep(0.5); a.tap("Send")
     r.check("B gets A's message", wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 120))
-    # B's reply, as the reply bar writes it: the quote line, then the answer.
-    b.hook("dm_send_routed", peer=a.peer_id, content=f"\u21a9 {a.name}: {text}\n{answer}", msg_id=f"E2E-QREPLY-{tok}")
+    # B replies in the app itself: the send hook skips B's own chat, so B would have no reply to look at.
+    open_chat(b, a)
+    r.check("B long-presses A's message", wait(lambda: b.long_press(text, contains=True), 15))
+    b.tap("Reply"); time.sleep(1)
+    b.tap("Message"); b.type_text(answer); time.sleep(0.5); b.tap("Send")
     r.check("A gets B's reply", wait(lambda: a.hook("dm_has", contains=answer).get("has") is True, 120))
-    r.check("long-press opens the actions", wait(lambda: a.long_press(text, contains=True), 15))
+    # Exact match: B's reply bubble also contains the text (in its quote line); only A's own message can go for everyone.
+    r.check("long-press opens the actions", wait(lambda: a.long_press(text, mine=True), 15))
     wait(lambda: "Delete" in a.texts(), 10)
     a.tap("Delete"); time.sleep(1)
     a.tap("Delete for everyone"); time.sleep(1)
@@ -2653,6 +2675,7 @@ SCENARIOS = {
     "clear_and_delete_chat": sc_clear_and_delete_chat,
     "delete_for_everyone": sc_delete_for_everyone,
     "deleted_reply_quote": sc_deleted_reply_quote,
+    "sheet_over_keyboard": sc_sheet_over_keyboard,
     "group_tap_no_popup": sc_group_tap_no_popup,
     "find_ring_again": sc_find_ring_again,
     "delete_before_message": sc_delete_before_message,
@@ -2695,6 +2718,7 @@ def main():
     if unknown:
         ap.error(f"unknown scenarios: {unknown}")
     out = Path(args.out)
+    os.environ["MOSH_E2E_OUT"] = str(out)
     out.mkdir(parents=True, exist_ok=True)
     relay = Relay(args.relay_port, out / "relay.log")
     r = Run(Phone(args.serial_a, "A", "Ana"), Phone(args.serial_b, "B", "Ben"), relay,
@@ -2779,6 +2803,7 @@ AREAS = [
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),
     (("MessageInfo",), ["message_status", "send_again_no_duplicate"]),
+    (("BitchatBottomSheet", "MessageActions"), ["sheet_over_keyboard"]),
     (("MessageDeletes", "DeleteOutbox", "DeleteStore", "DeletedMessage", "MessageDelete", "ConversationRepository"),
      ["delete_for_everyone", "delete_before_message", "deleted_reply_quote"]),
     (("mesh/", "wifi-aware/", "Bluetooth", "PowerManager", "CrossTransportNoise"),
