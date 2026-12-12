@@ -287,10 +287,18 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
      * established session for. After repeated failures the session is stale (the peer completed
      * a new handshake elsewhere), so destroy it and start a fresh handshake; the peer's side
      * will finish via the responder-candidate path and evict its own stale session.
+     * With no session at all, ask for a new one straight away.
      */
     private fun registerDecryptFailure(peerID: String) {
         if (peerID == "unknown" || peerID == myPeerID) return
-        if (delegate?.hasNoiseSession(peerID) != true) return
+        if (delegate?.hasNoiseSession(peerID) != true) {
+            // 1.8: we dropped our session (they were out of range) but they kept theirs, so nothing they send can
+            // be opened until a new handshake. Does nothing while one is already under way.
+            try { delegate?.initiateNoiseHandshake(peerID) } catch (e: Exception) {
+                Log.w(TAG, "Failed to initiate handshake with $peerID: ${e.message}")
+            }
+            return
+        }
         val failures = (consecutiveDecryptFailures[peerID] ?: 0) + 1
         if (failures >= MAX_CONSECUTIVE_DECRYPT_FAILURES) {
             consecutiveDecryptFailures.remove(peerID)

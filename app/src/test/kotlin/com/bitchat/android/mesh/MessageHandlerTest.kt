@@ -480,17 +480,16 @@ class MessageHandlerTest {
     }
 
     @Test
-    fun `decrypt failures without an established session never reset`() = runBlocking {
+    fun `a message we hold no session for asks for a new session at once`() = runBlocking {
+        // 1.8: we dropped the session while the friend was out of range, they kept theirs. Staying silent left
+        // them sending messages we could not open for over a minute.
         whenever(delegate.decryptFromPeer(any(), eq(peerID))).thenReturn(null)
         whenever(delegate.hasNoiseSession(peerID)).thenReturn(false)
-        val packet = encryptedPacket()
 
-        repeat(4) {
-            assertFalse(handler.handleNoiseEncrypted(RoutedPacket(packet, peerID, "direct-link")))
-        }
+        assertFalse(handler.handleNoiseEncrypted(RoutedPacket(encryptedPacket(), peerID, "direct-link")))
 
+        verify(delegate).initiateNoiseHandshake(peerID)
         verify(delegate, never()).removeNoiseSession(any())
-        verify(delegate, never()).initiateNoiseHandshake(any())
     }
 
     @Test
