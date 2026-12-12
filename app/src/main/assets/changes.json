@@ -18,6 +18,8 @@
     "Saved maps open again without internet. A large city is saved in parts, which you start one at a time.",
     "At a gig keeps Bluetooth looking for friends all the time for up to 4 hours, and stops at 15% battery.",
     "Message boxes are easier to see in the dark. Adding a friend is one page with your code, a share button and the scanner. You can mute a chat and see and unblock the people you blocked.",
+    "Fixes messages taking a minute or more after a friend walked out of Bluetooth range and came back.",
+    "Fixes Bluetooth never connecting when it was turned on after opening the app.",
     "Fixes the message menu sometimes opening invisibly when the keyboard was up, which made the chat look frozen.",
     "The Precise distance switch is gone."
    ]
