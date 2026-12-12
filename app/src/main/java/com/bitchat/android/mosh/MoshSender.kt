@@ -90,7 +90,7 @@ class MoshSender(
     }
 
     private fun offlineKey(payload: MoshPayload, to: String): String? = to + "|" + when (payload) {
-        is HelpAlert -> "h" + payload.alertId
+        is HelpAlert -> "h" + payload.alertId + "|" + payload.note   // new words go out too
         is HelpCancel -> "c" + payload.alertId
         is MeetingPoint -> "m" + payload.pointId + payload.setAtMs
         is Ring -> "r" + payload.ringId + payload.kind

@@ -1489,7 +1489,7 @@ private fun FindingView(
             val alertId = peerID?.let { p -> MoshRuntime.store.activeHelp.collectAsState().value[p]?.alertId }
             if (peerID != null && alertId != null) {
                 var coming by remember(alertId) { mutableStateOf(com.bitchat.android.mosh.AlertProof.isComing(peerID)) }
-                if (coming) Text("$name can see you're on your way", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface)
+                if (coming) Text("You said you're on your way", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface)
                 else PillButton("On my way", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Modifier.fillMaxWidth(),
                     Icons.AutoMirrored.Filled.DirectionsWalk) {
                     coming = true

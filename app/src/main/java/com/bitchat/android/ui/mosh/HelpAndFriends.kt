@@ -83,6 +83,7 @@ fun HelpScreen(onClose: () -> Unit) {
         while (holding && left > 0) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); delay(1_000); if (holding) left-- }
         if (holding && left == 0) {
             MoshRuntime.help.raise("")
+            com.bitchat.android.mosh.AlertProof.tick(context)
             MoshMonitor.event(context, "help_raised")
             active = true; holding = false
         }
@@ -92,7 +93,7 @@ fun HelpScreen(onClose: () -> Unit) {
         if (holding) ring.animateTo(1f, tween(HOLD_SECONDS * 1_000, easing = LinearEasing)) else ring.snapTo(0f)
     }
 
-    if (active) AlertOnPage(onClose) { MoshRuntime.help.cancel(); active = false }
+    if (active) AlertOnPage(onClose) { MoshRuntime.help.cancel(); com.bitchat.android.mosh.AlertProof.tick(context); active = false }
     else {
         val friends = remember { MoshRuntime.mutualFriends().map { it.displayName to (it.peerID in MoshRuntime.prefs.pausedFriends) } }
         val fix by MoshRuntime.myLocation.collectAsState()
@@ -227,7 +228,7 @@ private fun AlertOnPage(onClose: () -> Unit, onCancel: () -> Unit) {
         confirmButton = { TextButton(onClick = onCancel) { Text("Yes, I'm OK", fontWeight = FontWeight.Bold) } },
         dismissButton = { TextButton(onClick = { stopping = false }) { Text("Keep it on") } })
     if (stillNeed) {
-        StillNeedPage(onClose, onKeep = { MoshRuntime.help.keepOn(); stillNeed = false }, onStop = onCancel)
+        StillNeedPage(onClose, onKeep = { MoshRuntime.help.keepOn(); com.bitchat.android.mosh.AlertProof.tick(context); stillNeed = false }, onStop = onCancel)
         return
     }
     val allSaid by com.bitchat.android.mosh.AlertProof.said.collectAsState()
@@ -239,8 +240,9 @@ private fun AlertOnPage(onClose: () -> Unit, onCancel: () -> Unit) {
     val away = first?.let { p -> me?.let { m -> places[p.peerID]?.takeIf { now - it.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS }
         ?.let { com.bitchat.android.mosh.distanceWords(com.bitchat.android.mosh.distanceM(m.lat, m.lon, it.lat, it.lon)) } } }
     var sentNote by remember { mutableStateOf(MoshRuntime.help.activeNote) }
-    AlertOnContent(people, alertHeadline(people, first?.let { said[it.peerID] }?.let { now - it.atMs }, away, me != null), sentNote,
-        onTell = { MoshRuntime.help.raise(it); sentNote = it }, onClose = onClose, onStop = { stopping = true })
+    AlertOnContent(people, alertHeadline(people, first?.let { said[it.peerID] }?.let { now - it.atMs }, away, alertPlaceNow(me?.let { now - it.takenAtMs }),
+        restarting = routes.isEmpty() && MoshRuntime.mutualFriends().isNotEmpty()), sentNote,
+        onTell = { MoshRuntime.help.raise(it); routes = MoshRuntime.help.lastRoutes; sentNote = it }, onClose = onClose, onStop = { stopping = true })
 }
 
 @Composable
@@ -292,7 +294,7 @@ internal fun AlertOnContent(people: List<AlertPerson>, headline: Pair<String, St
             }
             OutlinedTextField(value = note, onValueChange = { note = it.take(NOTE_MAX) },
                 placeholder = { Text("Red cap, left of the sound desk") },
-                supportingText = { if (sentNote.isNotBlank() && note.trim() == sentNote) Text("Sent to your friends") },
+                supportingText = { if (sentNote.isNotBlank() && note.trim() == sentNote) Text(if (people.any { it.sent }) "Sent to your friends" else "Goes out as soon as there's signal") },
                 shape = MoshShapes.Card, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What should they look for?" })
             // Same alert, sent again with the new words.
             if (note.trim() != sentNote) PillButton("Tell them", primary = true, icon = Icons.AutoMirrored.Outlined.Send) { onTell(note.trim()) }
@@ -401,12 +403,18 @@ internal fun alertPeople(routes: Map<String, com.bitchat.android.mosh.MoshRoute>
     }, sent)
 }.sortedByDescending { p -> p.answer?.let { it.ordinal + 2 } ?: if (p.sent) 1 else 0 }
 
+/** Where friends see me, from how old my last place is; null when there is none. */
+internal fun alertPlaceNow(ageMs: Long?): String {
+    val mins = ageMs?.let { it.coerceAtLeast(0) / 60_000 } ?: return "Your phone doesn't have your location yet."
+    return if (mins < 5) "Friends see where you are." else "Friends see where you were ${if (mins < 60) "$mins min" else "${mins / 60} h"} ago."
+}
+
 /** The big line and the one under it. [saidAgoMs] and [away]: when the first one coming said so, and how far they are. */
-internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: String?, hasPlace: Boolean): Pair<String, String> {
+internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: String?, place: String, restarting: Boolean = false): Pair<String, String> {
     val coming = people.filter { it.answer == com.bitchat.android.mosh.AlertAnswer.COMING }
     val reached = people.filter { it.answer != null }
-    val place = if (hasPlace) "Friends see where you are." else "Your phone doesn't have your location yet."
     return when {
+        restarting -> "Sending…" to "MoshGrid is starting again. Your alert is still on."
         people.isEmpty() -> "Nobody gets this yet" to "No friend has added you back. In danger, call 112."
         coming.isNotEmpty() -> when (coming.size) {
             1 -> "${coming[0].name} is on the way"
@@ -416,7 +424,7 @@ internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: St
             .joinToString(", ").replaceFirstChar { it.uppercase() } + ". " + place
         reached.isNotEmpty() -> (if (reached.size == 1) "${reached[0].name}'s phone has it" else "${reached.size} phones have it") to
             "Nobody has said they're coming yet. $place"
-        people.any { it.sent } -> "No answer yet" to (if (hasPlace) "Sent with your location. MoshGrid keeps trying." else "Sent. $place MoshGrid keeps trying.")
+        people.any { it.sent } -> "No answer yet" to "Sent. $place MoshGrid keeps trying."
         else -> "Not sent yet" to "No signal and no friend nearby. MoshGrid keeps trying. In danger, call 112."
     }
 }

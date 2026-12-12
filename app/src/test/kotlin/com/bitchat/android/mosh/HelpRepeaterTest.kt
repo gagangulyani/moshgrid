@@ -87,7 +87,10 @@ class HelpRepeaterTest {
         assertEquals(id, last.ringId); assertEquals(Ring.STOP, last.kind)
         assertTrue(sent.none { it is HelpCancel })
         assertTrue(r.takeRanOut()); assertFalse(r.takeRanOut())
-        val count = sent.size; runFor(3_600_000); assertEquals(count, sent.size)
+        // Said again for a while, for friends who were out of reach; still never a cancel.
+        val count = sent.size; runFor(3_600_000)
+        assertTrue(sent.size > count); assertTrue(sent.drop(count).all { it == last })
+        val end = sent.size; runFor(3_600_000); assertEquals(end, sent.size)
     }
 
     @Test fun a_clock_that_jumps_a_week_does_not_end_an_alert() {

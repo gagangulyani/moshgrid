@@ -46,6 +46,8 @@ object HelpNotifier {
         return id
     }
 
+    /** Alerts this person opened, silenced or answered: they know, so repeats make no sound. */
+    private val quieted = HashSet<String>()
     /** When each friend's current alert first rang and last rang, to re-ring a few times then go quiet. */
     private val rings = HashMap<String, Pair<String, LongArray>>()
 
@@ -81,7 +83,7 @@ object HelpNotifier {
                 // Not known here (app restarted mid-alert): show it now.
                 if (known != null && now - r.second[0] < INSISTENT_MS) return
                 // Ring again with each repeat for the first minutes: one ring in a loud crowd is easy to miss.
-                val ring = now - r.second[0] <= RE_RING_FOR_MS && now - r.second[1] >= RE_RING_EVERY_MS
+                val ring = alert.alertId !in quieted && !AlertProof.isComing(fromPeerID) && now - r.second[0] <= RE_RING_FOR_MS && now - r.second[1] >= RE_RING_EVERY_MS
                 if (ring) r.second[1] = now
                 show(context, fromPeerID, alert, ring)
             }
@@ -100,12 +102,14 @@ object HelpNotifier {
     @Synchronized
     fun quiet(context: Context, fromPeerID: String) {
         val alert = MoshRuntime.store.activeHelp.value[fromPeerID] ?: return
+        quieted += alert.alertId
         quietNow(context, fromPeerID, alert.alertId)
     }
 
     @Synchronized
     private fun quietNow(context: Context, fromPeerID: String, alertId: String) {
-        if (rings[fromPeerID]?.first != alertId) return
+        // Not known: MoshGrid restarted since it rang. The notification is still there.
+        if (rings[fromPeerID].let { it != null && it.first != alertId }) return
         val alert = MoshRuntime.store.activeHelp.value[fromPeerID]?.takeIf { it.alertId == alertId } ?: return
         // Cancel, then post silently: an update alone doesn't stop the insistent sound.
         NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID))
@@ -128,18 +132,18 @@ object HelpNotifier {
     }
 
     enum class Mine { STILL_NEED, RAN_OUT }
-    private var mineShown: Mine? = null
+    private var stillNeedShown: Boolean? = null
 
-    /** About my own alert, without a sound: it could give me away. */
+    /** About my own alert, without a sound: it could give me away. [on]: an alert is on now. */
     @Synchronized
-    fun showMine(context: Context, what: Mine?) {
-        if (what == mineShown || (what == null && mineShown == Mine.RAN_OUT)) return
-        mineShown = what
-        when (what) {
-            null -> NotificationManagerCompat.from(context).cancel(MINE_ID)
-            Mine.STILL_NEED -> calm(context, MINE_ID, "Still need help?", "Your alert has been on for an hour. It stays on if you do nothing.", OPEN_MY_ALERT, keep = true)
-            Mine.RAN_OUT -> calm(context, MINE_ID, "Your alert ended after 24 hours", "Friends are told it timed out, not that you're OK.", OPEN_MY_ALERT, keep = true)
-        }
+    fun showMine(context: Context, what: Mine?, on: Boolean) {
+        if (what == Mine.RAN_OUT) calm(context, RAN_OUT_ID, "Your alert ended after 24 hours", "Friends are told it timed out, not that you're OK.", OPEN_MY_ALERT, keep = true)
+        else if (on) NotificationManagerCompat.from(context).cancel(RAN_OUT_ID)
+        val need = what == Mine.STILL_NEED
+        if (need == stillNeedShown) return
+        stillNeedShown = need
+        if (need) calm(context, STILL_NEED_ID, "Still need help?", "Your alert has been on for an hour. It stays on if you do nothing.", OPEN_MY_ALERT, keep = true)
+        else NotificationManagerCompat.from(context).cancel(STILL_NEED_ID)
     }
 
     /** Its own quiet channel: calm news is not an alarm (and shouldn't look like one in settings). */
@@ -236,6 +240,7 @@ object HelpNotifier {
     const val RE_RING_EVERY_MS = 110_000L
     const val INSISTENT_MS = 60_000L
     const val OK_CHANNEL_ID = "mosh_help_ok"
-    private const val MINE_ID = 0x414C5254
+    private const val STILL_NEED_ID = 0x414C5254
+    private const val RAN_OUT_ID = 0x414C5255
     const val RE_RING_FOR_MS = 10 * 60_000L
 }

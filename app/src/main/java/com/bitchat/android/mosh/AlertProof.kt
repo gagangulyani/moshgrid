@@ -24,9 +24,21 @@ object AlertProof {
     val said: StateFlow<Map<String, AlertSaid>> = _said.asStateFlow()
     private var saidFor: String? = null
 
-    /** Alerts I said "On my way" to: friend to the alert's id and when. */
+    /** Alerts I said "On my way" to: friend to the alert's id and when. Saved: it is said again with every repeat. */
     private val coming = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
     private val confirmedAt = HashMap<String, Long>()
+    private var prefs: android.content.SharedPreferences? = null
+
+    @Synchronized
+    fun init(p: android.content.SharedPreferences) {
+        prefs = p
+        (p.getString(K_COMING, "") ?: "").lines().map { it.split(" ", limit = 3) }.filter { it.size == 3 }
+            .forEach { (peer, at, id) -> at.toLongOrNull()?.let { coming[peer] = id to it } }
+    }
+
+    private fun saveComing() {
+        prefs?.edit()?.putString(K_COMING, coming.entries.joinToString("\n") { (peer, c) -> "$peer ${c.second} ${c.first}" })?.apply()
+    }
 
     fun answerOf(r: Ring): AlertAnswer? = when {
         r.kind == Ring.RECEIVED -> if (r.reply == Ring.RECEIVED_QUIET) AlertAnswer.REACHED_QUIET else AlertAnswer.REACHED
@@ -82,7 +94,10 @@ object AlertProof {
     fun sayComing(context: Context, peer: String, alertId: String? = null): Boolean {
         val alert = MoshRuntime.store.activeHelp.value[peer]?.takeIf { alertId == null || it.alertId == alertId } ?: return false
         if (coming[peer]?.first != alert.alertId) {
+            val live = MoshRuntime.store.activeHelp.value
+            coming.keys.retainAll { live.containsKey(it) }
             coming[peer] = alert.alertId to System.currentTimeMillis()
+            saveComing()
             confirmedAt.remove(peer + alert.alertId)
             confirm(context, peer, alert)
             MoshMonitor.event(context, "alert_coming")
@@ -97,12 +112,13 @@ object AlertProof {
             MoshRuntime.help.takeRanOut() -> HelpNotifier.Mine.RAN_OUT
             MoshRuntime.help.stillNeedDue -> HelpNotifier.Mine.STILL_NEED
             else -> null
-        })
+        }, on = MoshRuntime.help.activeAlertId != null)
     }
 
     @Synchronized
-    fun wipe() { coming.clear(); confirmedAt.clear(); saidFor = null; _said.value = emptyMap() }
+    fun wipe() { coming.clear(); saveComing(); confirmedAt.clear(); saidFor = null; _said.value = emptyMap() }
 
+    private const val K_COMING = "alert_coming"
     const val CONFIRM_EVERY_MS = 50_000L
 }
 

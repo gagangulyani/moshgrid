@@ -81,6 +81,7 @@ object MoshRuntime {
         MoshInbox.friends = friends
         MoshInbox.blocked = { peer -> MoshGroups.memberByPeer(peer)?.let { com.bitchat.android.services.BlockList.isBlocked(app, it.noiseKeyHex) } == true }
         step(app, "groups") { MoshGroups.init(app, helpPrefs) }
+        step(app, "alerts") { AlertProof.init(helpPrefs) }
         step(app, "photos") { ProfilePhotos.init(helpPrefs) }
         step(app, "invites") { MoshInvites.init(helpPrefs); MoshInvites.watchPending(app, helpPrefs) }
         val heal = FriendHeal(object : FriendHeal.Store {

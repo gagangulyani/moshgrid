@@ -112,8 +112,9 @@ class FriendStateStore(
                 saveSnapshot()
                 if ("$fromPeerID|${p.alertId}" in cancelledHelp || p.alertId in cancelledHelp) return HelpChange.NONE
                 val current = _activeHelp.value[fromPeerID]
-                // A new Alert always counts, also when it is "older": their phone's clock was set back in between.
-                val unseen = shownHelp.add("$fromPeerID|${p.alertId}") && current?.alertId != p.alertId
+                // A new Alert counts also when it is "older" than the last one, if it was just made: their phone's clock
+                // was set back in between. Really old ones are late copies, and must not hide the Alert that is on.
+                val unseen = shownHelp.add("$fromPeerID|${p.alertId}") && current?.alertId != p.alertId && now - p.raisedAtMs < LATE_ALERT_MS
                 if (current == null || unseen || p.raisedAtMs >= current.raisedAtMs) {
                     // A repeat sent before the sender's GPS came back (for example right after a
                     // restart) must not wipe the last known position of the same alert.
@@ -179,11 +180,14 @@ class FriendStateStore(
     /** Their phone said the alert ended without an OK. (One that just goes silent stays: that may be the emergency.) Late copies of it don't bring it back. False when it isn't the one shown. */
     @Synchronized
     fun endHelp(peerID: String, alertId: String): Boolean {
-        if (_activeHelp.value[peerID]?.alertId != alertId) return false
-        cancelledHelp["$peerID|$alertId"] = clock()
-        _activeHelp.value = _activeHelp.value - peerID
+        // Kept even when the alert isn't here: the end can overtake it, like a cancel.
+        val now = clock()
+        cancelledHelp["$peerID|$alertId"] = now
+        cancelledHelp.entries.removeAll { now - it.value > CANCEL_MEMORY_MS }
+        val shown = _activeHelp.value[peerID]?.alertId == alertId
+        if (shown) _activeHelp.value = _activeHelp.value - peerID
         saveHelp()
-        return true
+        return shown
     }
 
     /** A removed friend: forget their location, Help and last-heard time. */
@@ -239,6 +243,7 @@ class FriendStateStore(
         const val STALE_AFTER_MS = 600_000L
         const val SILENT_AFTER_MS = 900_000L
         /** Longer than relays replay (48 h, with gift-wrap times up to 22 h early), so a replayed alert stays cancelled. */
+        const val LATE_ALERT_MS = 10 * 60_000L
         const val CANCEL_MEMORY_MS = 72 * 3_600_000L
         /** Payloads stamped further ahead of our clock than this are dropped. */
         const val MAX_FUTURE_MS = 15 * 60_000L

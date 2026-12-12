@@ -37,9 +37,11 @@ class HelpRepeater(
      * clock that jumps a day can't end an alert.
      */
     private var onForMs = 0L
-    private var lastTickMs = 0L
+    private var lastTickMs = NO_TICK
     private var asked = false
     private var ranOut = false
+    /** [cancelledId] ended without an "I'm OK": "stop" is repeated instead of a cancel. */
+    private var notOk = false
 
     /** Route per friend for the most recent send. Empty means there was nobody to send to. */
     @Volatile var lastRoutes: Map<String, MoshRoute> = emptyMap()
@@ -53,7 +55,8 @@ class HelpRepeater(
 
     init {
         persistence?.load()?.let {
-            alertId = it.alertId; note = it.note; cancelledId = it.cancelledId; cancelledAtMs = it.cancelledAtMs; onForMs = it.onForMs
+            alertId = it.alertId; note = it.note; cancelledId = it.cancelledId; cancelledAtMs = it.cancelledAtMs
+            onForMs = it.onForMs; asked = it.asked; notOk = it.notOk
             resumeDue = true
         }
     }
@@ -86,7 +89,7 @@ class HelpRepeater(
     fun tick() {
         val now = clock()
         if (alertId != null) {
-            if (lastTickMs != 0L) onForMs += (now - lastTickMs).coerceIn(0L, MAX_TICK_GAP_MS)
+            if (lastTickMs != NO_TICK) onForMs += (now - lastTickMs).coerceIn(0L, MAX_TICK_GAP_MS)
             lastTickMs = now
             if (onForMs >= END_AFTER_MS) { endWithoutOk("Timed out after 24 h. Not marked OK."); ranOut = true; return }
         }
@@ -112,14 +115,14 @@ class HelpRepeater(
             if (resumeDue || now - lastSentMs !in 0 until LATE_CANCEL_REPEAT_MS) {
                 resumeDue = false
                 lastSentMs = now
-                quiet.send(HelpCancel(cancelled, cancelledAtMs), "c|$cancelled")
+                quiet.send(ending(cancelled), "c|$cancelled")
             }
             return
         }
         if (due) {
             resumeDue = false
             lastSentMs = now
-            lastRoutes = send(HelpCancel(cancelled, cancelledAtMs))
+            lastRoutes = send(ending(cancelled))
         }
     }
 
@@ -132,10 +135,17 @@ class HelpRepeater(
         val id = alertId ?: return
         note = why
         sendNow()
+        val now = clock()
         alertId = null; note = ""
+        cancelledId = id; cancelledAtMs = now; notOk = true
         save()
-        send(Ring(id, Ring.STOP, Ring.REASON_NONE, Ring.REPLY_NONE, "", clock()))
+        lastSentMs = now
+        lastRoutes = send(ending(id))
     }
+
+    /** What tells friends the alert [id] is over, sent again and again like a cancel always was. */
+    private fun ending(id: String): MoshPayload =
+        if (notOk) Ring(id, Ring.STOP, Ring.REASON_NONE, Ring.REPLY_NONE, "", cancelledAtMs) else HelpCancel(id, cancelledAtMs)
 
     @Synchronized
     fun cancel() {
@@ -144,6 +154,7 @@ class HelpRepeater(
         alertId = null
         cancelledId = id
         cancelledAtMs = now
+        notOk = false
         save()
         lastSentMs = now
         lastRoutes = send(HelpCancel(id, now))
@@ -162,7 +173,7 @@ class HelpRepeater(
     }
 
     private fun save() {
-        persistence?.save(if (alertId == null && cancelledId == null) null else HelpOutbox(alertId, note, cancelledId, cancelledAtMs, onForMs))
+        persistence?.save(if (alertId == null && cancelledId == null) null else HelpOutbox(alertId, note, cancelledId, cancelledAtMs, onForMs, asked, notOk))
     }
 
     private fun sendNow() {
@@ -194,6 +205,7 @@ class HelpRepeater(
         /** Bluetooth-only cancel repeats continue this long after a cancel. */
         const val CANCEL_MESH_REPEAT_FOR_MS = 3 * 3_600_000L
         const val LATE_CANCEL_REPEAT_MS = 180_000L
+        private const val NO_TICK = -1L
         const val STILL_NEED_AFTER_MS = 3_600_000L
         const val END_AFTER_MS = 24 * 3_600_000L
         /** Longest time one tick can add: a minute between ticks, more when Android holds them back. */
