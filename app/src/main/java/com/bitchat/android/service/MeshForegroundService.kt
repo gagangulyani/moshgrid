@@ -88,9 +88,17 @@ class MeshForegroundService : Service() {
         }
 
         private fun shouldStartAsForeground(context: Context): Boolean {
-            return MeshServicePreferences.isBackgroundEnabled(true) &&
-                    hasBluetoothPermissionsStatic(context)
+            return MeshServicePreferences.isBackgroundEnabled(true) && mayRun(context)
         }
+
+        /**
+         * 1.8.1: it runs once setup is done, whatever Android was allowed: without Bluetooth, Alerts and messages still
+         * travel over the internet, and an Alert promises repeats. Android accepts the connectedDevice type without the
+         * Bluetooth permission because the manifest has CHANGE_NETWORK_STATE.
+         */
+        internal fun mayRun(context: Context): Boolean =
+            (com.bitchat.android.mosh.MoshRuntime.isInitialised && com.bitchat.android.mosh.MoshRuntime.prefs.onboardingDone) ||
+                hasBluetoothPermissionsStatic(context)
 
         private fun hasBluetoothPermissionsStatic(ctx: Context): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -253,7 +261,7 @@ class MeshForegroundService : Service() {
     // Turned off: a start straight to the service (the resume-location notification) promotes, then stops.
     private fun canRunInBackground(): Boolean =
         !com.bitchat.android.mosh.TurnOff.isOff(this) &&
-            MeshServicePreferences.isBackgroundEnabled(true) && hasAllRequiredPermissions()
+            MeshServicePreferences.isBackgroundEnabled(true) && mayRun(this)
 
     private fun ensureMeshStarted() {
         if (isShuttingDown) return
@@ -287,7 +295,7 @@ class MeshForegroundService : Service() {
             return
         }
         val count = getUnifiedActivePeerCount()
-        if (MeshServicePreferences.isBackgroundEnabled(true) && hasAllRequiredPermissions()) {
+        if (MeshServicePreferences.isBackgroundEnabled(true) && mayRun(this)) {
             if (lastNotifiedPeerCount != count) {
                 startForegroundCompat(buildNotification(count))
                 lastNotifiedPeerCount = count
@@ -306,32 +314,11 @@ class MeshForegroundService : Service() {
         peerAvailabilityNotifier.clear()
     }
 
-    private fun hasAllRequiredPermissions(): Boolean {
-        // For starting FGS with connectedDevice|dataSync, we need:
-        // - Foreground service permissions (declared in manifest)
-        // - One of the device-related permissions (we request BL perms at runtime)
-        // POST_NOTIFICATIONS controls notification-drawer visibility, not FGS eligibility.
-        return hasBluetoothPermissions()
-    }
-
     private fun getUnifiedActivePeerCount(): Int {
         return try {
             unifiedMeshService?.getActivePeerCount() ?: meshService?.getActivePeerCount() ?: 0
         } catch (_: Exception) {
             0
-        }
-    }
-
-    private fun hasBluetoothPermissions(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.BLUETOOTH_ADVERTISE) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
-            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
-            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.BLUETOOTH_SCAN) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        } else {
-            // Prior to S, scanning requires location permissions
-            val fine = androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            val coarse = androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            fine || coarse
         }
     }
 

@@ -29,17 +29,12 @@ import com.bitchat.android.onboarding.BatteryOptimizationManager
 import com.bitchat.android.onboarding.BatteryOptimizationPreferenceManager
 import com.bitchat.android.onboarding.BatteryOptimizationScreen
 import com.bitchat.android.onboarding.BatteryOptimizationStatus
-import com.bitchat.android.onboarding.BackgroundLocationPermissionScreen
 import com.bitchat.android.onboarding.InitializationErrorScreen
-import com.bitchat.android.onboarding.InitializingScreen
 import com.bitchat.android.onboarding.LocationCheckScreen
 import com.bitchat.android.onboarding.LocationStatus
 import com.bitchat.android.onboarding.LocationStatusManager
-import com.bitchat.android.onboarding.OnboardingCoordinator
 import com.bitchat.android.onboarding.OnboardingState
-import com.bitchat.android.onboarding.PermissionExplanationScreen
 import com.bitchat.android.onboarding.PermissionManager
-import com.bitchat.android.ui.ChatScreen
 import com.bitchat.android.ui.ChatViewModel
 import com.bitchat.android.ui.OrientationAwareActivity
 import com.bitchat.android.ui.theme.BitchatTheme
@@ -56,7 +51,6 @@ class MainActivity : OrientationAwareActivity() {
     }
 
     private lateinit var permissionManager: PermissionManager
-    private lateinit var onboardingCoordinator: OnboardingCoordinator
     private lateinit var bluetoothStatusManager: BluetoothStatusManager
     private lateinit var locationStatusManager: LocationStatusManager
     private lateinit var batteryOptimizationManager: BatteryOptimizationManager
@@ -66,6 +60,8 @@ class MainActivity : OrientationAwareActivity() {
     private lateinit var unifiedMeshService: MeshService
     private val mainViewModel: MainViewModel by viewModels()
     private var pendingMeshForegroundServiceStart = false
+    /** What Android allowed when MoshGrid was last on screen. */
+    private var allowedBefore: List<Boolean>? = null
     /** MoshGrid: a Help notification was tapped. The timestamp makes a repeat tap a new request. */
     private val openFindRequest = androidx.compose.runtime.mutableStateOf<Pair<String, Long>?>(null)
 
@@ -221,16 +217,6 @@ class MainActivity : OrientationAwareActivity() {
             onBatteryOptimizationDisabled = ::handleBatteryOptimizationDisabled,
             onBatteryOptimizationFailed = ::handleBatteryOptimizationFailed
         )
-        onboardingCoordinator = OnboardingCoordinator(
-            activity = this,
-            permissionManager = permissionManager,
-            onOnboardingComplete = ::handleOnboardingComplete,
-            onBackgroundLocationRequired = {
-                mainViewModel.updateOnboardingState(OnboardingState.BACKGROUND_LOCATION_EXPLANATION)
-            },
-            onOnboardingFailed = ::handleOnboardingFailed
-        )
-        
         setContent {
             BitchatTheme {
                 Scaffold(
@@ -309,10 +295,6 @@ class MainActivity : OrientationAwareActivity() {
         }
 
         when (onboardingState) {
-            OnboardingState.PERMISSION_REQUESTING -> {
-                InitializingScreen(modifier)
-            }
-            
             OnboardingState.BLUETOOTH_CHECK -> {
                 BluetoothCheckScreen(
                     modifier = modifier,
@@ -366,42 +348,12 @@ class MainActivity : OrientationAwareActivity() {
                 )
             }
             
-            OnboardingState.PERMISSION_EXPLANATION -> if (!com.bitchat.android.mosh.MoshRuntime.prefs.onboardingDone) {
-                // MoshGrid's step-by-step setup asks for each permission where it is needed; whatever
-                // is still missing at Start goes through the usual request.
-                com.bitchat.android.ui.mosh.MoshOnboarding(
-                    prefs = com.bitchat.android.mosh.MoshRuntime.prefs,
-                    currentName = chatViewModel.nickname.value,
-                    onName = { chatViewModel.setNickname(it) },
-                ) {
-                    mainViewModel.updateOnboardingState(OnboardingState.PERMISSION_REQUESTING)
-                    onboardingCoordinator.requestPermissions()
-                }
-            } else {
-                PermissionExplanationScreen(
-                    modifier = modifier,
-                    permissionCategories = permissionManager.getCategorizedPermissions(),
-                    onContinue = {
-                        mainViewModel.updateOnboardingState(OnboardingState.PERMISSION_REQUESTING)
-                        onboardingCoordinator.requestPermissions()
-                    }
-                )
-            }
-
-            OnboardingState.BACKGROUND_LOCATION_EXPLANATION -> {
-                BackgroundLocationPermissionScreen(
-                    modifier = modifier,
-                    onContinue = {
-                        onboardingCoordinator.requestBackgroundLocation()
-                    },
-                    onRetry = {
-                        onboardingCoordinator.checkBackgroundLocationAndProceed()
-                    },
-                    onSkip = {
-                        onboardingCoordinator.skipBackgroundLocation()
-                    }
-                )
-            }
+            // MoshGrid's setup asks for each permission with its reason. Whatever was answered, the app opens after it.
+            OnboardingState.PERMISSION_EXPLANATION -> com.bitchat.android.ui.mosh.MoshOnboarding(
+                prefs = com.bitchat.android.mosh.MoshRuntime.prefs,
+                currentName = chatViewModel.nickname.value,
+                onName = { chatViewModel.setNickname(it) },
+            ) { checkBluetoothAndProceed() }
 
             OnboardingState.CHECKING, OnboardingState.INITIALIZING, OnboardingState.COMPLETE -> {
                 // Set up back navigation handling for the chat screen
@@ -444,7 +396,7 @@ class MainActivity : OrientationAwareActivity() {
                         checkOnboardingStatus()
                     },
                     onOpenSettings = {
-                        onboardingCoordinator.openAppSettings()
+                        com.bitchat.android.mosh.KeepRunning.openAppSettings(this@MainActivity)
                     }
                 )
             }
@@ -518,6 +470,7 @@ class MainActivity : OrientationAwareActivity() {
                 mainViewModel.updateBluetoothLoading(false)
             }
             BluetoothStatus.NOT_SUPPORTED -> {
+                if (!com.bitchat.android.mosh.MoshFeatures.BLOCK_ON_RADIO_OFF) { checkLocationAndProceed(); return }
                 // Device doesn't support Bluetooth
                 android.util.Log.e("MainActivity", "Bluetooth not supported")
                 mainViewModel.updateOnboardingState(OnboardingState.BLUETOOTH_CHECK)
@@ -533,22 +486,13 @@ class MainActivity : OrientationAwareActivity() {
         lifecycleScope.launch {
             delay(200) // Small delay for smooth transition
 
-            if (permissionManager.isFirstTimeLaunch()) {
+            if (!com.bitchat.android.mosh.MoshRuntime.prefs.onboardingDone) {
                 mainViewModel.updateOnboardingState(OnboardingState.PERMISSION_EXPLANATION)
-            } else if (permissionManager.getUnrequestedOptionalPermissions().isNotEmpty()) {
-                mainViewModel.updateOnboardingState(OnboardingState.PERMISSION_EXPLANATION)
-            } else if (permissionManager.areRequiredPermissionsGranted()) {
-                if (permissionManager.needsBackgroundLocationPermission() &&
-                    !permissionManager.isBackgroundLocationGranted() &&
-                    !com.bitchat.android.onboarding.BackgroundLocationPreferenceManager.isSkipped(this@MainActivity)
-                ) {
-                    mainViewModel.updateOnboardingState(OnboardingState.BACKGROUND_LOCATION_EXPLANATION)
-                } else {
-                    mainViewModel.updateOnboardingState(OnboardingState.INITIALIZING)
-                    initializeApp()
-                }
             } else {
-                mainViewModel.updateOnboardingState(OnboardingState.PERMISSION_EXPLANATION)
+                // 1.8.1: a missing permission never keeps anyone out; a banner says what doesn't work without it.
+                permissionManager.markOnboardingComplete()
+                mainViewModel.updateOnboardingState(OnboardingState.INITIALIZING)
+                initializeApp()
             }
         }
     }
@@ -593,6 +537,7 @@ class MainActivity : OrientationAwareActivity() {
                 mainViewModel.updateLocationLoading(false)
             }
             LocationStatus.NOT_AVAILABLE -> {
+                if (!com.bitchat.android.mosh.MoshFeatures.BLOCK_ON_RADIO_OFF) { checkBatteryOptimizationAndProceed(); return }
                 // Device doesn't support location services (very unusual)
                 Log.e("MainActivity", "Location services not available")
                 mainViewModel.updateOnboardingState(OnboardingState.LOCATION_CHECK)
@@ -665,44 +610,6 @@ class MainActivity : OrientationAwareActivity() {
             else -> {
                 // Stay on Bluetooth check screen for retry
                 mainViewModel.updateOnboardingState(OnboardingState.BLUETOOTH_CHECK)
-            }
-        }
-    }
-    
-    private fun handleOnboardingComplete() {
-        // After permissions are granted, re-check Bluetooth, Location, and Battery Optimization status
-        val currentBluetoothStatus = bluetoothStatusManager.checkBluetoothStatus()
-        val currentLocationStatus = locationStatusManager.checkLocationStatus()
-        val currentBatteryOptimizationStatus = when {
-            !batteryOptimizationManager.isBatteryOptimizationSupported() -> BatteryOptimizationStatus.NOT_SUPPORTED
-            batteryOptimizationManager.isBatteryOptimizationDisabled() -> BatteryOptimizationStatus.DISABLED
-            else -> BatteryOptimizationStatus.ENABLED
-        }
-        
-        val bleRequired2 = try { com.bitchat.android.ui.debug.DebugPreferenceManager.getBleEnabled(true) } catch (_: Exception) { true }
-        when {
-            bleRequired2 && currentBluetoothStatus != BluetoothStatus.ENABLED -> {
-                // Bluetooth still disabled, but now we have permissions to enable it
-                mainViewModel.updateBluetoothStatus(currentBluetoothStatus)
-                mainViewModel.updateOnboardingState(OnboardingState.BLUETOOTH_CHECK)
-                mainViewModel.updateBluetoothLoading(false)
-            }
-            currentLocationStatus != LocationStatus.ENABLED -> {
-                // Location services still disabled, but now we have permissions to enable it
-                mainViewModel.updateLocationStatus(currentLocationStatus)
-                mainViewModel.updateOnboardingState(OnboardingState.LOCATION_CHECK)
-                mainViewModel.updateLocationLoading(false)
-            }
-            currentBatteryOptimizationStatus == BatteryOptimizationStatus.ENABLED -> {
-                // Battery optimization still enabled, show battery optimization screen
-                mainViewModel.updateBatteryOptimizationStatus(currentBatteryOptimizationStatus)
-                mainViewModel.updateOnboardingState(OnboardingState.BATTERY_OPTIMIZATION_CHECK)
-                mainViewModel.updateBatteryOptimizationLoading(false)
-            }
-            else -> {
-                // Both are enabled, proceed to app initialization
-                mainViewModel.updateOnboardingState(OnboardingState.INITIALIZING)
-                initializeApp()
             }
         }
     }
@@ -839,14 +746,6 @@ class MainActivity : OrientationAwareActivity() {
                 // Initialize Location Notes Manager (extracted to separate file)
                 com.bitchat.android.nostr.LocationNotesInitializer.initialize(this@MainActivity)
                 
-                // Ensure all permissions are still granted (user might have revoked in settings)
-                if (!permissionManager.areAllPermissionsGranted()) {
-                    val missing = permissionManager.getMissingPermissions()
-                    Log.w("MainActivity", "Permissions revoked during initialization: $missing")
-                    handleOnboardingFailed("Some permissions were revoked. Please grant all permissions to continue.")
-                    return@launch
-                }
-
                 // Set up unified mesh delegate and start enabled transports
                 unifiedMeshService.delegate = chatViewModel
                 unifiedMeshService.startServices()
@@ -906,6 +805,11 @@ class MainActivity : OrientationAwareActivity() {
         if (turnedOffScreen) return
         // Revoke stale live-location work before any resumed UI can use cached channels.
         LocationChannelManager.getInstance(applicationContext).syncPermissionState()
+
+        // Something was allowed or taken back since last time: the service takes on location, and Bluetooth starts.
+        val answers = com.bitchat.android.mosh.Allowed.answers(this)
+        if (allowedBefore != null && allowedBefore != answers && com.bitchat.android.mosh.MoshRuntime.prefs.onboardingDone) startMeshForegroundServiceBestEffort()
+        allowedBefore = answers
 
         // Check Bluetooth and Location status on resume and handle accordingly
         if (mainViewModel.onboardingState.value == OnboardingState.COMPLETE) {

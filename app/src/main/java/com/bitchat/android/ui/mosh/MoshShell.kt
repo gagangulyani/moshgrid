@@ -184,6 +184,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     val goFind: (String?, Boolean) -> Unit = { peer, meeting ->
         findFocus = peer; findMeeting = meeting; findRequest++; page = null; tab = HomeTab.FIND
     }
+    val allow = rememberAllow()
     val onNotice: (com.bitchat.android.mosh.Notices.Notice) -> Unit = { n ->
         when (n.id) {
             com.bitchat.android.mosh.Notices.Id.MY_ALERT -> showHelp = true
@@ -191,6 +192,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 if (n.peer == null) helpList = true else goFind(n.peer, false)
             com.bitchat.android.mosh.Notices.Id.REQUESTS -> goPeople()
             com.bitchat.android.mosh.Notices.Id.UPDATE -> { pageFrom = page; page = Page.UPDATE }
+            com.bitchat.android.mosh.Notices.Id.NOT_ALLOWED -> allow(com.bitchat.android.mosh.Allowed.BLUETOOTH.takeIf { !facts.bluetoothAllowed }.orEmpty() +
+                com.bitchat.android.mosh.Allowed.LOCATION.takeIf { !facts.locationAllowed }.orEmpty())
             else -> openSettingFor(context, n.id)
         }
     }
@@ -304,6 +307,15 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     }
     whatsNew?.let { v -> WhatsNewDialog(v) { whatsNew = null } }
     if (turnOffAsk) TurnOffDialog { turnOffAsk = false }
+    // Once, when there is a friend whose Alert could need to wake this phone.
+    val invite by com.bitchat.android.mosh.MoshInvites.opened.collectAsState()
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(clockNow / 30_000, showHelp, invite) {
+        if (!prefs.readyAsked && !ready && !showHelp && invite == null && whatsNew == null && help.isEmpty() && MoshRuntime.mutualFriends().isNotEmpty()) {
+            if (com.bitchat.android.mosh.KeepRunning.unrestricted(context) && ringsOnSilent(context)) prefs.readyAsked = true else ready = true
+        }
+    }
+    if (ready) ReadyDialog { ready = false; prefs.readyAsked = true }
     if (helpList) HelpListSheet(help, MoshRuntime.myLocation.collectAsState().value, clockNow,
         onFind = { peer -> helpList = false; goFind(peer, false) }, onDismiss = { helpList = false })
     // Anything asking for the old "Add a friend" sheet (bitchat's VerificationSheet) opens the one Add a friend page on Scan.

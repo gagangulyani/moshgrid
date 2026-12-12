@@ -46,10 +46,10 @@ class MoshWifiAwareTest {
         assertFalse(DebugPreferenceManager.getWifiAwareEnabled())
     }
 
-    @Test fun `nearby Wi-Fi permission is asked but never required`() {
+    @Test fun `nearby Wi-Fi permission is asked with Bluetooth`() {
         val pm = PermissionManager(app)
-        assertFalse(Manifest.permission.NEARBY_WIFI_DEVICES in pm.getRequiredPermissions())
         assertTrue(Manifest.permission.NEARBY_WIFI_DEVICES in pm.getOptionalPermissions())
+        assertTrue(Manifest.permission.NEARBY_WIFI_DEVICES in pm.nearbyWifi())
     }
 
     @Test fun `not asked when the user turned Wi-Fi Aware off`() {

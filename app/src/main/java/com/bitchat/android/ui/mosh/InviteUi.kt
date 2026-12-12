@@ -358,6 +358,21 @@ fun pasteInvite(context: Context) {
     }
 }
 
+/** Sends my request to whoever's invite is open, and says how it went. */
+internal suspend fun sendOpenedInvite(context: Context, l: InviteLink): MoshInvites.SendResult {
+    val r = withContext(Dispatchers.IO) { MoshInvites.sendRequest(context, l) }
+    if (r == MoshInvites.SendResult.Sent) com.bitchat.android.mosh.JustAdded.mark(l.noiseKeyHex, l.name)
+    Toast.makeText(context, when (r) {
+        MoshInvites.SendResult.Sent -> "Request sent. ${l.name} shows as waiting until they accept."
+        MoshInvites.SendResult.AlreadyFriends -> "You're already friends."
+        MoshInvites.SendResult.Mine -> "That's your own invite link."
+        MoshInvites.SendResult.Expired -> "This invite has expired. Ask ${l.name} to share their link again."
+        MoshInvites.SendResult.NotReady -> "Couldn't send yet. Check your connection and try again."
+    }, Toast.LENGTH_LONG).show()
+    if (r != MoshInvites.SendResult.NotReady) MoshInvites.dismissOpened()
+    return r
+}
+
 /** Shown after tapping someone's invite link: confirm, then the request goes to them. */
 @Composable
 fun OpenedInviteDialog() {
@@ -374,24 +389,13 @@ fun OpenedInviteDialog() {
             Text(when {
                 expired -> "Ask ${l.name} to share their link again. Their MoshGrid makes a new one."
                 !MoshRuntime.prefs.internet -> "Invites travel over the internet. Turn Internet on in Network, then open the link again."
-                else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and get each other's Help alerts."
+                else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and get each other's Alerts."
             } + if (pasted && !expired) "\n\n${l.name}'s key starts ${com.bitchat.android.mosh.shortKey(l.noiseKeyHex)}. " +
                 "If you weren't expecting an invite from ${l.name}, check it with them first." else "")
         },
         confirmButton = {
             if (!expired && MoshRuntime.prefs.internet) TextButton(onClick = {
-                scope.launch {
-                    val r = withContext(Dispatchers.IO) { MoshInvites.sendRequest(context, l) }
-                    if (r == MoshInvites.SendResult.Sent) com.bitchat.android.mosh.JustAdded.mark(l.noiseKeyHex, l.name)
-                    Toast.makeText(context, when (r) {
-                        MoshInvites.SendResult.Sent -> "Request sent. ${l.name} shows as waiting until they accept."
-                        MoshInvites.SendResult.AlreadyFriends -> "You're already friends."
-                        MoshInvites.SendResult.Mine -> "That's your own invite link."
-                        MoshInvites.SendResult.Expired -> "This invite has expired."
-                        MoshInvites.SendResult.NotReady -> "Couldn't send yet. Check your connection and try again."
-                    }, Toast.LENGTH_LONG).show()
-                    if (r != MoshInvites.SendResult.NotReady) MoshInvites.dismissOpened()
-                }
+                scope.launch { sendOpenedInvite(context, l) }
             }) { Text("Send request") }
         },
         dismissButton = { TextButton(onClick = { MoshInvites.dismissOpened() }) { Text(if (expired) "OK" else "Cancel") } },
@@ -410,7 +414,7 @@ fun FriendshipBar(friend: com.bitchat.android.mosh.Friend?, noiseKeyHex: String?
     when {
         friend?.status == com.bitchat.android.mosh.FriendStatus.FRIEND -> Unit
         request != null -> Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) { RequestRow(request) }
-        friend != null -> Text("Waiting for ${friend.displayName} to add you back. Until then they can't see your location or get your Help alerts.",
+        friend != null -> Text("Waiting for ${friend.displayName} to add you back. Until then they can't see your location or get your Alerts.",
             fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         else -> Text("Not a friend. Scan each other's codes to be friends.",
             fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))

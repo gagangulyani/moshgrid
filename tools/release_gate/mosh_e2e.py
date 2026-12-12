@@ -247,6 +247,16 @@ def onboard(p: Phone):
             time.sleep(1)
             typed = True
             continue
+        # Step 2 (1.8.1): one Allow per permission, then Continue.
+        if "Continue" in tx and typed:
+            if any(t.startswith("Allow ") for t in tx):
+                p.tap("Allow ", starts=True); time.sleep(1.5)
+                for label in ("While using the app", "Allow"):
+                    if label in p.texts():
+                        p.tap(label); break
+            else:
+                p.tap("Continue")
+            continue
         if "Start MoshGrid" in tx and typed:
             p.tap("Start MoshGrid")
             continue

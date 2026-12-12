@@ -121,7 +121,7 @@ class MeshForegroundServiceStartupTest {
     }
 
     @Test
-    fun `revoked permissions before dispatch stop without starting transports`() {
+    fun `before setup is done, revoked permissions stop it without starting transports`() {
         val service = attachedService()
         shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
         stubNotificationCleanup(service)

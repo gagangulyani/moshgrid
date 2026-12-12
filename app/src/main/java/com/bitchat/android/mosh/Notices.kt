@@ -5,7 +5,7 @@ package com.bitchat.android.mosh
  * can't disagree. Pure, so it can be tested.
  */
 object Notices {
-    enum class Id { MY_ALERT, FRIENDS_ALERT, REQUESTS, UPDATE, NOTIFICATIONS_OFF, BLUETOOTH_OFF, LOCATION_OFF, FULL_SCREEN_OFF, BACKGROUND_OFF, BATTERY, UNUSED_APP }
+    enum class Id { MY_ALERT, FRIENDS_ALERT, REQUESTS, UPDATE, NOT_ALLOWED, NOTIFICATIONS_OFF, BLUETOOTH_OFF, LOCATION_OFF, FULL_SCREEN_OFF, BACKGROUND_OFF, BATTERY, UNUSED_APP }
     enum class Level { HELP, WARN, INFO }
 
     /**
@@ -28,6 +28,9 @@ object Notices {
         val requests: List<Pair<String, String>> = emptyList(),
         val update: MoshUpdater.State = MoshUpdater.State.Idle,
         val canNotify: Boolean = true,
+        /** Android lets MoshGrid use Bluetooth / the precise location. */
+        val bluetoothAllowed: Boolean = true,
+        val locationAllowed: Boolean = true,
         val bluetoothOn: Boolean = true,
         val locationOn: Boolean = true,
         val canFullScreen: Boolean = true,
@@ -55,8 +58,14 @@ object Notices {
         if (f.alerts.isNotEmpty()) add(friendsAlert(f.alerts, f.nowMs))
         if (!f.canNotify) add(Notice(Id.NOTIFICATIONS_OFF, "Notifications are off",
             "You won't hear friends' Alerts or rings while MoshGrid is closed.", Level.WARN, "Turn on"))
-        if (!f.bluetoothOn) add(Notice(Id.BLUETOOTH_OFF, "Bluetooth is off", "Friends nearby can't reach you, or you them.", Level.WARN, "Turn on"))
-        if (!f.locationOn) add(Notice(Id.LOCATION_OFF, "Location is off", "Friends can't see you, and Help has no position.", Level.WARN, "Turn on"))
+        // One banner for what Android was not allowed, naming what breaks. The phone's own switches are another matter.
+        if (!f.bluetoothAllowed || !f.locationAllowed) add(when {
+            f.locationAllowed -> Notice(Id.NOT_ALLOWED, "Bluetooth isn't allowed", "Friends nearby can't reach you without signal.", Level.WARN, "Allow")
+            f.bluetoothAllowed -> Notice(Id.NOT_ALLOWED, "Precise location isn't allowed", "Friends can't find you, and an Alert can't say where you are.", Level.WARN, "Allow")
+            else -> Notice(Id.NOT_ALLOWED, "Bluetooth and location aren't allowed", "Friends can't find you, and can't reach you without signal.", Level.WARN, "Allow")
+        })
+        if (!f.bluetoothOn && f.bluetoothAllowed) add(Notice(Id.BLUETOOTH_OFF, "Bluetooth is off", "Friends nearby can't reach you, or you them.", Level.WARN, "Turn on"))
+        if (!f.locationOn && f.locationAllowed) add(Notice(Id.LOCATION_OFF, "Location is off", "Friends can't see you, and an Alert has no position.", Level.WARN, "Turn on"))
         if (f.backgroundOff) add(Notice(Id.BACKGROUND_OFF, "MoshGrid stops when you close it",
             "Your phone's battery setting blocks it. Set it to Unrestricted, or friends' Alerts won't reach you.", Level.WARN, "Fix"))
         if (f.requests.isNotEmpty()) add(Notice(Id.REQUESTS,

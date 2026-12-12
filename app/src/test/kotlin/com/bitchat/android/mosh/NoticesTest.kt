@@ -26,6 +26,13 @@ class NoticesTest {
         assertNotEquals(key(MoshUpdater.State.Downloading(u, 1)), key(MoshUpdater.State.Ready(u)))
     }
 
+    @Test fun `one banner for what Android was not allowed, and not a second one about the switch`() {
+        assertEquals("Bluetooth isn't allowed", one(Facts(bluetoothAllowed = false, bluetoothOn = false)).title)
+        assertEquals("Precise location isn't allowed", one(Facts(locationAllowed = false, locationOn = false)).title)
+        val both = one(Facts(bluetoothAllowed = false, locationAllowed = false))
+        assertEquals(Id.NOT_ALLOWED, both.id); assertTrue(both.hideKeys.isEmpty())
+    }
+
     @Test fun `what stops friends reaching you can't be closed`() {
         listOf(Facts(canNotify = false), Facts(bluetoothOn = false), Facts(locationOn = false), Facts(myAlertOn = true)).forEach {
             assertTrue(one(it).hideKeys.isEmpty())

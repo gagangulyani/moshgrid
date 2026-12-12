@@ -1,19 +1,9 @@
 package com.bitchat.android.ui.mosh
 
 import kotlinx.coroutines.launch
-import android.app.NotificationManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -30,7 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,15 +44,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.BatteryChargingFull
-import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Sos
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -75,8 +60,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,19 +84,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bitchat.android.mosh.BatteryGuide
-import com.bitchat.android.mosh.KeepRunning
+import androidx.compose.runtime.collectAsState
+import com.bitchat.android.mosh.Allowed
 import com.bitchat.android.mosh.MoshPrefs
 
-private const val STEPS = 6
+private const val STEPS = 3
 
 /**
- * First-run setup: a welcome screen, then one question per step with a progress bar and Back.
- * Each step says one line; the detail sits behind a "Why?" row for people who want it.
- * Choices are saved together when the user presses Start.
+ * First-run setup (1.8.1, three steps): name, what Android must allow, first friends. Nothing here has to be allowed to
+ * get in. Everything else has a sensible default and its own page under You; battery is asked after the first friend.
  */
 @Composable
 fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) -> Unit = {}, onDone: () -> Unit) {
@@ -122,36 +102,26 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
     var step by rememberSaveable { mutableIntStateOf(0) }
     // Friends see this name (it travels in the QR code). Upstream's random "anon1234" helps nobody.
     var name by rememberSaveable { mutableStateOf(currentName.takeUnless { it.isBlank() || it.startsWith("anon") }.orEmpty()) }
-    var bluetooth by rememberSaveable { mutableStateOf(prefs.bluetooth) }
-    var internet by rememberSaveable { mutableStateOf(prefs.internet) }
-    var share by rememberSaveable { mutableStateOf(prefs.shareLocation) }
-    var monitoring by rememberSaveable { mutableStateOf(prefs.monitoringOptIn) }
-    var improve by rememberSaveable { mutableStateOf(prefs.improveOptIn) }
 
     BackHandler(enabled = step > 0) { step-- }
     val finish: () -> Unit = {
         onName(name.trim())
-        prefs.bluetooth = bluetooth; prefs.internet = internet
-        prefs.monitoringOptIn = monitoring; prefs.shareLocation = share
-        com.bitchat.android.mosh.MoshImprove.setOptIn(prefs, improve)
         prefs.onboardingDone = true
         // Someone who just set up has nothing "new" to see: only people coming from an older version get What's new.
         context.getSharedPreferences("moshgrid_whats_new", Context.MODE_PRIVATE).edit()
             .putString("seen", com.bitchat.android.mosh.Changes.plain(com.bitchat.android.BuildConfig.VERSION_NAME)).apply()
-        // Battery was handled in step 4; don't show the older battery screen again.
+        // Battery has its own question after the first friend; the older full screen never shows.
         com.bitchat.android.onboarding.BatteryOptimizationPreferenceManager.setSkipped(context, true)
         com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
         com.bitchat.android.mosh.monitor.Monitoring.init(context.applicationContext as android.app.Application, prefs)
+        // From now on it runs, whatever was allowed: Alerts also travel over the internet.
+        com.bitchat.android.service.MeshForegroundService.start(context.applicationContext)
         onDone()
     }
-    // Each permission is asked where it is needed; the answer doesn't block moving on.
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     val next: () -> Unit = {
         if (step != 1 || name.isNotBlank()) {
-            when (step) {
-                2 -> if (bluetooth) askMissing(context, bluetoothPermissions(), ask::launch)
-                3 -> askMissing(context, listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), ask::launch)
-            }
+            // Saved now: an invite sent from the last step carries it.
+            if (step == 1) onName(name.trim())
             step++
         }
     }
@@ -174,30 +144,23 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
         ) { s ->
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(if (s == 2) 12.dp else 20.dp),
             ) {
                 when (s) {
                     1 -> NameStep(name, onName = { name = it.take(24) }, onDone = next)
-                    2 -> NetworkStep(bluetooth, { bluetooth = it }, internet, { internet = it })
-                    3 -> LocationStep(share) { share = it }
-                    4 -> PocketStep()
-                    5 -> ReportsStep(monitoring, { monitoring = it }, improve, { improve = it })
+                    2 -> AllowStep()
                     // The one Add a friend page, on its Scan tab (no separate scan screen).
-                    else -> CrewStep(onScanTogether = { PeopleRequests.openAddFriend(scan = true); finish() })
+                    else -> CrewStep(onScan = { PeopleRequests.openAddFriend(scan = true); finish() })
                 }
             }
         }
         Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 20.dp, top = 8.dp)) {
-            val last = step == STEPS
-            Button(
-                enabled = step != 1 || name.isNotBlank(),
-                onClick = { if (!last) next() else finish() },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-            ) { Text(if (last) "Start MoshGrid" else "Next", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
-            if (step == 4) {
-                TextButton(onClick = next, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Do this later", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            if (step < STEPS) Button(
+                enabled = step != 1 || name.isNotBlank(), onClick = next,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            ) { Text(if (step == 1) "Next" else "Continue", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
+            else OutlinedButton(onClick = finish, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text("Start MoshGrid", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
             }
         }
     }
@@ -205,24 +168,38 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
 
 @Composable
 private fun Welcome(onStart: () -> Unit) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val invite by com.bitchat.android.mosh.MoshInvites.opened.collectAsState()
     Column(Modifier.fillMaxSize().padding(24.dp)) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterVertically),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Find your friends in the crowd.", fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold,
+                invite?.let { Text("${it.name} invited you", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = cs.primary) }
+                Text("Find your friends in the crowd.", fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.semantics { heading() })
-                Text("Even when the network dies.", fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Even when the network dies.", fontSize = 18.sp, color = cs.onSurfaceVariant)
             }
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Feature(Icons.Outlined.LocationOn, MaterialTheme.colorScheme.secondary, "See where your friends are")
-                Feature(Icons.Outlined.Sos, MaterialTheme.colorScheme.error, "Call them for help with one press")
-                Feature(Icons.Outlined.Bluetooth, MaterialTheme.colorScheme.primary, "Works over Bluetooth, no signal needed")
+                Feature(Icons.Outlined.LocationOn, cs.secondary, "See where your friends are")
+                Feature(Icons.Outlined.Bluetooth, cs.primary, "Works over Bluetooth, no signal needed")
+                Feature(Icons.Outlined.Sos, cs.error, "Alert your friends when you need them")
             }
         }
-        Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text("Set it up", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Alerts go to your friends, not the police. In danger, call 112.", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text("Set it up", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+            }
+            Text("By starting you agree to the terms. The privacy policy says what MoshGrid collects.", fontSize = 14.sp,
+                color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for ((label, url) in listOf("Terms" to TERMS_URL, "Privacy policy" to PRIVACY_URL))
+                    TextButton(onClick = { openWeb(context, url) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(label, fontWeight = FontWeight.Bold) }
+            }
         }
     }
 }
@@ -271,7 +248,7 @@ private fun StepTitle(title: String, lead: String) {
 @Composable
 private fun NameStep(name: String, onName: (String) -> Unit, onDone: () -> Unit) {
     val focus = LocalFocusManager.current
-    StepTitle("What do your friends call you?", "They'll see it when you ask for help.")
+    StepTitle("What do friends call you?", "Friends you add see this name.")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         MyPhotoAvatar(name, 72.dp)
         Column {
@@ -285,88 +262,28 @@ private fun NameStep(name: String, onName: (String) -> Unit, onDone: () -> Unit)
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { focus.clearFocus(); onDone() }),
     )
-    Why("Why now?", listOf(
-        "Your name travels inside your QR code, so set it before you and your friends scan each other.",
-        "Friends see it next to your spot on the map, in chats and on your Help alerts.",
-        "Your photo goes only to friends, locked like your messages. You can change or remove it later on the You tab.",
-    ))
 }
 
+/** Everything Android has to be asked for, each with its reason. Continue works whatever was answered. */
 @Composable
-private fun NetworkStep(bluetooth: Boolean, onBluetooth: (Boolean) -> Unit, internet: Boolean, onInternet: (Boolean) -> Unit) {
-    StepTitle("How should messages travel?", "Keep both on for the best chance.")
-    SwitchCard(Icons.Outlined.Bluetooth, "Bluetooth", "Phone to phone. No signal needed.", bluetooth, onBluetooth)
-    SwitchCard(Icons.Outlined.Language, "Internet", "Whenever there's signal.", internet, onInternet)
-    Why("What goes over the internet?", listOf(
-        "Messages are encrypted. Only your friends can read them.",
-        "They pass through MoshGrid's own relay, with public relays as backup. Relays see your internet address and when you send, not what you send.",
-        "Turn Internet off and nothing leaves your phone except over Bluetooth to nearby phones.",
-    ))
-    Why("What if there's no signal at all?", listOf(
-        "Bluetooth reaches friends near you, and messages hop through other MoshGrid phones in between.",
-        "Anything that couldn't get through goes when you get close again.",
-        "Agree a meeting point before the show, just in case.",
-    ))
-}
-
-@Composable
-private fun LocationStep(share: Boolean, onShare: (Boolean) -> Unit) {
-    StepTitle("Show friends where you are?", "Only friends you add, never anyone else.")
-    SwitchCard(Icons.Outlined.LocationOn, "Share my location", null, share, onShare)
-    Why("Who can see it?", listOf(
-        "Only friends you added, by QR code or invite link. Nobody else, and not MoshGrid.",
-        "You can stop sharing with one friend in Friends, or with everyone in Settings.",
-        "When you press Help, your location goes to your friends even if sharing is off.",
-    ))
-}
-
-@Composable
-private fun PocketStep() {
+private fun AllowStep() {
     val context = LocalContext.current
-    // Re-read both settings whenever the user comes back from the system screen.
-    var checks by remember { mutableIntStateOf(0) }
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) checks++ }
-        owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs) }
-    }
-    val unrestricted = remember(checks) { KeepRunning.unrestricted(context) }
-    val dnd = remember(checks) { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true }
-    val askBattery: () -> Unit = { KeepRunning.askBattery(context) }
-    // Everything MoshGrid needs is asked as soon as this step opens, once: notifications first
-    // (Android's own Allow dialog), then the battery dialog. Do Not Disturb has no dialog, only a
-    // settings list, so it stays a tap. The Play build opens a list for battery too: left to a tap.
-    var autoAsked by rememberSaveable { mutableStateOf(false) }
-    val askBatteryOnce: () -> Unit = { if (!KeepRunning.unrestricted(context) && !com.bitchat.android.BuildConfig.PLAY_STORE) askBattery() }
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { checks++; askBatteryOnce() }
-    LaunchedEffect(Unit) {
-        if (autoAsked) return@LaunchedEffect
-        autoAsked = true
-        val needNotifications = Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (needNotifications) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else askBatteryOnce()
-    }
-
-    StepTitle("Keep it awake in your pocket", "Your phone may stop MoshGrid to save battery.")
-    ActionCard(Icons.Outlined.BatteryChargingFull, "Battery: unrestricted", "So it keeps running all show", unrestricted, "Allow", askBattery)
-    ActionCard(Icons.Outlined.NotificationsActive, "Ring Help on silent", "Even in Do Not Disturb", dnd, "Allow") {
-        runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("settings_open_failed", it) }
-    }
-    if (Build.VERSION.SDK_INT >= 33) {
-        val granted = remember(checks) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        }
-        ActionCard(Icons.Outlined.Sos, "Show Help alerts", "So a friend's Help reaches you", granted, "Allow") {
-            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-    // Shown only while Android would do it, so most phones see nothing new once it's fixed.
-    val loses = remember { KeepRunning.losesPermissions(context) }
-    if (loses) ActionCard(Icons.Outlined.EventAvailable, "Keep it ready between gigs", "Turn off the switch about unused apps on the next screen",
-        remember(checks) { !KeepRunning.losesPermissions(context) }, "Open") { KeepRunning.openAppSettings(context) }
-    KeepRunningSteps()
+    var answers by remember { mutableIntStateOf(0) }
+    val returns = rememberReturns()
+    val allow = rememberAllow { answers++ }
+    val bluetooth = remember(returns, answers) { Allowed.bluetooth(context) }
+    val location = remember(returns, answers) { Allowed.location(context) }
+    val rough = remember(returns, answers) { Allowed.roughLocation(context) }
+    val notifications = remember(returns, answers) { Allowed.notifications(context) }
+    // Wi-Fi to phones nearby is in Android's same "Nearby devices" question, so it is asked along with Bluetooth.
+    val nearby = remember { Allowed.BLUETOOTH + com.bitchat.android.onboarding.PermissionManager(context).nearbyWifi() }
+    Text("Let friends reach you", fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
+    AllowCard(Icons.Outlined.Bluetooth, "Bluetooth", "Reaches friends nearby without signal.", bluetooth) { allow(nearby) }
+    AllowCard(Icons.Outlined.LocationOn, "Location",
+        if (rough) "You allowed an approximate place. Finding each other needs the precise one."
+        else "Friends you add see where you are, even when MoshGrid is closed. An Alert shares it even if sharing is off.", location) { allow(Allowed.LOCATION) }
+    AllowCard(Icons.Outlined.NotificationsActive, "Notifications", "Messages, rings and Alerts from friends.", notifications) { allow(Allowed.NOTIFICATIONS) }
+    Text("You can say no and change it later. MoshGrid still opens.", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** The phone maker's own battery switches, as steps: Android gives apps no way to ask for those. */
@@ -375,52 +292,6 @@ internal fun KeepRunningSteps() {
     val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
     val steps = BatteryGuide.stepsFor(Build.MANUFACTURER)
     Why(if (steps.size > 2) "Extra steps for $maker phones" else "More battery tips", steps)
-}
-
-private fun bluetoothPermissions(): List<String> =
-    if (Build.VERSION.SDK_INT >= 31) listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
-    else emptyList()
-
-private fun askMissing(context: Context, permissions: List<String>, launch: (Array<String>) -> Unit) {
-    val missing = permissions.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
-    if (missing.isNotEmpty()) launch(missing.toTypedArray())
-}
-
-@Composable
-private fun ReportsStep(monitoring: Boolean, onMonitoring: (Boolean) -> Unit, improve: Boolean, onImprove: (Boolean) -> Unit) {
-    // 1.7.5: both off until you say yes (Indian DPDP rules: a clear yes, an itemised notice, as easy to stop).
-    StepTitle("Help improve MoshGrid?", "We can't test MoshGrid at every gig. Both are off unless you turn them on.")
-    SwitchCard(null, "Help improve MoshGrid", "Send us how your Find searches went, to make Find work in real crowds.", improve, onImprove)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        com.bitchat.android.mosh.MoshImprove.KEPT.forEach { Text("• $it", fontSize = 15.sp) }
-        Text(com.bitchat.android.mosh.MoshImprove.NEVER, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Text(com.bitchat.android.mosh.MoshImprove.WHERE, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    SwitchCard(null, "Send crash reports", "What went wrong in the app, so we can fix it.", monitoring, onMonitoring)
-    Why("What's in a crash report?", listOf(
-        "What went wrong in the app (a crash, or something that failed without crashing), plus your phone model and Android version.",
-        "Never your location, messages, name or friends.",
-        "Reports go to MoshGrid's own server, and only when Internet is on.",
-        "Change either one any time in You. Turning one off stops it straight away.",
-    ))
-    Spacer(Modifier.height(8.dp))
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.errorContainer).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-        Text("Not an emergency service. In danger, call 112.", fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onErrorContainer)
-    }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    Text("By starting MoshGrid you agree to the terms of use. The privacy policy says what it collects.",
-        fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Text("Terms of use", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { openWeb(context, TERMS_URL) }.padding(vertical = 8.dp))
-        Text("Privacy policy", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) { openWeb(context, PRIVACY_URL) }.padding(vertical = 8.dp))
-    }
 }
 
 /** A card the whole of which toggles a switch; screen readers read the title with the state. */
@@ -504,15 +375,26 @@ internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     }
 }
 
-/** Last step (board 7): Find and Help only work with friends, so add them now, while there's signal. */
+/** Last step: Find and Alerts only work with friends, so add them now, while there's signal. */
 @Composable
-private fun CrewStep(onScanTogether: () -> Unit) {
+private fun CrewStep(onScan: () -> Unit) {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    StepTitle("Add your crew before the gig", "Find and Help only work with friends. Send your link now, while you have signal.")
-    // A friend's invite, copied on the invite page before installing, is one tap away.
-    PillButton("Got an invite link? Paste it", primary = false, icon = Icons.Outlined.ContentPaste) { pasteInvite(context) }
-    PillButton("Send invite link", primary = true, icon = Icons.Outlined.Share) { scope.launch { shareMyInvite(context) } }
-    PillButton("We're together, scan codes", primary = false, icon = Icons.Outlined.QrCodeScanner, onClick = onScanTogether)
-    Text("Or tap Start MoshGrid and add friends later from People.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val invite by com.bitchat.android.mosh.MoshInvites.opened.collectAsState()
+    var sentTo by rememberSaveable { mutableStateOf<String?>(null) }
+    val from = invite
+    StepTitle("Add your friends", when {
+        from != null -> "${from.name} invited you. Send a request, and you're connected when ${from.name} accepts."
+        sentTo != null -> "Request sent. $sentTo shows as waiting until they accept."
+        else -> "Finding and Alerts only work with friends. Add them now, while you have signal."
+    })
+    if (from != null) {
+        PillButton("Send ${from.name} a request", primary = true, icon = Icons.Filled.Check) {
+            scope.launch { if (sendOpenedInvite(context, from) == com.bitchat.android.mosh.MoshInvites.SendResult.Sent) sentTo = from.name }
+        }
+        Text("Or", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    PillButton("Scan a friend's code", primary = from == null, icon = Icons.Outlined.QrCodeScanner, onClick = onScan)
+    PillButton("Share an invite link", primary = false, icon = Icons.Outlined.Share) { scope.launch { shareMyInvite(context) } }
+    PillButton("Paste an invite", primary = false, icon = Icons.Outlined.ContentPaste) { pasteInvite(context) }
 }

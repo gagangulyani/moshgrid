@@ -80,6 +80,8 @@ import com.bitchat.android.mosh.UpdateCopy
 /** What the phone's own settings say, read again on coming back to MoshGrid and every 3 s while it's open. */
 private fun phoneFacts(context: Context) = Notices.Facts(
     canNotify = HelpNotifier.canAlert(context),
+    bluetoothAllowed = com.bitchat.android.mosh.Allowed.bluetooth(context),
+    locationAllowed = com.bitchat.android.mosh.Allowed.location(context),
     bluetoothOn = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter?.isEnabled != false,
     locationOn = (context.getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager)
         ?.let { androidx.core.location.LocationManagerCompat.isLocationEnabled(it) } != false,
@@ -120,7 +122,7 @@ internal fun openSettingFor(context: Context, id: Notices.Id) {
         Notices.Id.LOCATION_OFF -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
         Notices.Id.FULL_SCREEN_OFF -> TakeOver.fullScreenSettings(context)
         Notices.Id.BATTERY -> return KeepRunning.askBattery(context)
-        Notices.Id.BACKGROUND_OFF, Notices.Id.UNUSED_APP -> return KeepRunning.openAppSettings(context)
+        Notices.Id.NOT_ALLOWED, Notices.Id.BACKGROUND_OFF, Notices.Id.UNUSED_APP -> return KeepRunning.openAppSettings(context)
         else -> return
     }
     runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
@@ -138,7 +140,7 @@ private fun iconOf(id: Notices.Id): ImageVector = when (id) {
     Notices.Id.UPDATE -> Icons.Outlined.SystemUpdate
     Notices.Id.NOTIFICATIONS_OFF -> Icons.Outlined.NotificationsOff
     Notices.Id.BLUETOOTH_OFF -> Icons.Outlined.BluetoothDisabled
-    Notices.Id.LOCATION_OFF -> Icons.Outlined.LocationOff
+    Notices.Id.NOT_ALLOWED, Notices.Id.LOCATION_OFF -> Icons.Outlined.LocationOff
     Notices.Id.FULL_SCREEN_OFF -> Icons.Outlined.Fullscreen
     Notices.Id.BACKGROUND_OFF, Notices.Id.BATTERY, Notices.Id.UNUSED_APP -> Icons.Outlined.BatteryAlert
 }

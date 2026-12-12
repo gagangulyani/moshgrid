@@ -76,6 +76,11 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getStringSet(KEY_BROADCAST_UNTICKED, emptySet())?.toSet() ?: emptySet()
         set(v) = prefs.edit().putStringSet(KEY_BROADCAST_UNTICKED, v).apply()
 
+    /** The one question about battery and Do Not Disturb was shown (after the first friend). */
+    var readyAsked: Boolean
+        get() = prefs.getBoolean("ready_asked", false)
+        set(v) = prefs.edit().putBoolean("ready_asked", v).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()
