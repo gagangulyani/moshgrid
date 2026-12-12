@@ -80,7 +80,7 @@ internal fun rememberAllow(onAnswer: () -> Unit = {}): (List<String>) -> Unit {
 /** Something asked for is still refused. The approximate place doesn't count as a yes to the precise one. */
 internal fun stillMissing(answers: Map<String, Boolean>): Boolean {
     val goal = if (android.Manifest.permission.ACCESS_FINE_LOCATION in answers) answers - android.Manifest.permission.ACCESS_COARSE_LOCATION else answers
-    return goal.isNotEmpty() && goal.values.none { it }
+    return goal.values.any { !it }
 }
 
 /** Nobody answers a question faster than this; slow phones need most of it to say no by themselves. */

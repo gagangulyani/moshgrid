@@ -14,20 +14,34 @@ class NameBookTest {
         override fun clear() = saved.clear()
     }, { now })
 
-    @Test fun friends_hear_a_new_name_until_it_went_out_once() {
+    private val both = listOf("ben", "jo")
+
+    @Test fun friends_hear_a_new_name_again_each_day_for_two_weeks() {
         val b = book()
-        assertEquals(emptyList<String>(), b.due("Sam", listOf("ben", "jo")))   // they have it from the invite
-        assertEquals(listOf("ben", "jo"), b.due("Sammy", listOf("ben", "jo")))
-        b.told("ben", "Sammy")
-        assertEquals(emptyList<String>(), b.due("Sammy", listOf("ben", "jo")))  // just tried
+        assertEquals(both, b.due("Sam", both))
+        b.told("ben", "Sam")
+        assertEquals(emptyList<String>(), b.due("Sam", both))   // ben has it, jo was just tried
         now += NameBook.TRY_EVERY_MS
-        assertEquals(listOf("jo"), book().due("Sammy", listOf("ben", "jo")))
+        assertEquals(listOf("jo"), b.due("Sam", both))
+        assertEquals("a new name goes out at once", listOf("ben"), b.due("Sam | my", listOf("ben")))
+        b.told("ben", "Sam | my")
+        repeat(NameBook.SENDS - 1) {
+            assertEquals(emptyList<String>(), b.due("Sam | my", listOf("ben")))
+            now += NameBook.AGAIN_MS
+            assertEquals(listOf("ben"), book().due("Sam | my", listOf("ben")))   // also after a restart
+            b.told("ben", "Sam | my")
+        }
+        now += 30 * NameBook.AGAIN_MS
+        assertEquals(emptyList<String>(), b.due("Sam | my", listOf("ben")))
     }
 
     @Test fun an_old_note_does_not_bring_an_old_name_back() {
         val b = book()
         assertTrue(b.isNewer("ben", 900_000L)); assertFalse(b.isNewer("ben", 800_000L)); assertFalse(b.isNewer("ben", 900_000L))
-        // A clock that is ahead can't block every later name.
-        assertTrue(b.isNewer("ben", 99_000_000L)); now += 1_000; assertTrue(b.isNewer("ben", now))
+        // Their clock is an hour ahead: the newer name stays when both notes come again later.
+        val hour = 3_600_000L
+        assertTrue(b.isNewer("ben", now + hour)); assertTrue(b.isNewer("ben", now + hour + 1)); now += 1_000
+        assertFalse(b.isNewer("ben", now - 1_000 + hour))
+        assertFalse("a clock days ahead", b.isNewer("ben", now + 3 * NameBook.CLOCK_AHEAD_MS))
     }
 }

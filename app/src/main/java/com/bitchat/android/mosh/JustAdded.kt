@@ -30,6 +30,9 @@ object JustAdded {
     val added: StateFlow<Added?> = _added
 
     fun mark(noiseKeyHex: String, name: String) { _added.value = book.mark(noiseKeyHex, name, System.currentTimeMillis()) }
+    private var takenSeq = 0L
+    /** The newest one, once: a screen that starts again must not jump to Chats for it. */
+    @Synchronized fun take(): Added? = _added.value?.takeIf { it.seq > takenSeq }?.also { takenSeq = it.seq }
     fun current(): Added? = book.current(System.currentTimeMillis())
     fun dismiss() { book.dismiss(); _added.value = null }
 }

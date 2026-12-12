@@ -144,7 +144,7 @@ object MoshInvites {
 
     @Volatile private var names: NameBook? = null
 
-    /** My name changed: tell friends, each until it went out once. Only the name; they keep everything else. */
+    /** My name changed: tell friends, once a day for two weeks (see [NameBook]). Only the name; they keep everything else. */
     private fun shareName(context: Context) {
         val n = names ?: return
         val mine = myName(context)

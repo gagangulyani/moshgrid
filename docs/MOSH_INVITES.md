@@ -119,7 +119,7 @@ about 40 bits. The code stays after `#`, so the website never sees it.
 
 ## A changed name (1.8.1)
 
-Changing your name in You tells each friend once, as `FRIEND_INVITE` kind 2 (added) with the new name, over Bluetooth or
+Changing your name in You tells each friend once a day for 14 days (nothing confirms it arrived, and they may update later), as `FRIEND_INVITE` kind 2 (added) with the new name, over Bluetooth or
 the internet, encrypted like a message. It is taken only from someone who is already a friend, over their own Bluetooth
 session or signed by the internet key held for them, and only when it is newer than the last one. Versions before 1.8.1
 ignore it and keep the old name. Group member lists keep the name you had when you joined.

@@ -70,7 +70,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     var groupCompass by remember { mutableStateOf(false) }
     LaunchedEffect(groupOpen) { groupCompass = false }
     var newGroup by remember { mutableStateOf(false) }
-    LaunchedEffect(openGroup) { if (openGroup != null) { groupOpen = openGroup.first; groupInfo = false; page = null } }
     var showHelp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // "Turn off MoshGrid?" (You page, Chats ⋮ menu, or the service notification's Turn off).
     var turnOffAsk by remember { mutableStateOf(false) }
@@ -95,21 +94,29 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         profileOpen = null; safetyFor = null
         chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat()
     }
-    val goPeople = { closeOverlays(); tab = HomeTab.FRIENDS }
+    // The same, and a socials card someone left open. Not for opening a card itself.
+    val closeAll = { closeOverlays(); com.bitchat.android.mosh.MoshSocials.closeOpened() }
+    LaunchedEffect(openGroup) { if (openGroup != null) { closeAll(); groupOpen = openGroup.first } }
+    val goPeople = { closeAll(); tab = HomeTab.FRIENDS }
     LaunchedEffect(openFriends) { if (openFriends != null) goPeople() }
     // After I add someone (1.7.5): Chats, with them highlighted. Not on a later recomposition of an old add.
     val justAdded by com.bitchat.android.mosh.JustAdded.added.collectAsState()
-    LaunchedEffect(justAdded?.seq) { if (justAdded != null) { closeOverlays(); tab = HomeTab.CHATS } }
+    LaunchedEffect(justAdded?.seq) { 
+        val new = com.bitchat.android.mosh.JustAdded.take() ?: return@LaunchedEffect
+        // Added from inside their own chat: that is already the right place.
+        val open = chatViewModel.privateChatSheetPeer.value
+        if (open == null || MoshRuntime.friendFor(open)?.noiseKeyHex != new.noiseKeyHex) { closeOverlays(); tab = HomeTab.CHATS }
+    }
     val openCode by PeopleRequests.openFriendCode.collectAsState()
-    LaunchedEffect(openCode) { PeopleRequests.take()?.let { scan -> tab = HomeTab.FRIENDS; codeScan = scan; page = Page.FRIEND_CODE } }
+    LaunchedEffect(openCode) { PeopleRequests.take()?.let { scan -> closeAll(); tab = HomeTab.FRIENDS; codeScan = scan; page = Page.FRIEND_CODE } }
     // Friend to focus on Find, from a tapped Help notification. Cleared when Find is opened by hand.
     var findFocus by remember { mutableStateOf(openFind?.first?.takeIf { it != com.bitchat.android.mosh.HelpNotifier.OPEN_MY_ALERT }) }
     val findView = remember { mutableStateOf(FindView.COMPASS) }
     // Bumped whenever a banner asks Find to open on someone, so Find refocuses even if already open.
     var findRequest by remember { mutableStateOf(0) }
     LaunchedEffect(openFind) {
-        if (openFind?.first == com.bitchat.android.mosh.HelpNotifier.OPEN_MY_ALERT) { closeOverlays(); showHelp = true }
-        else if (openFind != null) { closeOverlays(); findFocus = openFind.first; tab = HomeTab.FIND }
+        if (openFind?.first == com.bitchat.android.mosh.HelpNotifier.OPEN_MY_ALERT) { closeAll(); showHelp = true }
+        else if (openFind != null) { closeAll(); findFocus = openFind.first; tab = HomeTab.FIND }
     }
     var findMeeting by remember { mutableStateOf(false) }
     // The app icon shortcut and socials links (https://moshgrid.vercel.app/s#…) open Swap socials.
@@ -123,7 +130,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(alertRequest) {
         if (alertRequest == 0L) return@LaunchedEffect
         com.bitchat.android.mosh.AlertShortcut.taken()
-        closeOverlays(); showHelp = true
+        closeAll(); showHelp = true
     }
     val help by MoshRuntime.store.activeHelp.collectAsState()
     // Banners closed with their X. They come back when they change (a newer alert, another version), and the bell lists them.

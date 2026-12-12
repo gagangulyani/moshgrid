@@ -105,7 +105,8 @@ fun HelpScreen(onClose: () -> Unit) {
         AlertBeforePage(friends, alertPlace(locationOn, fix?.let { System.currentTimeMillis() - it.takenAtMs }), locationOn,
             left.takeIf { holding }, { ring.value }, onHold = { holding = it }, onLocation = { openLocationSettings(context) }, onClose = onClose,
             internetOnly = internetOnly, onInternetOnly = {
-                if (internetOnly == NOT_ALLOWED_LINE) allow(com.bitchat.android.mosh.Allowed.BLUETOOTH + com.bitchat.android.mosh.Allowed.LOCATION)
+                if (internetOnly == NOT_ALLOWED_LINE) allow(com.bitchat.android.mosh.Allowed.BLUETOOTH +
+                    com.bitchat.android.mosh.Allowed.LOCATION.takeIf { !com.bitchat.android.mosh.Allowed.location(context) }.orEmpty())
                 else if (internetOnly == NO_PRECISE_LINE) allow(com.bitchat.android.mosh.Allowed.LOCATION)
                 else openSettingFor(context, com.bitchat.android.mosh.Notices.Id.BLUETOOTH_OFF)
             })
@@ -312,7 +313,9 @@ private fun ComingWay(peerID: String) {
     if (!MoshRuntime.isInitialised) return
     val me = MoshRuntime.myLocation.collectAsState().value ?: return
     val them = MoshRuntime.store.locations.collectAsState().value[peerID] ?: return
-    if (System.currentTimeMillis() - them.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS)
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
+    if (now - them.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS)
         WayLine(me, them, rememberHeadingState(), MaterialTheme.colorScheme.onSurface)
 }
 

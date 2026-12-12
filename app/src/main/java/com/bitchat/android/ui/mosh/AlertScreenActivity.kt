@@ -195,7 +195,7 @@ class AlertScreenActivity : ComponentActivity() {
         // Locked: who, not the note or where (same as the lock-screen notification).
         val place = if (unknown) null else com.bitchat.android.mosh.LocationUpdate(alert.lat, alert.lon, alert.accuracyM, alert.raisedAtMs, 0)
         AskPage("$name needs help", if (locked) "Unlock to see where they are" else if (unknown) "No place sent"
-            else if (mins < 1) null else "This place is $mins min old",
+            else if (mins < 2) null else "Last heard from $mins min ago",
             note = if (locked) null else alert.note.takeIf { it.isNotBlank() }?.let { "Look for: $it" },
             picture = { if (!locked && here != null && place != null) ComingPicture(name, peer, here, place, false, heading, it, wedge = Color(0xFF5A0D12)) else AlertPicture(name, peer, it) }) {
             val seeWhere = {
