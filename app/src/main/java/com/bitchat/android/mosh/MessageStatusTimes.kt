@@ -20,6 +20,9 @@ object MessageStatusTimes {
     private val times = ConcurrentHashMap<String, Times>()
     private const val MAX = 2_000
 
+    /** Bluetooth photos and voice notes are marked Delivered to "mesh" once fully sent; nobody has confirmed them. */
+    private const val SENT_NOT_CONFIRMED = "mesh"
+
     /** Called once per message id, on its first Delivered, PartiallyDelivered or Read. */
     @Volatile var onConfirmed: ((String) -> Unit)? = null
 
@@ -28,7 +31,7 @@ object MessageStatusTimes {
         val t = times.getOrPut(id) { Times() }
         val firstConfirmation = t.deliveredAt == null && t.readAt == null
         when (status) {
-            is DeliveryStatus.Delivered -> if (t.deliveredAt == null) t.deliveredAt = status.at.time.takeIf { it > 0 } ?: nowMs
+            is DeliveryStatus.Delivered -> if (t.deliveredAt == null && status.to != SENT_NOT_CONFIRMED) t.deliveredAt = status.at.time.takeIf { it > 0 } ?: nowMs
             is DeliveryStatus.PartiallyDelivered -> if (t.deliveredAt == null) t.deliveredAt = nowMs
             is DeliveryStatus.Read -> { if (t.readAt == null) t.readAt = status.at.time.takeIf { it > 0 } ?: nowMs }
             else -> Unit
@@ -38,11 +41,17 @@ object MessageStatusTimes {
         if (firstConfirmation && confirming) runCatching { onConfirmed?.invoke(id) }
     }
 
-    /** [stored] is the message's saved status: after a restart it is all that is left. */
-    fun steps(id: String, sentAtMs: Long, stored: DeliveryStatus? = null): List<StatusStep> {
+    /**
+     * [stored] is the message's saved status: after a restart it is all that is left.
+     * [receiptsOn] false (Read receipts switched off): "Seen" shows as reached, like the ticks.
+     */
+    fun steps(id: String, sentAtMs: Long, stored: DeliveryStatus? = null, receiptsOn: Boolean = true): List<StatusStep> {
         val t = times[id]
-        val readAt = t?.readAt ?: (stored as? DeliveryStatus.Read)?.at?.time
-        val deliveredAt = t?.deliveredAt ?: (stored as? DeliveryStatus.Delivered)?.at?.time
+        val seenAt = t?.readAt ?: (stored as? DeliveryStatus.Read)?.at?.time
+        val readAt = seenAt.takeIf { receiptsOn }
+        val deliveredAt = t?.deliveredAt
+            ?: (stored as? DeliveryStatus.Delivered)?.takeIf { it.to != SENT_NOT_CONFIRMED }?.at?.time
+            ?: seenAt.takeIf { !receiptsOn }
         return listOfNotNull(
             readAt?.let { StatusStep("Seen", it) },
             deliveredAt?.let { StatusStep("Reached their phone", it) },

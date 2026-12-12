@@ -35,8 +35,9 @@ private fun hhmm(ms: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).form
 fun MessageInfo(message: BitchatMessage, name: String) {
     val cs = MaterialTheme.colorScheme
     val failed = message.deliveryStatus is DeliveryStatus.Failed
+    val receiptsOn = !com.bitchat.android.mosh.MoshRuntime.isInitialised || com.bitchat.android.mosh.MoshRuntime.prefs.readReceipts
     Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MessageStatusTimes.steps(message.id, message.timestamp.time, message.deliveryStatus).forEach { step ->
+        MessageStatusTimes.steps(message.id, message.timestamp.time, message.deliveryStatus, receiptsOn).forEach { step ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val label = when {
                     step.label == "Reached their phone" -> "Reached $name's phone"

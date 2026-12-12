@@ -34,6 +34,22 @@ class MessageStatusTimesTest {
         assertEquals(listOf(StatusStep("Reached their phone", 100), StatusStep("Sent", 50)), reached)
     }
 
+    @Test fun read_receipts_off_never_says_seen() {
+        val saved = MessageStatusTimes.steps("m5", sentAtMs = 50, stored = DeliveryStatus.Read("p", Date(200)), receiptsOn = false)
+        assertEquals(listOf(StatusStep("Reached their phone", 200), StatusStep("Sent", 50)), saved)
+        MessageStatusTimes.record("m6", DeliveryStatus.Delivered("p", Date(100)), nowMs = 100)
+        MessageStatusTimes.record("m6", DeliveryStatus.Read("p", Date(200)), nowMs = 200)
+        val live = MessageStatusTimes.steps("m6", sentAtMs = 50, receiptsOn = false)
+        assertEquals(listOf(StatusStep("Reached their phone", 100), StatusStep("Sent", 50)), live)
+    }
+
+    @Test fun a_photo_sent_over_bluetooth_is_not_called_reached() {
+        val sent = DeliveryStatus.Delivered("mesh", Date(100))
+        assertEquals(listOf("Sent"), MessageStatusTimes.steps("m7", 50, stored = sent).map { it.label })
+        MessageStatusTimes.record("m7", sent, nowMs = 100)
+        assertEquals(listOf("Sent"), MessageStatusTimes.steps("m7", 50).map { it.label })
+    }
+
     @Test fun onConfirmed_fires_once_on_first_delivered() {
         val got = mutableListOf<String>()
         MessageStatusTimes.onConfirmed = { got += it }
