@@ -2440,6 +2440,37 @@ def sc_retry_after_reconnect(r: Run):
         a.bluetooth(True)
 
 
+def sc_bluetooth_rejoin(r: Run):
+    """1.8: A leaves Bluetooth range for 15 s, so B drops their session while A keeps its own. Back in range, with the
+    relay connected but silent, A's message must still arrive over Bluetooth soon (it took 27-75 s before)."""
+    a, b = r.a, r.b
+
+    def order():
+        return a.hook("route_state", peer=b.peer_id).get("order", [])
+    if not wait(lambda: order()[:1] == ["BLUETOOTH"], 120, 5):
+        r.skip("bluetooth rejoin", f"no Bluetooth link between these devices: {order()}")
+        return
+    r.relay.stop()
+    r.relay.start(no_ok=True)
+    try:
+        for i in (1, 2):
+            a.bluetooth(False)
+            time.sleep(15)  # longer than the 10 s grace after which B drops the session
+            a.bluetooth(True)
+            r.check(f"drop {i}: B is back on Bluetooth", wait(lambda: order()[:1] == ["BLUETOOTH"], 120, 2), order())
+            text = f"e2erejoin{i}{run_token()}"
+            open_chat(a, b)
+            a.tap("Message"); a.type_text(text); time.sleep(0.5); a.tap("Send")
+            sent_at = time.time()
+            a.sh("input keyevent 4")
+            r.check(f"drop {i}: B gets the message within 15 s of rejoining",
+                    wait(lambda: b.hook("dm_has", contains=text).get("has") is True, 15, 1), f"{time.time() - sent_at:.0f} s")
+            r.check(f"drop {i}: it arrives once", b.hook("dm_has", contains=text).get("count") == 1)
+    finally:
+        r.relay.stop()
+        r.relay.start()
+
+
 def sc_internet_not_answering(r: Run):
     """1.8: the relay stays connected but never answers. While A still thinks the internet works, a message to B
     (in Bluetooth range) goes over Bluetooth first and arrives within ~10 s (W1.1 path rule). Then the Network
@@ -2692,6 +2723,7 @@ SCENARIOS = {
     "find_ring_again": sc_find_ring_again,
     "delete_before_message": sc_delete_before_message,
     "internet_not_answering": sc_internet_not_answering,
+    "bluetooth_rejoin": sc_bluetooth_rejoin,
     "turn_off_stays_off": sc_turn_off_stays_off,
     "at_a_gig": sc_at_a_gig,
     "wake_on_contact": sc_wake_on_contact,
@@ -2813,7 +2845,7 @@ AREAS = [
       "find_ring_again"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
-      "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering"]),
+      "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering", "bluetooth_rejoin"]),
     (("MessageInfo",), ["message_status", "send_again_no_duplicate"]),
     (("BitchatBottomSheet", "MessageActions"), ["sheet_over_keyboard"]),
     (("MessageDeletes", "DeleteOutbox", "DeleteStore", "DeletedMessage", "MessageDelete", "ConversationRepository"),
