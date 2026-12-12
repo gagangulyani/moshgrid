@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -196,3 +200,22 @@ fun amberText(): androidx.compose.ui.graphics.Color =
 /** A bright identity colour made readable on [background]: on a light surface it is darkened. */
 fun readableOn(background: androidx.compose.ui.graphics.Color, color: androidx.compose.ui.graphics.Color): androidx.compose.ui.graphics.Color =
     if (background.luminance() > 0.5f) androidx.compose.ui.graphics.lerp(color, androidx.compose.ui.graphics.Color.Black, 0.5f) else color
+
+/** Lists get a search box only when they are too long to look through. */
+internal const val SEARCH_FROM = 10
+
+@Composable
+internal fun MoshSearch(hint: String, query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MoshShapes.Pill).background(cs.surface).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.Outlined.Search, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            if (query.isEmpty()) Text(hint, color = cs.onSurfaceVariant, fontSize = 16.sp)
+            androidx.compose.foundation.text.BasicTextField(query, onQuery, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = cs.onSurface, fontSize = 16.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(cs.primary),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint })
+        }
+    }
+}

@@ -34,6 +34,24 @@ class FriendStateStoreTest {
     }
 
     @Test
+    fun a_meeting_point_ends_after_twelve_hours_and_late_copies_do_not_bring_it_back() {
+        now = 1_000; store.apply("a", mp("one", 1_000))
+        now = 1_000 + FriendStateStore.MEETING_MS; store.expireMeeting()
+        assertEquals("one", store.meetingPoint.value?.pointId)
+        now += 1; store.expireMeeting()
+        assertNull(store.meetingPoint.value)
+        store.apply("a", mp("one", 1_000)); assertNull(store.meetingPoint.value)
+    }
+
+    @Test
+    fun hiding_a_friends_meeting_point_is_for_me_only_and_the_next_one_still_shows() {
+        now = 5_000; store.apply("a", mp("one", 1_000)); store.hideMeeting()
+        assertNull(store.meetingPoint.value); assertNull(store.ownLatestMeeting)
+        store.apply("a", mp("one", 1_000)); assertNull(store.meetingPoint.value)
+        store.apply("a", mp("two", 2_000)); assertEquals("a", store.meetingPoint.value?.setBy)
+    }
+
+    @Test
     fun help_cancel_removes_alert_only_if_ids_match() {
         store.apply("a", HelpAlert("h1", 0.1, 0.2, 5f, "", 1_000))
         store.apply("a", HelpCancel("other", 2_000))

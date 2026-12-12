@@ -921,7 +921,7 @@ def sc_add_friend_invite(r: Run):
     time.sleep(1)
     tx = p.texts()
     r.check("Friends tab: Add a friend and your friends", all(x in tx for x in ("Add a friend", "Your friends"))
-            and any(t.startswith("Help reaches") for t in tx), tx[:16])
+            and any(t.startswith("Alert reaches") for t in tx), tx[:16])
     r.check("Add a friend opens", p.tap("Add a friend"))
     time.sleep(2)
     tx = p.texts()
@@ -1503,16 +1503,16 @@ def sc_improve_sends(r: Run):
         server.wait(10)
 
 
-def open_find_on(a: Phone, b: Phone) -> bool:
-    """A: Find, List, then the Find button on B's row (the Finding page for B)."""
+def open_find_on(a: Phone, b: Phone, tell: bool = True) -> bool:
+    """A: Find, List, then B's row (the Finding page for B). [tell]: then "Tell B I'm coming", which is what asks B to
+    stay put (1.8.1). Both test phones can be at the same spot, where the button gives way to "look up": then by hook."""
     a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List"); time.sleep(1.5)
-    nodes = a.nodes()
-    y = next(((bx[1] + bx[3]) // 2 for t, bx, _ in nodes if t == b.name or t.startswith(b.name + " ")), None)
-    finds = [bx for t, bx, _ in nodes if t == "Find"]
-    if y is None or not finds:
+    row = next((bx for t, bx, _ in a.nodes() if t == b.name), None)
+    if row is None:
         return False
-    hit = min(finds, key=lambda bx: abs((bx[1] + bx[3]) // 2 - y))
-    a.sh(f"input tap {(hit[0] + hit[2]) // 2} {(hit[1] + hit[3]) // 2}"); time.sleep(3)
+    a.tap_bounds(row); time.sleep(3)
+    if tell and not (f"Tell {b.name} I'm coming" in a.texts() and a.tap(f"Tell {b.name} I'm coming")):
+        a.hook("session_start", peer=b.peer_id)
     return True
 
 
@@ -1544,11 +1544,15 @@ def sc_friend_battery(r: Run):
 
 
 def sc_find_stay_put(r: Run):
-    """1.7.5: opening Find on B asks B to stay put; B says yes; A sees it; B's phone sends fast until A leaves Find."""
+    """1.8.1: "Tell B I'm coming" (not opening Find) asks B to stay put; B says yes; A sees it; B's phone sends fast until A leaves Find."""
     a, b = r.a, r.b
     _internet_only(r, True)
     try:
-        r.check("A opens Find on B", open_find_on(a, b))
+        r.check("A looks at B's compass", open_find_on(a, b, tell=False))
+        time.sleep(15)
+        r.check("looking alone tells B nothing", f"{a.name} is coming to find you" not in b.sh("dumpsys notification --noredact")
+                and not a.hook("session_state", peer=b.peer_id).get("finding"))
+        r.check("A tells B", open_find_on(a, b))
         r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
         b.hook("session_answer", peer=a.peer_id, stay="true")
         r.check("B is staying put", b.hook("session_state").get("being_found") is True, b.hook("session_state"))
@@ -1961,13 +1965,13 @@ def sc_announcement(r: Run):
 
 
 def open_broadcast(p: Phone) -> bool:
-    """Friends tab, then the "Broadcast to friends" row (below the crew list, so scroll to it). Stays if already open."""
+    """Friends tab, then the "Message everyone" row (below the crew list, so scroll to it). Stays if already open."""
     tx = p.texts()
     if "Broadcast" in tx and "Change" in tx:
         return True
     p.launch(); p.tab("Friends"); time.sleep(2)
     for _ in range(4):
-        if p.tap("Broadcast to friends"):
+        if p.tap("Message everyone"):
             time.sleep(2)
             return "Broadcast" in p.texts()
         p.sh("input swipe 540 1600 540 700 300"); time.sleep(1)
@@ -2034,14 +2038,14 @@ def same_bubble(nodes: list[tuple[str, list[int]]], text: str, other: str, other
 
 
 def sc_message_friends(r: Run):
-    """1.7 Broadcast (People > Broadcast to friends): one friend gets a plain message, everyone gets "Broadcast to N friends"."""
+    """1.7 Broadcast (Friends > Message everyone): one friend gets a plain message, everyone gets "Broadcast to N friends"."""
     a, b = r.a, r.b
     tok = run_token()
     only, to_all = f"e2eonlyben{tok}", f"e2etoall{tok}"
     # Synthetic friends (made-up names, synthetic coordinates) so A has more than one friend to pick from.
     a.hook("mosh_demo", lat="0.5", lon="0.25")
     time.sleep(2)
-    r.check("People shows Broadcast to friends, which opens Broadcast", open_broadcast(a), a.texts()[:16])
+    r.check("Friends shows Message everyone, which opens Broadcast", open_broadcast(a), a.texts()[:16])
     r.check("Broadcast says how many friends it goes to", any(re.match(r"To \d+ of \d+ friends", t) for t in a.texts()), a.texts()[:12])
     n = pick_on_broadcast(a, [b.name])
     tx = a.texts()

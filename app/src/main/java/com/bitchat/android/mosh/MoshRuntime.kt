@@ -122,7 +122,9 @@ object MoshRuntime {
             else {
                 // The notifier acts on what the store decided: a replayed, late or cancelled alert never rings.
                 if (p is HelpAlert) MoshRings.onHelpFrom(app, from)
+                val metBefore = store.latestMeeting
                 val change = store.apply(from, p)
+                if (p is MeetingPoint) store.latestMeeting?.takeIf { it != metBefore }?.let { MeetingNotifier.onChange(app, from, it) }
                 HelpNotifier.onChange(app, from, change, store.activeHelp.value[from])
                 onReceived?.invoke(app, from, p)
             }

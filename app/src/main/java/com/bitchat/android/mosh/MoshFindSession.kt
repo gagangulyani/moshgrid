@@ -22,8 +22,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Searches at runtime (1.7.5, [FindSession], rules in [FindSessionBook]). Opening Find on a friend asks
- * them to stay put; if they say yes, their phone sends me its location every few seconds for at most 15
+ * Searches at runtime (1.7.5, [FindSession], rules in [FindSessionBook]). "Tell Jo I'm coming" asks them to stay
+ * put (1.8.1: looking at the compass alone tells nobody); if they say yes, their phone sends me its location every few seconds for at most 15
  * minutes, and stops at Found, Stop, or 15 minutes. Friends only (mutual).
  * 1.8: the search no longer ends when I leave the Finding page; an ongoing "Finding Jo" notification has Stop.
  * The ask goes again with a fresh time until their phone says it got it ([FindSession.RECEIVED]) or answers.
@@ -40,7 +40,7 @@ object MoshFindSession {
 
     // As the seeker.
 
-    /** The Finding page opened on [peer]: ask them to stay put (once per search) and speed up my own fixes. */
+    /** "Tell Jo I'm coming" on the Finding page: ask them to stay put (once per search) and speed up my own fixes. */
     @Synchronized fun startSeeking(peer: String) {
         if (!MoshRuntime.isInitialised || MoshRuntime.friends.status(peer) != FriendStatus.FRIEND) return
         // They asked for help: "See where" must not make their phone ring. They may be hiding, or too hurt to answer.
@@ -193,6 +193,10 @@ object MoshFindSession {
 
     /** [from]'s ask still waiting for my answer, for the ringing screen. */
     fun pendingAsk(from: String): String? = book.pendingAsk(from)
+
+    /** Whether "Tell Jo I'm coming" makes sense: not while they need help, nor while they are coming to me. */
+    fun canTell(peer: String): Boolean = MoshRuntime.isInitialised && MoshRuntime.friends.status(peer) == FriendStatus.FRIEND &&
+        !MoshRuntime.store.activeHelp.value.containsKey(peer) && !book.isFindingMe(peer)
 
     /** I'm staying put for [from] right now. */
     fun isFindingMe(from: String): Boolean = book.isFindingMe(from)

@@ -612,6 +612,11 @@ object TestHookDriver {
                     .put("session", m?.sessionId ?: "")
                     .put("pending_ask", peer?.let { com.bitchat.android.mosh.MoshFindSession.pendingAsk(it) } ?: "")
             }
+            // 1.8.1: "Tell <name> I'm coming", where the button isn't on screen (both phones at the same spot).
+            "session_start" -> {
+                com.bitchat.android.mosh.MoshFindSession.startSeeking(intent.requiredString("peer"))
+                ok("session_start")
+            }
             // 1.8: the next [count] start copies are dropped before sending (a lost first ask).
             "session_drop_starts" -> {
                 com.bitchat.android.mosh.MoshFindSession.dropStartsForTest = intent.getStringExtra("count")?.toIntOrNull() ?: 1

@@ -104,7 +104,8 @@ class FriendStateStore(
                 }
                 saveSnapshot()
             }
-            is MeetingPoint -> setMeetingRecord(p, own = false)
+            // Phones send "me" as who set it: keep the friend it came from.
+            is MeetingPoint -> setMeetingRecord(p.copy(setBy = fromPeerID), own = false)
             // Groups have their own store (MoshGroups); they never reach this one.
             is GroupRoster, is GroupMessage, is GroupReceipt, is ProfilePhoto, is FriendInvite, is Ring, is FindFlash, is FindSession, is MessageDelete -> return HelpChange.NONE
             is HelpAlert -> {
@@ -147,12 +148,30 @@ class FriendStateStore(
     fun setMeetingRecord(p: MeetingPoint, own: Boolean = true) {
         val latest = latestMeetingRecord
         if (latest != null && p.setAtMs <= latest.setAtMs) return
+        // Over already (a late copy from a relay).
+        if (clock() - p.setAtMs > MEETING_MS) return
         latestMeetingRecord = p
         latestIsOwn = own
         _meetingPoint.value = if (p.cleared) null else p
         saveSnapshot()
     }
 
+
+    /** Take the meeting point off this phone only. Copies of the same one that still arrive don't bring it back. */
+    @Synchronized
+    fun hideMeeting() {
+        val m = latestMeetingRecord ?: return
+        latestMeetingRecord = m.copy(cleared = true); latestIsOwn = false
+        _meetingPoint.value = null
+        saveSnapshot()
+    }
+
+    /** Every minute: a meeting point ends by itself after [MEETING_MS]. */
+    @Synchronized
+    fun expireMeeting() {
+        val m = _meetingPoint.value ?: return
+        if (clock() - m.setAtMs > MEETING_MS) hideMeeting()
+    }
 
     /** The current meeting point if this phone set it (for re-sending), else null. */
     val ownLatestMeeting: MeetingPoint? @Synchronized get() = latestMeetingRecord?.takeIf { latestIsOwn }
@@ -205,6 +224,8 @@ class FriendStateStore(
     }
 
     companion object {
+        /** How long a meeting point lasts: one night out. */
+        const val MEETING_MS = 12 * 3_600_000L
         const val STALE_AFTER_MS = 600_000L
         const val SILENT_AFTER_MS = 900_000L
         /** Longer than relays replay (48 h, with gift-wrap times up to 22 h early), so a replayed alert stays cancelled. */

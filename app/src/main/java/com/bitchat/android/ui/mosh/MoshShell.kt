@@ -271,9 +271,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                                         onMenu = listOf(
                                             MenuEntry("Offline maps", Icons.Outlined.Map) { page = Page.MAPS },
                                             MenuEntry("Add a friend", Icons.Outlined.PersonAdd, onClick = addFriend),
-                                            null,
-                                            MenuEntry("Network", Icons.Outlined.SignalCellularAlt) { page = Page.NETWORK },
-                                            MenuEntry("Settings", Icons.Outlined.Settings) { tab = HomeTab.YOU },
                                         ))
                                 }
                             }
@@ -281,7 +278,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                         HomeTab.FRIENDS -> PeopleScreen(
                             helpOn = ownHelpOn, onHelp = { showHelp = true }, onAddFriend = addFriend,
                             onSeeAllRequests = { page = Page.REQUESTS }, onOpenFriend = { profileOpen = it },
-                            onBroadcast = { page = Page.BROADCAST },
+                            onBroadcast = { page = Page.BROADCAST }, onLocation = { page = Page.LOCATION },
                             banners = { Column { banners() } })
                         HomeTab.SOCIALS -> ShareTab(chatViewModel, onEditLinks = { page = Page.LINKS }, onPeopleMet = { page = Page.MET })
                         HomeTab.YOU -> YouScreen(

@@ -78,7 +78,7 @@ object PeopleRequests {
 @Composable
 fun PeopleScreen(
     helpOn: Boolean, onHelp: () -> Unit, onAddFriend: () -> Unit, onSeeAllRequests: () -> Unit, onOpenFriend: (String) -> Unit,
-    onBroadcast: () -> Unit, banners: @Composable () -> Unit = {},
+    onBroadcast: () -> Unit, onLocation: () -> Unit, banners: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -88,6 +88,7 @@ fun PeopleScreen(
     var sharing by remember { mutableStateOf(MoshRuntime.prefs.shareLocation) }
     LaunchedEffect(Unit) { while (true) { delay(3_000); friends = MoshRuntime.friends.friends(); paused = MoshRuntime.prefs.pausedFriends; sharing = MoshRuntime.prefs.shareLocation } }
     val mutual = friends.count { it.status == FriendStatus.FRIEND }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
@@ -111,7 +112,7 @@ fun PeopleScreen(
             if (friends.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("No friends yet", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Find and Help only work with friends. Add your crew before the gig, while you have signal.",
+                    Text("Find and Alerts only work with friends. Add your crew before the gig, while you have signal.",
                         fontSize = 15.sp, color = cs.onSurfaceVariant)
                     val context = androidx.compose.ui.platform.LocalContext.current
                     Text("Got an invite link? Paste it", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.primary,
@@ -122,14 +123,23 @@ fun PeopleScreen(
                 item {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.Bottom) {
                         Text("Your friends", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                        Text("Help reaches $mutual of ${friends.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        Text("Alert reaches $mutual of ${friends.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold,
                             color = if (mutual < friends.size) amberText() else cs.onSurfaceVariant)
                     }
                 }
+                // The switch on the Location page, where its effect shows.
+                if (!sharing) item {
+                    Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).clickable(role = Role.Button, onClick = onLocation)
+                        .heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Your location is off for everyone", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Turn on", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.primary)
+                    }
+                }
+                if (friends.size > SEARCH_FROM) item { MoshSearch("Search friends", query, { query = it }) }
                 item {
                     Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(vertical = 4.dp)) {
                         WaitingRequests(requests, onSeeAllRequests)
-                        friends.forEach { f ->
+                        friends.filter { query.isBlank() || it.displayName.contains(query.trim(), ignoreCase = true) }.forEach { f ->
                             val waiting = f.status == FriendStatus.WAITING_FOR_THEM
                             Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open") { onOpenFriend(f.peerID) }
                                 .padding(horizontal = 14.dp, vertical = 9.dp).heightIn(min = 44.dp),
@@ -149,7 +159,7 @@ fun PeopleScreen(
                     }
                 }
                 if (mutual > 1) item {
-                    PeopleRow(Icons.Outlined.Campaign, MoshColors.Amber, "Broadcast to friends", "One message, to everyone you tick", null, onBroadcast,
+                    PeopleRow(Icons.Outlined.Campaign, MoshColors.Amber, "Message everyone", "One message, to everyone you tick", null, onBroadcast,
                         iconBg = broadcastWash())
                 }
             }

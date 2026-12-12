@@ -1,0 +1,84 @@
+package com.bitchat.android.mosh
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.bitchat.android.MainActivity
+import com.bitchat.android.R
+
+/** "Meet here" (1.8.1): what may be shown to friends, in which words. Pure. */
+object MeetHere {
+    enum class Spot { GOOD, NONE, OLD, ROUGH }
+
+    private const val MAX_AGE_MS = 2 * 60_000L
+    private const val MAX_ACCURACY_M = 50f
+
+    /** Whether my position is good enough to send people to. A wrong spot is worse than none. */
+    fun spot(me: LocationUpdate?, nowMs: Long): Spot = when {
+        me == null -> Spot.NONE
+        nowMs - me.takenAtMs > MAX_AGE_MS -> Spot.OLD
+        me.accuracyM > MAX_ACCURACY_M -> Spot.ROUGH
+        else -> Spot.GOOD
+    }
+
+    /** Who sees the spot, who doesn't and why, and until when. */
+    fun who(friends: List<String>, paused: List<String>, until: String): String =
+        "${names(friends)} will see this exact place until $until, or until you remove it." +
+            if (paused.isEmpty()) "" else " Not ${names(paused)}: you stopped sharing your location with ${if (paused.size == 1) paused[0] else "them"}."
+
+    private fun names(n: List<String>): String = when {
+        n.size == 1 -> n[0]
+        n.size <= 4 -> n.dropLast(1).joinToString(", ") + " and " + n.last()
+        else -> n.take(3).joinToString(", ") + " and ${n.size - 3} more"
+    }
+}
+
+/** A friend set a meeting point: one quiet notification. Never a ring: it can wait, an Alert can't. */
+object MeetingNotifier {
+    /** In [HelpNotifier.EXTRA_OPEN_FIND] instead of a friend: open Find on the meeting point. */
+    const val OPEN_MEETING = "__meeting__"
+    private const val CHANNEL_ID = "mosh_meeting"
+    private const val ID = 0x4A001
+    private const val EVERY_MS = 10 * 60_000L
+    private const val MAX_AGE_MS = 2 * 3_600_000L
+    private val toldAt = HashMap<String, Long>()
+
+    /** Pure rule: one per friend in ten minutes, and nothing about a spot set hours ago (a late relay). */
+    internal fun tells(p: MeetingPoint, nowMs: Long, lastToldMs: Long?): Boolean =
+        !p.cleared && nowMs - p.setAtMs <= MAX_AGE_MS && (lastToldMs == null || nowMs - lastToldMs >= EVERY_MS)
+
+    /** The meeting point changed because of [from]. */
+    fun onChange(context: Context, from: String, p: MeetingPoint) {
+        if (p.cleared) { cancel(context); return }
+        val now = System.currentTimeMillis()
+        synchronized(toldAt) { if (!tells(p, now, toldAt[from])) return; toldAt[from] = now }
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Meeting points", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "A friend set a place to meet"
+                })
+            val open = PendingIntent.getActivity(context, ID,
+                Intent(context, MainActivity::class.java).putExtra(HelpNotifier.EXTRA_OPEN_FIND, OPEN_MEETING)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val name = MoshRuntime.friends.displayName(from) ?: "A friend"
+            val n = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("$name set a place to meet")
+                .setContentText(if (p.label.isBlank()) "Tap for the way there." else "${p.label}. Tap for the way there.")
+                .setContentIntent(open).setAutoCancel(true).setSilent(true)
+                .setTimeoutAfter((p.setAtMs + FriendStateStore.MEETING_MS - now).coerceAtLeast(1_000))
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle("A friend set a place to meet").build())
+                .build()
+            try { NotificationManagerCompat.from(context).notify(ID, n) } catch (_: SecurityException) { }
+        }.onFailure { MoshMonitor.failed("notify_failed", it) }
+    }
+
+    fun cancel(context: Context) = NotificationManagerCompat.from(context).cancel(ID)
+}
