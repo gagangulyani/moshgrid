@@ -62,15 +62,4 @@ class AlertProofTest {
         assertEquals(HelpChange.NONE, s.apply("ben", alert.copy(raisedAtMs = now)))
         assertTrue(s.activeHelp.value.isEmpty())
     }
-
-    @Test fun an_alert_silent_for_a_day_goes_and_comes_back_with_their_phone() {
-        var now = 1_000L
-        val s = FriendStateStore({ now })
-        val alert = HelpAlert("a-1", 0.5, 0.25, 5f, "", now)
-        s.apply("ben", alert)
-        assertTrue(s.expireHelp().isEmpty())
-        now += FriendStateStore.HELP_SILENT_MS + 1
-        assertEquals(setOf("ben"), s.expireHelp())
-        assertEquals(HelpChange.NEW, s.apply("ben", alert.copy(raisedAtMs = now)))
-    }
 }

@@ -88,7 +88,7 @@ class HelpRepeater(
         if (alertId != null) {
             if (lastTickMs != 0L) onForMs += (now - lastTickMs).coerceIn(0L, MAX_TICK_GAP_MS)
             lastTickMs = now
-            if (onForMs >= END_AFTER_MS) { runOut(now); return }
+            if (onForMs >= END_AFTER_MS) { endWithoutOk("Timed out after 24 h. Not marked OK."); ranOut = true; return }
         }
         // Until a send has gone out over Bluetooth to someone, retry on every tick: after a restart or
         // out of range, the mesh session may come back any moment and Help should not wait 2 minutes.
@@ -123,13 +123,18 @@ class HelpRepeater(
         }
     }
 
-    /** Ended by itself: the alert's id with "stop". Phones before 1.8.1 ignore it and keep showing how old my place is. */
-    private fun runOut(now: Long) {
+    /**
+     * Ends the alert without an "I'm OK": it timed out, or MoshGrid is being turned off. Never a cancel, because
+     * 1.8.0 and older show every cancel as "is OK now". They get one last alert with [why]; 1.8.1 also gets "stop".
+     */
+    @Synchronized
+    fun endWithoutOk(why: String) {
         val id = alertId ?: return
-        alertId = null; note = ""; ranOut = true
+        note = why
+        sendNow()
+        alertId = null; note = ""
         save()
-        lastSentMs = now
-        lastRoutes = send(Ring(id, Ring.STOP, Ring.REASON_NONE, Ring.REPLY_NONE, "", now))
+        send(Ring(id, Ring.STOP, Ring.REASON_NONE, Ring.REPLY_NONE, "", clock()))
     }
 
     @Synchronized
@@ -145,12 +150,12 @@ class HelpRepeater(
     }
 
     /**
-     * Panic wipe: one last cancel so friends stop looking (best effort, the identity is about to
+     * Panic wipe: friends are told once that it ended, not that I'm OK (best effort, the identity is about to
      * go), then forget the alert, its cancel and the saved copy.
      */
     @Synchronized
     fun wipe() {
-        alertId?.let { send(HelpCancel(it, clock())) }
+        endWithoutOk("MoshGrid was erased. Not marked OK.")
         alertId = null; note = ""; cancelledId = null; cancelledAtMs = 0L
         resumeDue = false; lastRoutes = emptyMap(); lastSentAtMs = 0L; ranOut = false; onForMs = 0L
         persistence?.save(null)

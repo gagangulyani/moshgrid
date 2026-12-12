@@ -48,7 +48,7 @@ fun TurnOffDialog(onDismiss: () -> Unit) {
         icon = { Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null) },
         title = { Text(if (helpOn) "Your Alert is on" else "Turn off MoshGrid?") },
         text = {
-            Text(if (helpOn) "Turning off MoshGrid ends your Alert. Friends get one last message that it's off."
+            Text(if (helpOn) "Turning off MoshGrid ends your Alert. Friends are told it ended, not that you're OK."
                 else "Friends can't find you, and you won't get their messages or Alerts until you turn it on again.")
         },
         confirmButton = {
@@ -56,7 +56,7 @@ fun TurnOffDialog(onDismiss: () -> Unit) {
                 going = true
                 scope.launch {
                     if (helpOn) {
-                        runCatching { MoshRuntime.help.cancel() }
+                        runCatching { MoshRuntime.help.endWithoutOk("MoshGrid was turned off. Not marked OK.") }
                         // Same wait as Erase everything: the last "it's off" leaves before the radios stop.
                         kotlinx.coroutines.delay(2_000)
                     }

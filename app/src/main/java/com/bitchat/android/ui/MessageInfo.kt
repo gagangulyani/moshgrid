@@ -41,7 +41,7 @@ fun MessageInfo(message: BitchatMessage, name: String) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val label = when {
                     step.label == "Reached their phone" -> "Reached $name's phone"
-                    step.label == "Seen" -> "Seen by $name"
+                    step.label == "Read" -> "Read by $name"
                     // The time it was written; it never left the phone.
                     step.label == "Sent" && failed -> "Not sent"
                     else -> step.label

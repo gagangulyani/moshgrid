@@ -514,7 +514,7 @@ private fun StatusIcon(status: DeliveryStatus) {
         is DeliveryStatus.Sending -> Triple(Icons.Filled.Schedule, cs.onSurfaceVariant, "Waiting to send")
         is DeliveryStatus.Sent -> Triple(Icons.Filled.Done, cs.onSurfaceVariant, "Sent")
         is DeliveryStatus.Delivered -> Triple(Icons.Filled.DoneAll, cs.onSurfaceVariant, "Delivered")
-        is DeliveryStatus.Read -> Triple(Icons.Filled.DoneAll, cs.primary, "Seen")   // same green as in the chat
+        is DeliveryStatus.Read -> Triple(Icons.Filled.DoneAll, cs.primary, "Read")   // same green as in the chat
         is DeliveryStatus.Failed -> Triple(Icons.Filled.ErrorOutline, cs.error, "Not sent")
         else -> Triple(Icons.Filled.Done, cs.onSurfaceVariant, "Sent")
     }

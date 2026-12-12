@@ -16,7 +16,7 @@ class MessageStatusTimesTest {
         MessageStatusTimes.record("m1", DeliveryStatus.Delivered("p", Date(100)), nowMs = 100, via = Via.MESH)
         MessageStatusTimes.record("m1", DeliveryStatus.Read("p", Date(200)), nowMs = 200)
         val steps = MessageStatusTimes.steps("m1", sentAtMs = 50)
-        assertEquals(listOf("Seen", "Reached their phone", "Sent"), steps.map { it.label })
+        assertEquals(listOf("Read", "Reached their phone", "Sent"), steps.map { it.label })
         assertEquals(listOf(200L, 100L, 50L), steps.map { it.atMs })
         assertEquals(Via.MESH, MessageStatusTimes.via("m1"))
     }
@@ -29,7 +29,7 @@ class MessageStatusTimesTest {
 
     @Test fun after_a_restart_the_saved_status_still_shows() {
         val seen = MessageStatusTimes.steps("m3", sentAtMs = 50, stored = DeliveryStatus.Read("p", Date(200)))
-        assertEquals(listOf(StatusStep("Seen", 200), StatusStep("Sent", 50)), seen)
+        assertEquals(listOf(StatusStep("Read", 200), StatusStep("Sent", 50)), seen)
         val reached = MessageStatusTimes.steps("m4", sentAtMs = 50, stored = DeliveryStatus.Delivered("p", Date(100)))
         assertEquals(listOf(StatusStep("Reached their phone", 100), StatusStep("Sent", 50)), reached)
     }

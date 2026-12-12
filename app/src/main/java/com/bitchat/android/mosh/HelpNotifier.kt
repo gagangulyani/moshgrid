@@ -112,22 +112,19 @@ object HelpNotifier {
         show(context, fromPeerID, alert, ring = false, silent = true)
     }
 
-    /** They stopped it. That could also be MoshGrid being turned off, so it doesn't say they're fine. */
+    /** They stopped it. On 1.8.0 that could also be MoshGrid being turned off, so it doesn't say they're fine. */
     private fun showOk(context: Context, fromPeerID: String) {
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
         calm(context, notificationId(fromPeerID), "$name stopped their alert", "You can stop looking. Message them if you're not sure.", fromPeerID)
     }
 
-    /** A friend's alert ended without them: it ran out after a day ([heard]), or nothing came from their phone for a day. */
+    /** A friend's alert timed out after a day, or they turned MoshGrid off with it on. */
     @Synchronized
-    fun ranOut(context: Context, fromPeerID: String, heard: Boolean) {
+    fun endedWithoutOk(context: Context, fromPeerID: String) {
         rings.remove(fromPeerID)
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
-        val nm = NotificationManagerCompat.from(context)
-        nm.cancel(notificationId(fromPeerID))
-        calm(context, notificationId(fromPeerID), "$name's alert has timed out",
-            if (heard) "It was on for a day. That doesn't mean they're OK." else "Nothing came from their phone for a day. That doesn't mean they're OK.",
-            fromPeerID, keep = true)
+        NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID))
+        calm(context, notificationId(fromPeerID), "$name's alert has ended", "They didn't say they're OK. Check on them.", fromPeerID, keep = true)
     }
 
     enum class Mine { STILL_NEED, RAN_OUT }
@@ -149,7 +146,7 @@ object HelpNotifier {
     private fun calm(context: Context, id: Int, title: String, line: String, open: String, keep: Boolean = false) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm?.createNotificationChannel(NotificationChannel(OK_CHANNEL_ID, "When an alert ends", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "An alert was stopped or timed out"
+            description = "An alert was stopped or ended"
             setSound(null, null)
         })
         val n = NotificationCompat.Builder(context, OK_CHANNEL_ID)

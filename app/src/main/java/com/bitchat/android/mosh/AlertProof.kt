@@ -37,7 +37,7 @@ object AlertProof {
     /** "On the way" stays, with when they first said it; a late "reached" never takes it back. */
     fun merge(old: AlertSaid?, new: AlertSaid): AlertSaid = if (old?.answer == AlertAnswer.COMING) old else new
 
-    /** True when [r] was about an alert (mine, or one of theirs that ran out), so it is not a ring. */
+    /** True when [r] was about an alert (mine, or one of theirs that ended), so it is not a ring. */
     @Synchronized
     fun onReceived(context: Context, from: String, r: Ring): Boolean {
         if (r.groupId.isNotEmpty() || MoshRuntime.friends.status(from) != FriendStatus.FRIEND) return false
@@ -49,7 +49,7 @@ object AlertProof {
             return true
         }
         if (r.kind == Ring.STOP && MoshRuntime.store.endHelp(from, r.ringId)) {
-            HelpNotifier.ranOut(context, from, heard = true)
+            HelpNotifier.endedWithoutOk(context, from)
             return true
         }
         return false
@@ -91,14 +91,13 @@ object AlertProof {
         return true
     }
 
-    /** With each tick: ask once after an hour, say when my alert ran out, and let go of alerts nobody repeats any more. */
+    /** With each tick: ask once after an hour, and say when my alert ran out. */
     fun tick(context: Context) {
         HelpNotifier.showMine(context, when {
             MoshRuntime.help.takeRanOut() -> HelpNotifier.Mine.RAN_OUT
             MoshRuntime.help.stillNeedDue -> HelpNotifier.Mine.STILL_NEED
             else -> null
         })
-        MoshRuntime.store.expireHelp().forEach { HelpNotifier.ranOut(context, it, heard = false) }
     }
 
     @Synchronized

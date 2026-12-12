@@ -1098,19 +1098,19 @@ def sc_message_status(r: Run):
     open_chat(a, b)
     a.tap("Message"); a.type_text("e2e_status"); time.sleep(1); a.tap("Send"); time.sleep(8)
     # The tick icon carries "Delivered" for screen readers (content-desc); a visible word would be text=.
-    shown = [n for _, _, n in a.nodes() if re.search(r' text="(Delivered|Sent|Seen)"', n)]
+    shown = [n for _, _, n in a.nodes() if re.search(r' text="(Delivered|Sent|Read)"', n)]
     r.check("no status word under the bubble", not shown, shown[:3])
     r.check("delivered message has no status line", not any(t in a.texts() for t in
             ("Not delivered yet · still trying", "Not sent · Tap to try again")))
     r.check("tap my message", a.tap("e2e_status", starts=True))
     time.sleep(1.5)
     tx = a.texts()
-    r.check("a tap opens no pop-up", "Sent" not in tx and not any("phone" in t or "Seen by" in t for t in tx), tx[-14:])
+    r.check("a tap opens no pop-up", "Sent" not in tx and not any("phone" in t or "Read by" in t for t in tx), tx[-14:])
     r.check("long-press opens the actions", a.long_press("e2e_status"))
     time.sleep(1.5)
     r.check("no Try again on a sent message", "Try again" not in a.texts())
     a.tap("Message info")
-    steps = lambda: (lambda tx: tx if "Sent" in tx and any("phone" in t or "Seen by" in t for t in tx) else None)(a.texts())
+    steps = lambda: (lambda tx: tx if "Sent" in tx and any("phone" in t or "Read by" in t for t in tx) else None)(a.texts())
     ok = wait(steps, 10)
     if not ok:
         a.sh("screencap -p /sdcard/mosh_info.png"); subprocess.run(["adb", "-s", a.serial, "pull", "/sdcard/mosh_info.png", os.environ.get("MOSH_E2E_OUT", "/sdcard/..") + "/message_info_fail.png"], capture_output=True)
@@ -1380,10 +1380,10 @@ def sc_unread_counts(r: Run):
                 if f"Remove {a.name}" in texts:   # landed on their profile, not the chat
                     b.tap("Message"); time.sleep(2); texts = b.texts()
                     b.sh("input keyevent 4")
-                ok = any(t == "Seen" for t in texts)
+                ok = any(t == "Read" for t in texts)
                 b.sh("input keyevent 4")
                 return ok
-            r.check(f"{label}: B sees Seen", wait(seen_on_b, 90, 10))
+            r.check(f"{label}: B sees Read", wait(seen_on_b, 90, 10))
             # While A sits on Chats (app open), a new message counts too.
             _chat_send(b, a, f"u3{int(internet)}")
             r.check(f"{label}: a message while on Chats shows 1 unread", wait(lambda: _unread_badge(a, b.name) == "1", 90, 5),

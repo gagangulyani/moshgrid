@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Phone
 import android.content.Intent
@@ -54,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -74,10 +76,11 @@ fun HelpScreen(onClose: () -> Unit) {
     var left by remember { mutableIntStateOf(HOLD_SECONDS) }
     var active by remember { mutableStateOf(MoshRuntime.help.activeAlertId != null) }
     val ring = remember { Animatable(0f) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     LaunchedEffect(holding) {
         left = HOLD_SECONDS
-        while (holding && left > 0) { delay(1_000); if (holding) left-- }
+        while (holding && left > 0) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); delay(1_000); if (holding) left-- }
         if (holding && left == 0) {
             MoshRuntime.help.raise("")
             MoshMonitor.event(context, "help_raised")
@@ -95,10 +98,23 @@ fun HelpScreen(onClose: () -> Unit) {
         val fix by MoshRuntime.myLocation.collectAsState()
         var locationOn by remember { mutableStateOf(locationAvailable(context)) }
         // Also after coming back from the phone's settings.
-        LaunchedEffect(Unit) { while (true) { locationOn = locationAvailable(context); delay(2_000) } }
+        var internetOnly by remember { mutableStateOf(bluetoothProblem(context)) }
+        LaunchedEffect(Unit) { while (true) { locationOn = locationAvailable(context); internetOnly = bluetoothProblem(context); delay(2_000) } }
+        val allow = rememberAllow()
         AlertBeforePage(friends, alertPlace(locationOn, fix?.let { System.currentTimeMillis() - it.takenAtMs }), locationOn,
-            left.takeIf { holding }, { ring.value }, onHold = { holding = it }, onLocation = { openLocationSettings(context) }, onClose = onClose)
+            left.takeIf { holding }, { ring.value }, onHold = { holding = it }, onLocation = { openLocationSettings(context) }, onClose = onClose,
+            internetOnly = internetOnly, onInternetOnly = {
+                if (internetOnly == NOT_ALLOWED_LINE) allow(com.bitchat.android.mosh.Allowed.BLUETOOTH)
+                else openSettingFor(context, com.bitchat.android.mosh.Notices.Id.BLUETOOTH_OFF)
+            })
     }
+}
+
+private const val NOT_ALLOWED_LINE = "Bluetooth isn't allowed"
+
+/** Why an alert can't go to friends nearby without internet; null when Bluetooth works, or the person turned it off in MoshGrid. */
+private fun bluetoothProblem(context: android.content.Context): String? = phoneFacts(context).let {
+    if (!it.bluetoothAllowed) NOT_ALLOWED_LINE else if (!it.bluetoothOn) "Bluetooth is off" else null
 }
 
 /** Is the phone's Location on, and may MoshGrid use it? */
@@ -144,10 +160,11 @@ internal fun alertAudience(friends: List<Pair<String, Boolean>>): Pair<String, S
  */
 @Composable
 internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, place: Pair<String, String>, locationOn: Boolean, left: Int?, progress: () -> Float,
-                             onHold: (Boolean) -> Unit, onLocation: () -> Unit, onClose: () -> Unit) {
+                             onHold: (Boolean) -> Unit, onLocation: () -> Unit, onClose: () -> Unit,
+                             internetOnly: String? = null, onInternetOnly: () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        val holdSide = minOf(maxWidth - 88.dp, maxHeight - 310.dp, 320.dp).coerceAtLeast(200.dp)
+        val holdSide = minOf(maxWidth - 88.dp, maxHeight - (if (internetOnly == null) 310.dp else 382.dp), 320.dp).coerceAtLeast(200.dp)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -157,6 +174,9 @@ internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, place: Pair<S
                         if (!locationOn) TextButton(onClick = onLocation, modifier = Modifier.heightIn(min = 48.dp)) { Text("Turn on", fontWeight = FontWeight.Bold) }
                     }
                     AlertRow(Icons.Outlined.People, alertAudience(friends), warn = friends.isEmpty())
+                    if (internetOnly != null) AlertRow(Icons.Outlined.BluetoothDisabled, "Goes by internet only" to internetOnly, warn = true) {
+                        TextButton(onClick = onInternetOnly, modifier = Modifier.heightIn(min = 48.dp)) { Text("Fix", fontWeight = FontWeight.Bold) }
+                    }
                 }
             }
             Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
@@ -167,7 +187,9 @@ internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, place: Pair<S
                             drawCircle(track)
                             drawArc(MoshColors.Red, startAngle = -90f, sweepAngle = 360f * progress(), useCenter = true)
                         }
-                        .semantics { role = androidx.compose.ui.semantics.Role.Button; contentDescription = "Alert. Hold for $HOLD_SECONDS seconds." }
+                        .semantics { role = androidx.compose.ui.semantics.Role.Button; contentDescription = "Alert. Hold for $HOLD_SECONDS seconds."
+                            // A screen reader or a switch can't hold: activating it starts the same countdown, and again stops it.
+                            onClick(if (left == null) "start the $HOLD_SECONDS second countdown" else "stop") { onHold(left == null); true } }
                         .pointerInput(Unit) { detectTapGestures(onPress = { onHold(true); tryAwaitRelease(); onHold(false) }) },
                     contentAlignment = Alignment.Center,
                 ) {

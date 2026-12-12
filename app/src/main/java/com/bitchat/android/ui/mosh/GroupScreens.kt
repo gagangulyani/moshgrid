@@ -308,7 +308,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (shown.isEmpty()) item {
-                Text(if (g.roster.creatorKeyHex == me) "You made this group. Say hi." else "No messages here. Say hi.",
+                Text(if (g.roster.creatorKeyHex == me) "You made this group. Say hi.\nGroups are text only for now." else "No messages here. Say hi.\nGroups are text only for now.",
                     color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp))
             }
             itemsIndexed(shown, key = { _, it -> it.fromKeyHex + it.id }) { i, m ->
@@ -583,8 +583,8 @@ private fun ReceiptSheet(g: Group, m: StoredGroupMessage, onDismiss: () -> Unit)
             listOf(
                 GroupDelivery.READ to "Read",
                 GroupDelivery.DELIVERED to "Delivered",
-                GroupDelivery.SENT to "Sent, not on their phone yet",
-                GroupDelivery.WAITING to "Waiting to send",
+                GroupDelivery.SENT to "Sent",
+                GroupDelivery.WAITING to "Waiting for signal",
             ).forEach { (state, title) ->
                 val rows = byState[state].orEmpty()
                 if (rows.isEmpty()) return@forEach
@@ -604,7 +604,7 @@ private fun ReceiptSheet(g: Group, m: StoredGroupMessage, onDismiss: () -> Unit)
                                 key in g.left -> "Left"
                                 state >= GroupDelivery.DELIVERED -> hhmm(st.atMs)
                                 state == GroupDelivery.SENT -> if (st.sentOverInternet) "Over internet" else "Over Bluetooth"
-                                else -> "Not in reach"
+                                else -> "We keep trying"
                             },
                             fontSize = 14.sp, color = cs.onSurfaceVariant,
                         )

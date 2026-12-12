@@ -1534,7 +1534,7 @@ fun DeliveryStatusIcon(status: DeliveryStatus, showLabel: Boolean = false) {
         com.bitchat.android.mosh.Tick.CLOCK -> "Waiting to send"
         com.bitchat.android.mosh.Tick.ONE_GREY -> "Sent"
         com.bitchat.android.mosh.Tick.TWO_GREY -> "Delivered"
-        com.bitchat.android.mosh.Tick.TWO_BLUE -> "Seen"
+        com.bitchat.android.mosh.Tick.TWO_BLUE -> "Read"
         com.bitchat.android.mosh.Tick.NOT_SENT -> "Not sent"
     }
     Row(

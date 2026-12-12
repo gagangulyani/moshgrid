@@ -53,7 +53,7 @@ object MessageStatusTimes {
             ?: (stored as? DeliveryStatus.Delivered)?.takeIf { it.to != SENT_NOT_CONFIRMED }?.at?.time
             ?: seenAt.takeIf { !receiptsOn }
         return listOfNotNull(
-            readAt?.let { StatusStep("Seen", it) },
+            readAt?.let { StatusStep("Read", it) },
             deliveredAt?.let { StatusStep("Reached their phone", it) },
             StatusStep("Sent", sentAtMs),
         )

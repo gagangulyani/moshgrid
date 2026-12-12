@@ -78,7 +78,7 @@ import com.bitchat.android.mosh.TakeOver
 import com.bitchat.android.mosh.UpdateCopy
 
 /** What the phone's own settings say, read again on coming back to MoshGrid and every 3 s while it's open. */
-private fun phoneFacts(context: Context) = Notices.Facts(
+internal fun phoneFacts(context: Context) = Notices.Facts(
     canNotify = HelpNotifier.canAlert(context),
     bluetoothAllowed = com.bitchat.android.mosh.Allowed.bluetooth(context),
     locationAllowed = com.bitchat.android.mosh.Allowed.location(context),

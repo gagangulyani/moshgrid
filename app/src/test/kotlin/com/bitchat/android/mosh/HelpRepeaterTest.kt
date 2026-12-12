@@ -83,6 +83,7 @@ class HelpRepeaterTest {
         val id = r.raise(""); runFor(HelpRepeater.END_AFTER_MS)
         assertNull(r.activeAlertId)
         val last = sent.last() as Ring
+        assertEquals("Timed out after 24 h. Not marked OK.", (sent[sent.size - 2] as HelpAlert).note)
         assertEquals(id, last.ringId); assertEquals(Ring.STOP, last.kind)
         assertTrue(sent.none { it is HelpCancel })
         assertTrue(r.takeRanOut()); assertFalse(r.takeRanOut())
@@ -117,7 +118,8 @@ class HelpRepeaterTest {
         val w = HelpRepeater({ now }, { pos }, { sent += it; mapOf("ana" to MoshRoute.MESH) }, store)
         val id = w.raise("")
         w.wipe()
-        assertEquals(HelpCancel(id, 0), sent.last())
+        assertEquals(Ring(id, Ring.STOP, Ring.REASON_NONE, Ring.REPLY_NONE, "", 0), sent.last())
+        assertTrue(sent.none { it is HelpCancel })
         assertNull(w.activeAlertId); assertNull(store.saved); assertTrue(w.lastRoutes.isEmpty())
         val count = sent.size
         now = 10 * 60_000; w.tick()
