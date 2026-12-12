@@ -20,9 +20,16 @@ import java.io.ByteArrayOutputStream
 
 /** Profile photos on this phone: picking mine, sending it to friends, showing theirs. */
 object ProfilePhotos {
-    /** Sent and shown at this size (pixels, square). Small enough for a few Bluetooth packets. */
+    /**
+     * Sizes tried for a photo (pixels, square), biggest first: the sharpest one that still fits [TARGET_BYTES], so it
+     * stays a few Bluetooth packets. Every version takes up to 512 px; before 1.8.1 all photos were 160 px.
+     */
+    private val SIDES = listOf(400, 320, 256, 200, 160)
     const val SIDE_PX = 160
     private const val TARGET_BYTES = 10 * 1024
+    private val QUALITIES = intArrayOf(82, 72, 62, 50, 40)
+    /** A bigger photo is only worth it while it isn't blocky. */
+    private val SHARP = intArrayOf(82, 72, 62)
 
     @Volatile private var book: ProfilePhotoBook? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -111,7 +118,7 @@ object ProfilePhotos {
         cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SIDE_PX * 2) sample *= 2
+        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= SIDES.first()) sample *= 2
         val raw = cr.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: return null
@@ -119,20 +126,17 @@ object ProfilePhotos {
             cr.openInputStream(uri)?.use { androidx.exifinterface.media.ExifInterface(it).rotationDegrees } ?: 0
         }.getOrDefault(0)
         val side = minOf(raw.width, raw.height)
-        val m = Matrix().apply {
-            postRotate(rotation.toFloat())
-            val s = SIDE_PX.toFloat() / side
-            postScale(s, s)
-        }
+        val m = Matrix().apply { postRotate(rotation.toFloat()) }
         val square = Bitmap.createBitmap(raw, (raw.width - side) / 2, (raw.height - side) / 2, side, side, m, true)
-        val sized = if (square.width == SIDE_PX && square.height == SIDE_PX) square
-            else Bitmap.createScaledBitmap(square, SIDE_PX, SIDE_PX, true)
-        return compress(sized)
+        for (px in SIDES.filter { it <= side || it == SIDE_PX }) {
+            compress(Bitmap.createScaledBitmap(square, px, px, true), if (px == SIDE_PX) QUALITIES else SHARP)?.let { return it }
+        }
+        return null
     }
 
     /** Lowers JPEG quality until it fits. */
-    fun compress(bitmap: Bitmap): ByteArray? {
-        for (q in intArrayOf(82, 72, 62, 50, 40)) {
+    fun compress(bitmap: Bitmap, qualities: IntArray = QUALITIES): ByteArray? {
+        for (q in qualities) {
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, q, out)
             if (out.size() <= TARGET_BYTES) return out.toByteArray()

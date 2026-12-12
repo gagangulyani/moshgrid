@@ -45,6 +45,7 @@ fun TurnOffDialog(onDismiss: () -> Unit) {
     val helpOn = remember { runCatching { MoshRuntime.help.activeAlertId != null }.getOrDefault(false) }
     var going by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!going) onDismiss() },
+        icon = { Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null) },
         title = { Text(if (helpOn) "Your Help is on" else "Turn off MoshGrid?") },
         text = {
             Text(if (helpOn) "Turning off MoshGrid ends your Help. Friends get one last message that it's off."

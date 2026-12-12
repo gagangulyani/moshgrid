@@ -42,6 +42,7 @@ import com.bitchat.android.services.VerificationService
 @Composable
 fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
     val f = remember(peerID) { MoshRuntime.friendFor(peerID) }
     val me = remember { VerificationService.myNoiseKeyHex() }
     var answer by remember { mutableStateOf<Boolean?>(null) }
@@ -53,10 +54,17 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
             Text("Not available yet. Try again in a moment.", color = cs.onSurfaceVariant)
             return@Column
         }
-        val words = remember(me, f.noiseKeyHex) { SafetyWords.of(me, f.noiseKeyHex) }
+        val keys by androidx.compose.runtime.produceState<Pair<String, String>?>(null, f.noiseKeyHex) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.bitchat.android.mosh.MoshInvites.internetKeys(context, f.noiseKeyHex) }
+        }
+        val (mine, theirs) = keys ?: run {
+            Text("Not available yet. Try again in a moment.", color = cs.onSurfaceVariant)
+            return@Column
+        }
+        val words = remember(me, f.noiseKeyHex, mine, theirs) { SafetyWords.of(me, mine, f.noiseKeyHex, theirs) }
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Compare these 6 words", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            Text("Open $name's profile on their phone, tap Safety code, and read the words out, together or on a call.",
+            Text("Open $name's profile on their phone, tap Safety code, and read the words out, together or on a call. Both phones need MoshGrid 1.8.1 or newer.",
                 fontSize = 14.sp, color = cs.onSurfaceVariant)
             words.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

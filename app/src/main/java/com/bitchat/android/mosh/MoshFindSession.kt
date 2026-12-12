@@ -43,6 +43,8 @@ object MoshFindSession {
     /** The Finding page opened on [peer]: ask them to stay put (once per search) and speed up my own fixes. */
     @Synchronized fun startSeeking(peer: String) {
         if (!MoshRuntime.isInitialised || MoshRuntime.friends.status(peer) != FriendStatus.FRIEND) return
+        // They asked for help: "See where" must not make their phone ring. They may be hiding, or too hurt to answer.
+        if (MoshRuntime.store.activeHelp.value.containsKey(peer)) { publish(); return }
         // They're finding me and I'm staying put: opening Find on them (from "Staying put") mustn't ask them back.
         if (book.isFindingMe(peer)) { publish(); return }
         val running = book.mine(peer)?.takeIf { it.state != FindSessionBook.Mine.NOT_NOW } != null
@@ -56,6 +58,7 @@ object MoshFindSession {
     /** "Ring again" on the Finding page: a new search, so their phone alerts again. False when not offered yet. */
     @Synchronized fun ringAgain(peer: String): Boolean {
         if (!MoshRuntime.isInitialised || MoshRuntime.friends.status(peer) != FriendStatus.FRIEND) return false
+        if (MoshRuntime.store.activeHelp.value.containsKey(peer)) return false
         book.ringAgain(peer) ?: return false
         com.bitchat.android.mosh.monitor.Counters.shared.inc("find_ring_again")
         // After "not now" the "Finding Jo" notification was gone: it is a running search again.
@@ -67,10 +70,10 @@ object MoshFindSession {
     }
 
     /** Found (I tapped "Found Jo"), Stop on "Finding Jo", or the search ran out. Tells them they can move again. */
-    @Synchronized fun endSeeking(peer: String, found: Boolean) {
+    @Synchronized fun endSeeking(peer: String, found: Boolean, savedId: String? = null) {
         MoshRuntime.appContextOrNull()?.let { NotificationManagerCompat.from(it).cancel(seekId(peer)) }
-        val m = book.endMine(peer) ?: return
-        MoshRuntime.sender.send(FindSession(m.sessionId, if (found) FindSession.FOUND else FindSession.STOP, System.currentTimeMillis()), peer)
+        val id = book.endMine(peer)?.sessionId ?: savedId ?: return
+        MoshRuntime.sender.send(FindSession(id, if (found) FindSession.FOUND else FindSession.STOP, System.currentTimeMillis()), peer)
         publish()
         pace()
     }
@@ -129,7 +132,8 @@ object MoshFindSession {
                 // A stop from the friend I'm finding (they stopped staying put).
                 book.onAnswer(from, s); afterAnswer(context, from)
                 // A stop only hides the ask of its own search (a late stop for an older one must not hide a newer one).
-                if (book.isAsk(from, s.sessionId)) NotificationManagerCompat.from(context).cancel(askId(from))
+                // None on record: the app restarted since, and what is showing can only be this one or an ended one.
+                if (book.isAsk(from, s.sessionId) || book.pendingAsk(from) == null) NotificationManagerCompat.from(context).cancel(askId(from))
                 if (book.onEnd(from, s.sessionId)) { NotificationManagerCompat.from(context).cancel(stayId(from)); pace() }
             }
         }
@@ -146,28 +150,44 @@ object MoshFindSession {
 
     /** "Stay here": my location goes to them every few seconds until found, stop, or 15 minutes. */
     @Synchronized
-    fun accept(context: Context, from: String) {
-        val s = book.accept(from) ?: return
+    fun accept(context: Context, from: String, sessionId: String? = null): Boolean {
         NotificationManagerCompat.from(context).cancel(askId(from))
+        // Removed or blocked since they asked: my location goes nowhere.
+        if (MoshRuntime.friends.status(from) != FriendStatus.FRIEND) { book.forget(from); return false }
+        sessionId?.let { book.restoreAsk(from, it) }
+        val s = book.accept(from) ?: return book.isFindingMe(from)
         MoshRuntime.sender.send(FindSession(s.sessionId, FindSession.ACCEPTED, System.currentTimeMillis()), from)
         MoshRuntime.myLocation.value?.let { MoshRuntime.sender.send(it, from, search = true) }
         notifyStaying(context, from)
         pace()
+        return true
+    }
+
+    /** The ringing screen opened from its notification after a restart: know the ask again ([FindSessionBook.restoreAsk]). */
+    fun restoreAsk(from: String, sessionId: String) { if (MoshRuntime.friends.status(from) == FriendStatus.FRIEND) book.restoreAsk(from, sessionId) }
+
+    /** [peer] was removed or blocked: both searches end and their notifications go. */
+    @Synchronized
+    fun forget(context: Context, peer: String) {
+        stopStaying(context, peer); endSeeking(peer, found = false)
+        NotificationManagerCompat.from(context).cancel(askId(peer))
+        book.forget(peer); publish(); pace()
     }
 
     @Synchronized
-    fun decline(context: Context, from: String) {
-        val s = book.decline(from) ?: return
+    fun decline(context: Context, from: String, sessionId: String? = null) {
         NotificationManagerCompat.from(context).cancel(askId(from))
-        MoshRuntime.sender.send(FindSession(s.sessionId, FindSession.NOT_NOW, System.currentTimeMillis()), from)
+        sessionId?.let { book.restoreAsk(from, it) }
+        val id = book.decline(from)?.sessionId ?: return
+        MoshRuntime.sender.send(FindSession(id, FindSession.NOT_NOW, System.currentTimeMillis()), from)
     }
 
     /** "Stop" on "Staying put for Jo". */
     @Synchronized
-    fun stopStaying(context: Context, from: String) {
-        val s = book.stopStaying(from) ?: return
+    fun stopStaying(context: Context, from: String, sessionId: String? = null) {
         NotificationManagerCompat.from(context).cancel(stayId(from))
-        MoshRuntime.sender.send(FindSession(s.sessionId, FindSession.STOP, System.currentTimeMillis()), from)
+        val id = book.stopStaying(from)?.sessionId ?: sessionId ?: return
+        MoshRuntime.sender.send(FindSession(id, FindSession.STOP, System.currentTimeMillis()), from)
         pace()
     }
 
@@ -181,7 +201,7 @@ object MoshFindSession {
     fun finding(): List<String> = book.finding()
 
     /** Friends finding me right now (each fix goes to them straight away). */
-    fun seekers(): List<String> = book.seekers()
+    fun seekers(): List<String> = book.seekers().filter { MoshRuntime.friends.status(it) == FriendStatus.FRIEND }
 
     /** Every minute: a search that ran out clears its notification and slows location down again. */
     @Synchronized
@@ -208,8 +228,9 @@ object MoshFindSession {
         return CHANNEL_ID
     }
 
-    private fun action(context: Context, from: String, what: String, code: Int) = PendingIntent.getBroadcast(context, code,
-        Intent(context, FindSessionReceiver::class.java).setAction(what).putExtra(EXTRA_FROM, from),
+    /** [sessionId] travels in the button, so the answer still goes out if the app restarted in between (1.8.1). */
+    private fun action(context: Context, from: String, what: String, code: Int, sessionId: String? = null) = PendingIntent.getBroadcast(context, code,
+        Intent(context, FindSessionReceiver::class.java).setAction(what).putExtra(EXTRA_FROM, from).putExtra(EXTRA_SESSION, sessionId),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     private fun openFind(context: Context, from: String, code: Int) = PendingIntent.getActivity(context, code,
@@ -238,7 +259,8 @@ object MoshFindSession {
     private fun notifyAsk(context: Context, from: String, calm: Boolean = false) {
         val name = nameOf(from)
         val id = askId(from)
-        val loud = !calm && MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
+        // My own Alert is on (a friend's older MoshGrid still asks): show it, don't ring.
+        val loud = !calm && MoshRuntime.help.activeAlertId == null && !book.askQuietly(from) && MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
         val n = NotificationCompat.Builder(context, if (loud) ensureCallChannel(context) else ensureChannel(context))
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("$name is coming to find you")
@@ -246,16 +268,17 @@ object MoshFindSession {
             .setStyle(NotificationCompat.BigTextStyle().bigText("Stay where you are? $name gets your location every few seconds until they find you, for 15 minutes at most."))
             .setPriority(if (loud) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setCategory(if (loud) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
-            .setContentIntent(if (loud) TakeOver.pending(context, TakeOver.KIND_SEEK, from, id) else openFind(context, from, id))
+            .setContentIntent(if (loud) TakeOver.pending(context, TakeOver.KIND_SEEK, from, id, book.pendingAsk(from)) else openFind(context, from, id))
             .setAutoCancel(true)
             .setOnlyAlertOnce(calm)
+            .setSilent(MoshRuntime.help.activeAlertId != null)
             .setTimeoutAfter((book.askUntil(from) - System.currentTimeMillis()).coerceAtLeast(1L))
-            .addAction(NotificationCompat.Action(0, "Stay here", action(context, from, ACTION_STAY, id)))
-            .addAction(NotificationCompat.Action(0, "Not now", action(context, from, ACTION_NOT_NOW, id + 1)))
+            .addAction(NotificationCompat.Action(0, "Stay here", action(context, from, ACTION_STAY, id, book.pendingAsk(from))))
+            .addAction(NotificationCompat.Action(0, "Not now", action(context, from, ACTION_NOT_NOW, id + 1, book.pendingAsk(from))))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             // Its own group per friend: Android 15+ bundles ungrouped ones and then doesn't take the screen (TakeOver).
             .setGroup(TakeOver.GROUP_SEEK + from)
-            .apply { if (loud) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_SEEK, from, id), true) }
+            .apply { if (loud) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_SEEK, from, id, book.pendingAsk(from)), true) }
             .build()
         if (loud) n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
         try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "session_notify_blocked"); return }
@@ -276,7 +299,7 @@ object MoshFindSession {
             .setSilent(true)
             .setContentIntent(openFind(context, peer, id))
             .setTimeoutAfter(FindSessionBook.MAX_MS)
-            .addAction(NotificationCompat.Action(0, "Stop", action(context, peer, ACTION_STOP_SEEKING, id + 1)))
+            .addAction(NotificationCompat.Action(0, "Stop", action(context, peer, ACTION_STOP_SEEKING, id + 1, book.mine(peer)?.sessionId)))
             .setGroup(GROUP_FINDING)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
@@ -284,9 +307,9 @@ object MoshFindSession {
     }
 
     /** Stop on "Finding Jo". Clears the notification even when the search is already gone (app restarted). */
-    fun stopSeeking(context: Context, peer: String) {
+    fun stopSeeking(context: Context, peer: String, sessionId: String? = null) {
         NotificationManagerCompat.from(context).cancel(seekId(peer))
-        endSeeking(peer, found = false)
+        endSeeking(peer, found = false, savedId = sessionId)
     }
 
     private fun ensureFindingChannel(context: Context): String {
@@ -326,7 +349,7 @@ object MoshFindSession {
             .setOnlyAlertOnce(true)
             .setContentIntent(openFind(context, from, id))
             .setTimeoutAfter(FindSessionBook.MAX_MS)
-            .addAction(NotificationCompat.Action(0, "Stop", action(context, from, ACTION_STOP, id + 1)))
+            .addAction(NotificationCompat.Action(0, "Stop", action(context, from, ACTION_STOP, id + 1, book.staying(from))))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
         try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "session_notify_blocked") }
@@ -349,6 +372,7 @@ object MoshFindSession {
     internal fun beingFoundUntilForTest(): Long = book.beingFoundUntil()
 
     const val EXTRA_FROM = "moshgrid_session_from"
+    const val EXTRA_SESSION = "moshgrid_session_id"
     const val ACTION_STAY = "com.moshgrid.session.STAY"
     const val ACTION_NOT_NOW = "com.moshgrid.session.NOT_NOW"
     const val ACTION_STOP = "com.moshgrid.session.STOP"
@@ -365,13 +389,15 @@ object MoshFindSession {
 /** The buttons on the search notifications. Not exported: only MoshGrid's own notifications can call it. */
 class FindSessionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (TurnOff.isOff(context)) return  // turned off: no Find answers go out
         val from = intent.getStringExtra(MoshFindSession.EXTRA_FROM) ?: return
+        if (TurnOff.isOff(context)) return  // turned off: no Find answers go out (Turn off cleared these)
+        val session = intent.getStringExtra(MoshFindSession.EXTRA_SESSION)
         when (intent.action) {
-            MoshFindSession.ACTION_STAY -> MoshFindSession.accept(context, from)
-            MoshFindSession.ACTION_NOT_NOW -> MoshFindSession.decline(context, from)
-            MoshFindSession.ACTION_STOP -> MoshFindSession.stopStaying(context, from)
-            MoshFindSession.ACTION_STOP_SEEKING -> MoshFindSession.stopSeeking(context, from)
+            MoshFindSession.ACTION_STAY -> if (!MoshFindSession.accept(context, from, session))
+                android.widget.Toast.makeText(context, "That search has ended.", android.widget.Toast.LENGTH_LONG).show()
+            MoshFindSession.ACTION_NOT_NOW -> MoshFindSession.decline(context, from, session)
+            MoshFindSession.ACTION_STOP -> MoshFindSession.stopStaying(context, from, session)
+            MoshFindSession.ACTION_STOP_SEEKING -> MoshFindSession.stopSeeking(context, from, session)
         }
     }
 }

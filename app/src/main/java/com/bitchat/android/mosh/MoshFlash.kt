@@ -41,6 +41,8 @@ object MoshFlash {
     fun ask(context: Context, peerID: String, color: Int): Boolean {
         if (!MoshRuntime.isInitialised || color !in FindFlash.PALETTE) return false
         if (MoshRuntime.friends.status(peerID) != FriendStatus.FRIEND) return false
+        // They asked for help: a lit, ringing phone could give them away.
+        if (MoshRuntime.store.activeHelp.value.containsKey(peerID)) return false
         val now = System.currentTimeMillis()
         val f = FindFlash(UUID.randomUUID().toString(), FindFlash.ASK, color, now)
         val route = MoshRuntime.sender.send(f, peerID)
@@ -102,10 +104,10 @@ object MoshFlash {
 
     /** "Not now" on the notification. */
     @Synchronized
-    fun decline(context: Context, from: String) {
-        val ask = book.decline(from) ?: return
+    fun decline(context: Context, from: String, savedId: String? = null) {
         NotificationManagerCompat.from(context).cancel(notificationId(from))
-        MoshRuntime.sender.send(FindFlash(ask.flashId, FindFlash.NOT_NOW, 0, System.currentTimeMillis()), from)
+        val id = book.decline(from)?.flashId ?: savedId ?: return
+        MoshRuntime.sender.send(FindFlash(id, FindFlash.NOT_NOW, 0, System.currentTimeMillis()), from)
     }
 
     /** Stop on the flash page, or the 10 minutes ran out: end it and tell the seeker. */
@@ -127,7 +129,13 @@ object MoshFlash {
         val from = intent?.getStringExtra(EXTRA_FLASH_FROM) ?: return
         val flashId = intent.getStringExtra(EXTRA_FLASH_ID)
         intent.removeExtra(EXTRA_FLASH_FROM); intent.removeExtra(EXTRA_FLASH_ID)
-        if (flashId != null) accept(context, from, flashId)
+        if (flashId == null || accept(context, from, flashId)) return
+        // Ended, or the app restarted since: without the ask on record the light doesn't start (another app could
+        // have made this up). Say so instead of doing nothing (1.8.1).
+        NotificationManagerCompat.from(context).cancel(notificationId(from))
+        val replayed = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0  // reopened from Recents: not a tap on it
+        if (!replayed && _active.value?.flashId != flashId)
+            android.widget.Toast.makeText(context, "That request has ended. They can ask again.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun updateOut(peer: String, flashId: String, state: OutState) {
@@ -152,7 +160,8 @@ object MoshFlash {
      */
     private fun notifyAsk(context: Context, from: String, f: FindFlash) {
         val name = nameOf(from)
-        val loud = MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
+        val myAlertOn = MoshRuntime.help.activeAlertId != null
+        val loud = !myAlertOn && MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
         val channel = if (loud) ensureCallChannel(context) else ensureQuietChannel(context)
         val id = notificationId(from)
         // Straight to the activity (no trampoline, Android 12+): opening it is the one-tap "yes".
@@ -161,7 +170,7 @@ object MoshFlash {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notNow = PendingIntent.getBroadcast(context, id,
-            Intent(context, FlashActionReceiver::class.java).putExtra(EXTRA_FLASH_FROM, from),
+            Intent(context, FlashActionReceiver::class.java).putExtra(EXTRA_FLASH_FROM, from).putExtra(EXTRA_FLASH_ID, f.flashId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
@@ -174,6 +183,7 @@ object MoshFlash {
             .setContentIntent(flash)
             .setAutoCancel(true)
             .setTimeoutAfter(RingBook.FRESH_MS)
+            .setSilent(myAlertOn)
             .addAction(NotificationCompat.Action(0, "Light up my screen", flash))
             .addAction(NotificationCompat.Action(0, "Not now", notNow))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -234,6 +244,6 @@ class FlashActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (TurnOff.isOff(context)) return  // turned off: nothing goes out
         val from = intent.getStringExtra(MoshFlash.EXTRA_FLASH_FROM) ?: return
-        MoshFlash.decline(context, from)
+        MoshFlash.decline(context, from, intent.getStringExtra(MoshFlash.EXTRA_FLASH_ID))
     }
 }

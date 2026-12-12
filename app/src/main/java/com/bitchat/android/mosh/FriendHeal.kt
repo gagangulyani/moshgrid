@@ -24,9 +24,12 @@ class FriendHeal(private val store: Store, private val clock: () -> Long) {
     fun shouldHeal(noiseKeyHex: String, status: FriendStatus, proven: Boolean, type: NoisePayloadType, madeAtMs: Long): Boolean {
         if (!proven || status != FriendStatus.WAITING_FOR_THEM || type !in HEALING) return false
         if (!RingBook.isFresh(madeAtMs, clock())) return false
-        val removed = store.removedAt(noiseKeyHex.lowercase()) ?: return true
-        return madeAtMs > removed
+        return isAfterRemoval(noiseKeyHex, madeAtMs)
     }
+
+    /** False for a note made before this person last removed me (a late or replayed one). */
+    fun isAfterRemoval(noiseKeyHex: String, madeAtMs: Long): Boolean =
+        store.removedAt(noiseKeyHex.lowercase())?.let { madeAtMs > it } ?: true
 
     companion object {
         private val HEALING = setOf(NoisePayloadType.LOCATION, NoisePayloadType.HELP, NoisePayloadType.MEETING_POINT)

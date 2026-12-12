@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.AlertDialog
@@ -59,25 +62,23 @@ import kotlinx.coroutines.withContext
 private fun inviteText(url: String) =
     "Add me on MoshGrid so we can find each other at the gig, even with no signal: $url"
 
-/** My link for sharing: the short one when the relay can hold it (1.6), else the long one. Off the main thread. */
-private suspend fun myInviteUrl(context: Context, longOnly: Boolean = false): Pair<String, String>? {
-    val link = myLinkOrToast(context) ?: return null
-    val short = if (longOnly) null else withContext(Dispatchers.IO) {
-        runCatching { MoshInvites.shortLink(context) }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("short_link_failed", it) }.getOrNull()
-    }
-    return (short ?: link.url()) to link.name
-}
+/**
+ * My link for sharing, with my name. The whole invite is in the link, so it can't be lost on a server: the short links
+ * of 1.6 to 1.8.0 were shared without knowing if our server had kept them, and looked expired to friends when it hadn't.
+ */
+private suspend fun myInviteUrl(context: Context, fresh: Boolean = false): Pair<String, String>? =
+    myLinkOrToast(context, fresh)?.let { it.url() to it.name }
 
 /** The message to send. Off the main thread. */
-private suspend fun myInviteMessage(context: Context, longOnly: Boolean = false): String? =
-    myInviteUrl(context, longOnly)?.let { inviteText(it.first) }
+private suspend fun myInviteMessage(context: Context): String? =
+    myInviteUrl(context)?.let { inviteText(it.first) }
 
 /**
  * Opens the share sheet with my invite link and a picture of it as a code (setup's last step, Add a friend, My code).
  * The picture's QR holds the same link as the text. If the picture can't be made, only the text is sent.
  */
-internal suspend fun shareMyInvite(context: Context, longOnly: Boolean = false) {
-    val (url, name) = myInviteUrl(context, longOnly) ?: return
+internal suspend fun shareMyInvite(context: Context, fresh: Boolean = false) {
+    val (url, name) = myInviteUrl(context, fresh) ?: return
     val text = inviteText(url)
     val uri = runCatching {
         val bitmap = withContext(Dispatchers.Default) { com.bitchat.android.mosh.InvitePicture.render(name.ifBlank { "me" }, url) }
@@ -100,8 +101,18 @@ private suspend fun myLinkOrToast(context: Context, fresh: Boolean = false): Inv
     return link
 }
 
-/** What the invite buttons do: share my link (+ a picture of it), text it to one contact, share the long link. */
-internal class InviteActions(val share: () -> Unit, val textContact: () -> Unit, val shareLong: () -> Unit)
+/** What the invite buttons do: share my link (+ a picture of it), text it to one contact, copy it, make a new one. */
+internal class InviteActions(val share: () -> Unit, val textContact: () -> Unit, val renew: () -> Unit, val copy: () -> Unit = {})
+
+/** What "Share MoshGrid" sends: where to get the app. Nothing about me, and nobody is added (1.8.1). */
+internal const val SHARE_APP_TEXT =
+    "MoshGrid helps friends find each other at gigs and festivals, even with no signal. Free for Android: https://moshgrid.vercel.app"
+
+internal fun shareMoshGrid(context: Context) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, SHARE_APP_TEXT)
+    runCatching { context.startActivity(Intent.createChooser(send, "Share MoshGrid").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("share_failed", it) }
+}
 
 /**
  * The invite buttons' actions, and the contact dialog they open. Contacts never leave the phone.
@@ -117,6 +128,14 @@ internal fun rememberInviteActions(): InviteActions {
         if (res.resultCode == Activity.RESULT_OK && uri != null) contact = readPhone(context, uri)
     }
     contact?.let { (name, number) -> ContactInviteDialog(name, number, scope) { contact = null } }
+    var askNew by remember { mutableStateOf(false) }
+    if (askNew) AlertDialog(
+        onDismissRequest = { askNew = false },
+        title = { Text("Make a new link?") },
+        text = { Text("Links you already sent stop working. Your friends stay friends.") },
+        confirmButton = { TextButton(onClick = { askNew = false; scope.launch { shareMyInvite(context, fresh = true) } }) { Text("Make and share") } },
+        dismissButton = { TextButton(onClick = { askNew = false }) { Text("Cancel") } },
+    )
     return remember(context, scope, pickContact) {
         InviteActions(
             share = { scope.launch { shareMyInvite(context) } },
@@ -124,19 +143,24 @@ internal fun rememberInviteActions(): InviteActions {
                 runCatching { pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
                     .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("contact_pick_failed", it); Toast.makeText(context, "No contacts app found.", Toast.LENGTH_SHORT).show() }
             },
-            shareLong = { scope.launch { shareMyInvite(context, longOnly = true) } },
+            renew = { askNew = true },
+            copy = { scope.launch {
+                val (url, _) = myInviteUrl(context) ?: return@launch
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("MoshGrid invite link", url))
+                if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+            } },
         )
     }
 }
 
-/** Under the invite buttons: why invites can't work with Internet off, else how long the link lasts, and the long link. */
+/** Under the invite buttons: why invites can't work with Internet off, else how long the link lasts, and making a new one. */
 @Composable
-internal fun InviteLinkNote(internetOn: Boolean, onLongLink: () -> Unit) {
+internal fun InviteLinkNote(internetOn: Boolean, onNewLink: () -> Unit) {
     if (!internetOn) Text("Invites need Internet on, for both of you.", fontSize = 13.sp, color = amberText())
-    else Text("The link works for 4 days. No signal where they are? Send the long link instead, it works for 7.",
+    else Text("Your link works for at least 6 days and renews itself.",
         fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text("Send the long link", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.clickable(role = Role.Button, onClick = onLongLink).heightIn(min = 44.dp).padding(vertical = 12.dp))
+    PillButton("Make a new link", primary = false, icon = Icons.Outlined.Refresh, onClick = onNewLink)
 }
 
 /**
@@ -147,9 +171,9 @@ internal fun InviteLinkNote(internetOn: Boolean, onLongLink: () -> Unit) {
 fun InviteCard() {
     val invite = rememberInviteActions()
     AddCard(Icons.Outlined.Link, "Not together yet?", "They install MoshGrid, tap your link, you accept.") {
-        PillButton("Send invite link", primary = true, onClick = invite.share)
-        PillButton("Text a contact", primary = false, onClick = invite.textContact)
-        InviteLinkNote(MoshRuntime.prefs.internet, invite.shareLong)
+        PillButton("Send invite link", primary = true, icon = Icons.Outlined.Share, onClick = invite.share)
+        PillButton("Text a contact", primary = false, icon = Icons.Outlined.Sms, onClick = invite.textContact)
+        InviteLinkNote(MoshRuntime.prefs.internet, invite.renew)
     }
 }
 
@@ -235,13 +259,17 @@ internal fun AddCard(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
 }
 
 @Composable
-internal fun PillButton(label: String, primary: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
+internal fun PillButton(label: String, primary: Boolean, modifier: Modifier = Modifier.fillMaxWidth(),
+                        icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Box(modifier.heightIn(min = 50.dp).clip(MoshShapes.Pill)
+    Row(modifier.heightIn(min = 50.dp).clip(MoshShapes.Pill)
         .background(if (primary) cs.primary else Color.Transparent)
         .border(1.5.dp, if (primary) cs.primary else cs.outline, MoshShapes.Pill)
-        .clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = if (primary) cs.onPrimary else cs.onSurface)
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        val fg = if (primary) cs.onPrimary else cs.onSurface
+        if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+        Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = fg)
     }
 }
 
@@ -260,33 +288,33 @@ internal fun RequestRow(r: InviteRequest) {
             Text((if (r.inPerson) "Scanned your code" else "Used your invite link") + " · $ago", fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1)
         }
         var confirm by remember(r.noiseKeyHex) { mutableStateOf(false) }
+        val sameName = remember(r.name) { com.bitchat.android.mosh.MoshRuntime.friends.friends().any { it.displayName.equals(r.name, ignoreCase = true) } }
         val accept = { friendAddedHaptic(view); scope.launch {
             if (withContext(Dispatchers.IO) { MoshInvites.accept(context, r) })
                 com.bitchat.android.mosh.JustAdded.mark(r.noiseKeyHex, r.name.takeUnless { it == com.bitchat.android.mosh.InviteBook.UNKNOWN_NAME } ?: "")
         }; Unit }
         if (confirm) {
-            // Anyone nearby can claim "added you" over Bluetooth; adding back shares my location and Alerts.
-            val sameName = com.bitchat.android.mosh.MoshRuntime.friends.friends().any { it.displayName.equals(r.name, ignoreCase = true) }
+            // Anyone nearby can claim "added you" over Bluetooth, and anyone can use any name; adding shares my location and Alerts.
             AlertDialog(onDismissRequest = { confirm = false },
-                title = { Text("Add ${r.name} back?") },
+                title = { Text(if (r.inPerson) "Add ${r.name} back?" else "Add ${r.name}?") },
                 text = {
                     Text((if (sameName) "You already have a friend called ${r.name}. Check it's really them.\n\n" else "") +
-                        "Only if you just showed ${r.name} your code. Friends see where you are and get your Alerts.\n\n" +
+                        (if (r.inPerson) "Only if you just showed ${r.name} your code. " else "") + "Friends see where you are and get your Alerts.\n\n" +
                         "Their key starts ${com.bitchat.android.mosh.shortKey(r.noiseKeyHex)}.")
                 },
-                confirmButton = { TextButton(onClick = { confirm = false; accept() }) { Text("Add back") } },
+                confirmButton = { TextButton(onClick = { confirm = false; accept() }) { Text(if (r.inPerson) "Add back" else "Add") } },
                 dismissButton = { TextButton(onClick = { confirm = false }) { Text("Not now") } })
         }
-        Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.primary)
-            .clickable(role = Role.Button) { if (r.needsConfirm) confirm = true else accept() }
-            .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            Text(if (r.inPerson) "Add back" else "Accept", color = cs.onPrimary, fontWeight = FontWeight.ExtraBold)
-        }
-        // Icon-only decline, so Add back is the one clear action.
-        Box(Modifier.size(44.dp).clip(MoshShapes.Pill).border(1.5.dp, cs.outline, MoshShapes.Pill)
+        // Icon-only decline, so Accept is the one clear action. Always left of it: no on the left, yes on the right.
+        Box(Modifier.size(48.dp).clip(MoshShapes.Pill).border(1.5.dp, cs.outline, MoshShapes.Pill)
             .clickable(role = Role.Button, onClickLabel = "Decline ${r.name}") { MoshInvites.decline(context, r) }
             .semantics { contentDescription = "Decline ${r.name}" },
             contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(18.dp)) }
+        Box(Modifier.heightIn(min = 48.dp).clip(MoshShapes.Pill).background(cs.primary)
+            .clickable(role = Role.Button) { if (r.needsConfirm || sameName) confirm = true else accept() }
+            .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+            Text(if (r.inPerson) "Add back" else "Accept", color = cs.onPrimary, fontWeight = FontWeight.ExtraBold)
+        }
     }
 }
 
@@ -344,7 +372,7 @@ fun OpenedInviteDialog() {
         title = { Text(if (expired) "This invite has expired" else if (pasted) "Invite from your clipboard: add ${l.name}?" else "Add ${l.name}?") },
         text = {
             Text(when {
-                expired -> "Ask ${l.name} to send you a new link."
+                expired -> "Ask ${l.name} to share their link again. Their MoshGrid makes a new one."
                 !MoshRuntime.prefs.internet -> "Invites travel over the internet. Turn Internet on in Network, then open the link again."
                 else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and get each other's Help alerts."
             } + if (pasted && !expired) "\n\n${l.name}'s key starts ${com.bitchat.android.mosh.shortKey(l.noiseKeyHex)}. " +

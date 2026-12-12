@@ -104,14 +104,10 @@ fun ImagePickerButton(
             androidx.compose.material3.IconButton(onClick = { menu.value = true }, modifier = Modifier.size(44.dp)) {
                 Icon(androidx.compose.material.icons.Icons.Filled.AddCircleOutline, contentDescription = "Attach a photo", tint = tint)
             }
-            androidx.compose.material3.DropdownMenu(expanded = menu.value, onDismissRequest = { menu.value = false }) {
-                androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("Gallery") },
-                    leadingIcon = { Icon(Icons.Filled.Photo, contentDescription = null) },
-                    onClick = { menu.value = false; imagePicker.launch("image/*") })
-                androidx.compose.material3.DropdownMenuItem(text = { androidx.compose.material3.Text("Camera") },
-                    leadingIcon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
-                    onClick = { menu.value = false; openCamera() })
-            }
+            com.bitchat.android.ui.mosh.MoshMenu(menu.value, { menu.value = false }, listOf(
+                com.bitchat.android.ui.mosh.MenuEntry("Gallery", Icons.Filled.Photo) { imagePicker.launch("image/*") },
+                com.bitchat.android.ui.mosh.MenuEntry("Camera", Icons.Filled.PhotoCamera) { openCamera() },
+            ))
         }
         return
     }

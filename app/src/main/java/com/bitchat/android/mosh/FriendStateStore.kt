@@ -56,6 +56,8 @@ class FriendStateStore(
      * versus mesh), and repeats can arrive late through relays; neither may bring a Help back.
      */
     private val cancelledHelp = HashMap<String, Long>()
+    /** Alerts already shown since the start: a late copy of an earlier one must not replace a newer one. */
+    private val shownHelp = HashSet<String>()
 
     init {
         helpPersistence?.load()?.let { saved ->
@@ -87,7 +89,8 @@ class FriendStateStore(
     fun apply(fromPeerID: String, p: MoshPayload): HelpChange {
         val now = clock()
         val madeAt = p.madeAtMs()
-        if (madeAt > now + MAX_FUTURE_MS) return HelpChange.NONE
+        // A phone with a fast clock must still be able to call for help.
+        if (madeAt > now + MAX_FUTURE_MS && p !is HelpAlert && p !is HelpCancel) return HelpChange.NONE
         val heard = minOf(now, madeAt)
         if (heard > (_lastHeardMs.value[fromPeerID] ?: Long.MIN_VALUE)) {
             _lastHeardMs.value = _lastHeardMs.value + (fromPeerID to heard)
@@ -106,9 +109,11 @@ class FriendStateStore(
             is GroupRoster, is GroupMessage, is GroupReceipt, is ProfilePhoto, is FriendInvite, is Ring, is FindFlash, is FindSession, is MessageDelete -> return HelpChange.NONE
             is HelpAlert -> {
                 saveSnapshot()
-                if (p.alertId in cancelledHelp) return HelpChange.NONE
+                if ("$fromPeerID|${p.alertId}" in cancelledHelp || p.alertId in cancelledHelp) return HelpChange.NONE
                 val current = _activeHelp.value[fromPeerID]
-                if (current == null || p.raisedAtMs >= current.raisedAtMs) {
+                // A new Alert always counts, also when it is "older": their phone's clock was set back in between.
+                val unseen = shownHelp.add("$fromPeerID|${p.alertId}") && current?.alertId != p.alertId
+                if (current == null || unseen || p.raisedAtMs >= current.raisedAtMs) {
                     // A repeat sent before the sender's GPS came back (for example right after a
                     // restart) must not wipe the last known position of the same alert.
                     val keep = current != null && current.alertId == p.alertId &&
@@ -121,7 +126,8 @@ class FriendStateStore(
             }
             is HelpCancel -> {
                 saveSnapshot()
-                cancelledHelp[p.alertId] = now
+                // Only their own alert: another friend must not be able to silence it. (Bare ids: saved before 1.8.1.)
+                cancelledHelp["$fromPeerID|${p.alertId}"] = now
                 cancelledHelp.entries.removeAll { now - it.value > CANCEL_MEMORY_MS }
                 if (_activeHelp.value[fromPeerID]?.alertId == p.alertId) {
                     _activeHelp.value = _activeHelp.value - fromPeerID
@@ -165,7 +171,7 @@ class FriendStateStore(
     fun wipe() {
         _locations.value = emptyMap(); _activeHelp.value = emptyMap(); _lastHeardMs.value = emptyMap()
         latestMeetingRecord = null; latestIsOwn = false; _meetingPoint.value = null
-        cancelledHelp.clear()
+        cancelledHelp.clear(); shownHelp.clear()
         saveHelp()
         saveSnapshot()
     }
@@ -215,3 +221,14 @@ class FriendStateStore(
         val shared: FriendStateStore by lazy { FriendStateStore(helpPersistence = sharedPersistence, snapshotPersistence = sharedSnapshot) }
     }
 }
+
+/**
+ * Where friends are, with the position their Alert carried when that is newer. An Alert is sent also by a friend who
+ * doesn't share their location with me, so it can be the only place I have for them.
+ */
+fun withAlertPositions(locations: Map<String, LocationUpdate>, alerts: Map<String, HelpAlert>): Map<String, LocationUpdate> =
+    locations + alerts.mapNotNull { (peer, a) ->
+        val known = locations[peer]
+        if (HelpRepeater.isLocationUnknown(a) || (known != null && known.takenAtMs >= a.raisedAtMs)) null
+        else peer to LocationUpdate(a.lat, a.lon, a.accuracyM, a.raisedAtMs, known?.batteryPct ?: 0)
+    }

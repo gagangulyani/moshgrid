@@ -15,6 +15,8 @@ import android.content.Intent
 object TakeOver {
     const val EXTRA_KIND = "moshgrid_takeover_kind"
     const val EXTRA_PEER = "moshgrid_takeover_peer"
+    /** The ask's id, so its screen still works after the app restarted (1.8.1). */
+    const val EXTRA_ASK = "moshgrid_takeover_ask"
     const val KIND_RING = "ring"
     const val KIND_HELP = "help"
     /** A friend nearby asks me to light up my screen (1.7.5): rings like a call, with Light up / Not now. */
@@ -42,8 +44,8 @@ object TakeOver {
             .putExtra(EXTRA_KIND, kind).putExtra(EXTRA_PEER, peer)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
 
-    fun pending(context: Context, kind: String, peer: String?, requestCode: Int): PendingIntent =
-        PendingIntent.getActivity(context, requestCode, intent(context, kind, peer),
+    fun pending(context: Context, kind: String, peer: String?, requestCode: Int, askId: String? = null): PendingIntent =
+        PendingIntent.getActivity(context, requestCode, intent(context, kind, peer).putExtra(EXTRA_ASK, askId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     /** Android 14+ may refuse full-screen alerts for this app; the user can allow them in Settings. */

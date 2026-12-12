@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -265,6 +266,9 @@ internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit, f
                 else Scan.Friend(qr)
             }
             MoshInvites.open(context, text) -> { scanHaptic(view); null } // The invite dialog takes it from here.
+            // A real friend code, but refused: too old (a screenshot), or one phone's clock is wrong.
+            VerificationService.VerificationQR.fromUrlString(text) != null -> Scan.Problem("This friend code is too old",
+                "Ask them to open Add a friend and show the code live, not a screenshot. If it still fails, check the time on both phones.")
             else -> Scan.Problem("That isn't a MoshGrid code", "Point at a friend code, a socials code or an invite link from MoshGrid.")
         }).also { if (it is Scan.Friend || it is Scan.Socials) scanHaptic(view) }
     }
@@ -296,17 +300,25 @@ internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit, f
     val done: () -> Unit = { result = null; round += 1 }
     when (val r = result) {
         is Scan.Socials -> SocialsCardSheet(r.card, savedAt = null, onDismiss = done)
-        is Scan.Friend -> ScannedFriendSheet(r.qr, onAdd = {
-            val ok = chatViewModel.addFriendFromQr(r.qr)
-            if (ok) { friendAddedHaptic(view); com.bitchat.android.mosh.JustAdded.mark(r.qr.noiseKeyHex, r.qr.nickname) }
-            Toast.makeText(context, if (ok) "Added ${r.qr.nickname}. They'll see a request to add you back." else
-                "Couldn't reach ${r.qr.nickname}. Turn on Bluetooth or Internet and scan again.", Toast.LENGTH_LONG).show()
-            done()
-        }, onCancel = done)
+        is Scan.Friend -> AddScannedFriend(chatViewModel, r.qr, done)
         is Scan.Problem -> AlertDialog(onDismissRequest = done, title = { Text(r.title) }, text = { Text(r.line) },
             confirmButton = { TextButton(onClick = done) { Text("Scan again") } })
         null -> Unit
     }
+}
+
+/** Asks before adding the person in [qr], then adds them and says how it went. */
+@Composable
+internal fun AddScannedFriend(chatViewModel: ChatViewModel, qr: VerificationService.VerificationQR, done: () -> Unit) {
+    val context = LocalContext.current
+    val view = androidx.compose.ui.platform.LocalView.current
+    ScannedFriendSheet(qr, onAdd = {
+        val ok = chatViewModel.addFriendFromQr(qr)
+        if (ok) { friendAddedHaptic(view); com.bitchat.android.mosh.JustAdded.mark(qr.noiseKeyHex, qr.nickname) }
+        Toast.makeText(context, if (ok) "Added ${qr.nickname}. They'll see a request to add you back." else
+            "Couldn't reach ${qr.nickname}. Turn on Bluetooth or Internet and scan again.", Toast.LENGTH_LONG).show()
+        done()
+    }, onCancel = done)
 }
 
 /** Scanned a friend code (board 5): who, what adding them means, Add / Cancel. */
@@ -330,7 +342,7 @@ private fun ScannedFriendSheet(qr: VerificationService.VerificationQR, onAdd: ()
                     }
                 }
             }
-            PillButton("Add $who", primary = true, onClick = onAdd)
+            PillButton("Add $who", primary = true, icon = Icons.Outlined.PersonAdd, onClick = onAdd)
             TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Cancel", fontWeight = FontWeight.Bold) }
             Text("They'll see a request to add you back.", fontSize = 13.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         }

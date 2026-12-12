@@ -106,6 +106,32 @@ fun compassWords(bearingDeg: Double): String {
     return names[((a + 22.5) / 45).toInt() % 8]
 }
 
+/**
+ * 1.8.1: where someone is, in words, the same on every screen that shows a distance. [arrowDeg]: how far to turn from
+ * the way the phone points; null when no arrow can be trusted (no compass, or too close for GPS), so none is drawn.
+ */
+data class Whereabouts(val distance: String, val direction: String?, val arrowDeg: Double?) {
+    val line get() = listOfNotNull(distance, direction).joinToString(" · ")
+}
+
+fun whereabouts(me: LocationUpdate, them: LocationUpdate, headingDeg: Double?): Whereabouts {
+    if (samePlace(me, them)) return Whereabouts("Right here", null, null)
+    return when (val g = guidance(me, them)) {
+        Guidance.CloseLookAround -> Whereabouts("Within 20 m", "look around", null)
+        is Guidance.Arrow -> {
+            val distance = (if (g.rough) "about " else "") + distanceWords(g.distanceM)
+            if (headingDeg == null) Whereabouts(distance, "to the ${compassWords(g.bearingDeg)}", null)
+            else (((g.bearingDeg - headingDeg) % 360 + 360) % 360).let { Whereabouts(distance, directionWords(it), it) }
+        }
+    }
+}
+
+fun distanceWords(d: Double): String = when {
+    d < 1000 -> "${d.toInt()} m"
+    d < 100_000 -> "%.1f km".format(d / 1000)
+    else -> "%,d km".format(Math.round(d / 1000))   // far away: tenths add nothing
+}
+
 /** South-west and north-east corners of what the map should show. */
 data class GeoBox(val south: Double, val west: Double, val north: Double, val east: Double)
 

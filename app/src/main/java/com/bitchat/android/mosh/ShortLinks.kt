@@ -4,7 +4,7 @@ import com.bitchat.android.nostr.NostrEvent
 import java.util.Random
 
 /**
- * Short invite links (1.6): `https://moshgrid.vercel.app/add#K7QX2M9P` instead of ~160 characters.
+ * Short invite links, made by 1.6 to 1.8.0 and only opened since (1.8.1 shares the whole invite): `https://moshgrid.vercel.app/add#K7QX2M9P` instead of ~160 characters.
  * The full invite (exactly what a long link holds: name, public keys, token, expiry) waits on MoshGrid's own
  * relay as a Nostr event (kind [KIND], d-tag `moshgrid-invite:<code>`, NIP-40 expiration) for [LIFE_SEC].
  * The code stays after '#', so the website never sees it. See docs/MOSH_INVITES.md.

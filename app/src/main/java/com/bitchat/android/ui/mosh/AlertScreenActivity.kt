@@ -93,6 +93,9 @@ class AlertScreenActivity : ComponentActivity() {
         showing = kind
         lockedState.value = isLockedNow()
         val peer = i.getStringExtra(TakeOver.EXTRA_PEER)
+        val ask = i.getStringExtra(TakeOver.EXTRA_ASK)
+        if (kind == TakeOver.KIND_SEEK && peer != null && ask != null && MoshRuntime.isInitialised)
+            com.bitchat.android.mosh.MoshFindSession.restoreAsk(peer, ask)
         setContent {
             BitchatTheme(darkTheme = true) {
                 when (kind) {

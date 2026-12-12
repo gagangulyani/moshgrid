@@ -164,6 +164,8 @@ class NostrDirectMessageHandler(
                     return
                 }
 
+                if (!fromFriend(senderPubkey)) return
+
                 val message = BitchatMessage(
                     id = pm.messageID,
                     sender = senderNickname,
@@ -262,6 +264,7 @@ class NostrDirectMessageHandler(
                 ackDeliveryOnce(messageId, senderPubkey, recipientIdentity)
             }
             NoisePayloadType.FILE_TRANSFER -> {
+                if (!fromFriend(senderPubkey)) return
                 // Properly handle encrypted file transfer
                 val file = BitchatFilePacket.decode(payload.data)
                 if (file != null) {
@@ -334,11 +337,19 @@ class NostrDirectMessageHandler(
                 // Group members who are not friends are found by the Nostr key their group's creator gave us.
                 val noiseKey = com.bitchat.android.favorites.FavoritesPersistenceService.shared.findNoiseKey(senderPubkey)
                     ?: if (com.bitchat.android.mosh.MoshCodec.isGroupType(payload.type) || payload.type == NoisePayloadType.RING)
-                        com.bitchat.android.mosh.MoshGroups.noiseKeyForNostr(senderPubkey) else null
+                        com.bitchat.android.mosh.MoshCodec.decode(payload)?.let { com.bitchat.android.mosh.MoshGroups.noiseKeyForNostr(senderPubkey, it) } else null
                 val peerID = noiseKey?.let { com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(it) } ?: return
                 com.bitchat.android.mosh.MoshInbox.receive(peerID, payload)
             }
         }
+    }
+
+    /** The Bluetooth path's rule ([com.bitchat.android.mosh.MoshInbox.takesChatFrom]) for a message signed by [senderPubkey]. */
+    private fun fromFriend(senderPubkey: String): Boolean {
+        val inbox = com.bitchat.android.mosh.MoshInbox
+        if (inbox.friends == null) return true
+        val key = FavoritesPersistenceService.shared.findNoiseKey(senderPubkey) ?: return false
+        return inbox.takesChatFrom(com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(key) ?: return false)
     }
 
     private suspend fun handleFavoriteControl(
@@ -371,9 +382,10 @@ class NostrDirectMessageHandler(
                 ?.peerNickname
                 ?.takeUnless { it.equals("Unknown", ignoreCase = true) }
                 ?: senderNickname
+            val notice = com.bitchat.android.mosh.MoshNotices.friendChange(displayName, control.isFavorite, relationship?.isFavorite == true) ?: return true
             val systemMessage = BitchatMessage(
                 sender = "system",
-                content = com.bitchat.android.mosh.MoshNotices.friendChange(displayName, control.isFavorite, relationship?.isFavorite == true),
+                content = notice,
                 timestamp = timestamp,
                 isRelay = false,
                 isPrivate = true,

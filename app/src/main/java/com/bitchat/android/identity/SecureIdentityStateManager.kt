@@ -80,14 +80,24 @@ class SecureIdentityStateManager {
     
     // MARK: - Static Key Management
     
+    /** A saved key is there but the phone's key store didn't give it: use a new one for now, never save over it. */
+    @Volatile var keyUnreadable = false
+        private set
+
+    /** The key store can fail once and work a moment later: [read] gets three tries before its error counts. */
+    private fun <T> retrying(read: () -> T): T {
+        repeat(2) { try { return read() } catch (_: Exception) { Thread.sleep(50) } }
+        return read()
+    }
+
     /**
      * Load saved static key pair
      * Returns (privateKey, publicKey) or null if none exists
      */
     fun loadStaticKey(): Pair<ByteArray, ByteArray>? {
         return try {
-            val privateKeyString = prefs.getString(KEY_STATIC_PRIVATE_KEY, null)
-            val publicKeyString = prefs.getString(KEY_STATIC_PUBLIC_KEY, null)
+            val privateKeyString = retrying { prefs.getString(KEY_STATIC_PRIVATE_KEY, null) }
+            val publicKeyString = retrying { prefs.getString(KEY_STATIC_PUBLIC_KEY, null) }
             
             if (privateKeyString != null && publicKeyString != null) {
                 val privateKey = android.util.Base64.decode(privateKeyString, android.util.Base64.DEFAULT)
@@ -106,7 +116,8 @@ class SecureIdentityStateManager {
                 null
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to load static key: ${e.message}")
+            com.bitchat.android.mosh.MoshMonitor.failed("identity_load_failed", e)
+            keyUnreadable = true
             null
         }
     }
@@ -144,8 +155,8 @@ class SecureIdentityStateManager {
      */
     fun loadSigningKey(): Pair<ByteArray, ByteArray>? {
         return try {
-            val privateKeyString = prefs.getString(KEY_SIGNING_PRIVATE_KEY, null)
-            val publicKeyString = prefs.getString(KEY_SIGNING_PUBLIC_KEY, null)
+            val privateKeyString = retrying { prefs.getString(KEY_SIGNING_PRIVATE_KEY, null) }
+            val publicKeyString = retrying { prefs.getString(KEY_SIGNING_PUBLIC_KEY, null) }
             
             if (privateKeyString != null && publicKeyString != null) {
                 val privateKey = android.util.Base64.decode(privateKeyString, android.util.Base64.DEFAULT)
@@ -164,6 +175,7 @@ class SecureIdentityStateManager {
                 null
             }
         } catch (e: Exception) {
+            keyUnreadable = true
             Log.e(TAG, "Failed to load signing key: ${e.message}")
             null
         }

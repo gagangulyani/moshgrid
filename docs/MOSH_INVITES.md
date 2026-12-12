@@ -15,8 +15,10 @@ bytes = 01 key(noise) key(nostr) token(16) u64(expiresAtSec) str(name)
 
 The code is in the `#fragment`, which browsers never send to the website. Anyone who sees the
 link sees the name and two public keys, not a location. The `/add` page only offers to open the
-app or download it. Links last 7 days; a link with less than a day left is replaced by a fresh one
-when shared again. "Stop old links working" replaces the token at once.
+app or download it. A link's token lasts 7 days. Once it has less than 6 days
+left, sharing again uses a fresh token, so a link handed out always works for at least 6 days. Tokens of links
+already sent keep working until they run out. "Make a new link" (Add a friend) and "Stop my old invite links now"
+(What friends can see) stop every earlier link at once.
 
 Parsing is fail-closed: wrong version, short or trailing bytes, blank or over-long name, an
 all-zero key or no expiry make it invalid.
@@ -38,7 +40,7 @@ yet, and the mesh friend gate would refuse them anyway). Golden vectors:
 ## Rules (`InviteBook`)
 
 - **Request** (B to A): kept only if its Nostr key is the one that signed the gift wrap, it carries
-  A's current unexpired token, and it is not from A or from someone already a mutual friend. One
+  an unexpired token of A's, and it is not from A or from someone already a mutual friend. One
   per person; at most 20 waiting. A sees it on the Friends page, a home banner and a notification.
 - **Accept** (A to B): counts only if it matches a request B sent with A's link: same token, same
   Noise and Nostr keys as the link, within 7 days. It echoes the token of the request, so it
@@ -97,7 +99,11 @@ Scanning a friend code used to need a Bluetooth link ("isn't nearby"). Since 1.6
   `AddedQrTest.addedQrGoldenVector`. Apps before 1.6 reject kind 3 (fail closed); the scanner then still
   shows them as added, and they can add back by scanning the scanner's code.
 
-## Short links (1.6)
+## Short links (1.6 to 1.8.0, only opened since 1.8.1)
+
+1.8.1 no longer makes short links. They were handed out without waiting for the relay to say it had kept the
+invite, so a link whose invite never arrived looked expired to the friend and was reused for days. The shared link now
+holds the whole invite. Short links already sent are still opened, as below.
 
 `https://moshgrid.vercel.app/add#K7QX2M9P`: 8 symbols from `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no 0/O, 1/I),
 about 40 bits. The code stays after `#`, so the website never sees it.
@@ -109,5 +115,4 @@ about 40 bits. The code stays after `#`, so the website never sees it.
   valid answer is the same invite and each is signed by the Nostr key inside that invite (`ShortLinks.pick`).
   Two different invites under one code (someone squatting it) means the link is refused. Nothing back means
   "expired or no signal". Then it continues exactly as a long link (same token, same Accept step).
-- Life: 4 days (the relay deletes older events). The long link stays available ("Send the long link") and
-  works offline for 7 days. Tests: `ShortLinksTest`.
+- Life: 4 days (the relay deletes older events). Tests: `ShortLinksTest`.

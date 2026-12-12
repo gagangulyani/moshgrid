@@ -28,8 +28,9 @@ not start like a JPEG, a short read or trailing bytes make it `null`. Golden vec
   friend, is no more than 24 h ahead of this phone's clock, and decodes as a square image 16 to
   512 pixels a side. A removal is kept as a marker, so an older copy arriving late cannot bring the
   photo back.
-- **Sending.** The app makes a 160 × 160 JPEG (centre crop, EXIF orientation applied, quality
-  lowered until it is at most 10 KiB). Each mutual friend gets it once per change, and again every
+- **Sending.** The app makes a square JPEG of at most 10 KiB (centre crop, EXIF orientation applied): the
+  largest of 400, 320, 256, 200 and 160 pixels that fits at quality 62 or better, else 160 pixels at a lower
+  quality. Before 1.8.1 it was always 160; older versions show the bigger ones. Each mutual friend gets it once per change, and again every
   12 h in case a copy was lost; a friend added later gets it on the next minute tick. Routing is
   the normal `MoshSender` path: Bluetooth when there is an encrypted session, otherwise the
   internet. A change stamps `max(now, previous + 1)` so friends always take it even if the clock
@@ -41,4 +42,5 @@ not start like a JPEG, a short read or trailing bytes make it `null`. Golden vec
 
 ## Not in v1
 
-Group photos, photos for group members who are not friends, and full-size viewing.
+Group photos, and photos for group members who are not friends. Tapping a friend's photo on their profile opens it
+big since 1.8.1, from this same small copy.

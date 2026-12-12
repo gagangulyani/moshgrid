@@ -29,8 +29,9 @@ class ConversationNotificationReceiver : BroadcastReceiver() {
                 var acknowledged = false
                 when (intent.action) {
                     NotificationManager.ACTION_MARK_CONVERSATION_READ -> {
-                        acknowledged =
-                            AppStateStore.setPrivateConversationRead(conversationID, true)
+                        // The notification goes either way: they asked for it to be gone (1.8.1).
+                        AppStateStore.setPrivateConversationRead(conversationID, true)
+                        acknowledged = true
                     }
 
                     NotificationManager.ACTION_REPLY_TO_CONVERSATION -> {
@@ -77,6 +78,9 @@ class ConversationNotificationReceiver : BroadcastReceiver() {
                                 )
                             acknowledged =
                                 AppStateStore.setPrivateConversationRead(conversationID, true)
+                        } else kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            android.widget.Toast.makeText(context, "Your reply wasn't sent. Open MoshGrid and try again.",
+                                android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                 }

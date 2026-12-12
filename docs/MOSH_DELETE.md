@@ -8,15 +8,15 @@ The code is the authority; this page says what it does.
 
 ## What people see
 
-- **Ask**: "Delete this message?" with Delete for everyone / Delete for me / Cancel; Delete for everyone
-  asks again: "Delete for everyone?" / "Deletes it on Jo's phone too, if their MoshGrid gets it. They may
-  have seen it already." (group: "Deletes it for everyone in Camp crew whose MoshGrid gets it. ...").
+- **Ask** (one question since 1.8.1): "Delete message?" with Delete for everyone / Delete for me / Cancel, and
+  "Delete for everyone also removes it from Jo's phone, if their MoshGrid gets it. They may have seen it
+  already." (group: "Delete for everyone removes it for everyone in Camp crew whose MoshGrid gets it. ...").
 - **My bubble**: stays in place, grey italic "You deleted this message" with its time. Under it
   (1:1): "Waiting for Jo" until Jo's phone acks the delete, then "Deleted for Jo"; "Couldn't reach Jo"
   when the retries ran out (see Sending). Group: "Waiting for 2 of 5", then "Deleted for everyone".
 - **Their bubble**: grey italic "This message was deleted", same place and time. The message's line
   leaves its notification (rebuilt quietly; the notification goes if it was the only line).
-- A deleted bubble's long-press has only Delete for me. It can't be replied to; a quote of it reads
+- A deleted bubble's long-press has only Delete, for this phone. It can't be replied to; a quote of it reads
   "Deleted message". The Chats preview reads "Message deleted".
 - Old replies that quoted the message keep their quote line in their stored text, but it is never shown:
   a reply whose quote no longer matches a message, with a deleted message before it, shows a

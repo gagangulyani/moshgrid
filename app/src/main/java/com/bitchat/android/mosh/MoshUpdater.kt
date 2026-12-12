@@ -55,34 +55,50 @@ object UpdateManifest {
     }.getOrNull()
 }
 
-/** When an update that the regular check found installs by itself. Installing restarts the app. */
+/** When an update that the regular check found downloads and installs by itself. Installing restarts the app. */
 object UpdatePolicy {
-    /** On mobile data, wait until MoshGrid hasn't been open for this long, so it never restarts mid-gig. */
+    /** Wait until MoshGrid hasn't been open for this long, so it never restarts mid-gig. */
     const val IDLE_MS = 60 * 60_000L
 
-    fun autoInstall(onWifi: Boolean, helpLive: Boolean, inUse: Boolean, lastUsedMs: Long, nowMs: Long): Boolean =
-        !helpLive && (onWifi || (!inUse && nowMs - lastUsedMs >= IDLE_MS))
+    private fun idle(inUse: Boolean, lastUsedMs: Long, nowMs: Long) = !inUse && nowMs - lastUsedMs >= IDLE_MS
+
+    /** Wi-Fi: straight away (only the download). Mobile data: once the app has been idle. */
+    fun autoDownload(onWifi: Boolean, inUse: Boolean, lastUsedMs: Long, nowMs: Long): Boolean = onWifi || idle(inUse, lastUsedMs, nowMs)
+
+    /**
+     * 1.8.1: never while the app is on screen, on any network (it closed in front of people on Wi-Fi), and never
+     * while [needed]: an Alert, a search, a ring, a lit-up screen or At a gig, which a restart would end.
+     */
+    fun autoInstall(needed: Boolean, inUse: Boolean, lastUsedMs: Long, nowMs: Long): Boolean =
+        !needed && idle(inUse, lastUsedMs, nowMs)
 }
 
 /**
  * Keeps MoshGrid up to date from moshgrid.vercel.app (the same place people download it).
- * Checks at most every [CHECK_EVERY_MS] while Internet is on. On Wi-Fi it downloads by itself;
- * on mobile data it waits until the app hasn't been open for [UpdatePolicy.IDLE_MS] (or a tap). An APK is installed only if its SHA-256 matches version.json
+ * Checks at most every [CHECK_EVERY_MS] while Internet is on. On Wi-Fi it downloads by itself, on mobile data
+ * once the app hasn't been open for [UpdatePolicy.IDLE_MS]; it installs by itself only after that idle time
+ * ([State.Ready] until then), or on a tap. An APK is installed only if its SHA-256 matches version.json
  * and it is signed with the same key as this app. On Android 12+ it installs without a tap
  * (UPDATE_PACKAGES_WITHOUT_USER_ACTION, a self-update, and a recent enough targetSdk); older
  * Android, or a version without that permission doing the update, asks the person to confirm.
  */
 object MoshUpdater {
     const val CHECK_EVERY_MS = 6 * 60 * 60_000L
+    private const val RETRY_CHECK_MS = 15 * 60_000L
     private const val MANIFEST_URL = "https://" + "moshgrid.vercel.app" + "/version.json"
     private const val CHANNEL_ID = "mosh_updates"
     private const val NOTIFICATION_ID = 0x49001
+    private const val INSTALL_TIMEOUT_MS = 5 * 60_000L
 
     sealed interface State {
         object Idle : State
         data class Available(val update: AvailableUpdate) : State
         data class Downloading(val update: AvailableUpdate, val percent: Int) : State
+        /** Downloaded; installs when MoshGrid has been idle for a while, or on a tap (1.8.1). */
+        data class Ready(val update: AvailableUpdate) : State
         data class Installing(val update: AvailableUpdate) : State
+        /** Android wants the person to confirm; [openConfirm] shows its screen (again) (1.8.1). */
+        data class NeedsConfirm(val update: AvailableUpdate) : State
         data class Failed(val update: AvailableUpdate, val reason: String) : State
     }
 
@@ -91,8 +107,6 @@ object MoshUpdater {
         object None : Check
         object Checking : Check
         object UpToDate : Check
-        /** A newer version was found: ask before downloading it. */
-        data class Found(val update: AvailableUpdate) : Check
         data class Error(val reason: String) : Check
     }
 
@@ -104,6 +118,10 @@ object MoshUpdater {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
     @Volatile private var lastCheckMs = 0L
+    /** The install session running now. -1: none known (app just started); 0: between sessions. */
+    @Volatile private var session = -1
+    @Volatile private var confirm: Intent? = null
+    @Volatile private var installingSinceMs = 0L
     @Volatile private var inUse = false
     /** When MoshGrid was last on screen. Starts at process start, so a fresh start never counts as idle. */
     @Volatile private var lastUsedMs = System.currentTimeMillis()
@@ -120,39 +138,85 @@ object MoshUpdater {
     fun maybeCheck(context: Context) {
         val app = context.applicationContext
         if (BuildConfig.PLAY_STORE) return  // Play installs updates; Play policy forbids self-updates
-        if (!MoshRuntime.isInitialised || !MoshRuntime.prefs.internet) return
+        if (!MoshRuntime.isInitialised) return
+        settle(app)
+        if (!MoshRuntime.prefs.internet) return
         val now = System.currentTimeMillis()
-        if (now - lastCheckMs < CHECK_EVERY_MS) {
-            // Found earlier but waiting (mobile data, app in use, or Help): install once it's a good moment.
+        if (now - lastCheckMs in 0 until CHECK_EVERY_MS) {
+            // Found earlier but waiting (mobile data and the app in use): download it once it's a good moment.
             val waiting = (_state.value as? State.Available)?.update ?: return
-            if (autoInstallNow(app)) scope.launch {
-                runCatching { lock.withLock { if (_state.value is State.Available) install(app, waiting) } }
+            if (autoDownloadNow(app)) scope.launch {
+                runCatching { lock.withLock { if (_state.value is State.Available) install(app, waiting, tapped = false) } }
                     .onFailure { MoshMonitor.failed("update_failed", it) }
             }
             return
         }
-        lastCheckMs = now
+        lastCheckMs = now - CHECK_EVERY_MS + RETRY_CHECK_MS   // no answer from the site: again in 15 minutes
         scope.launch { runCatching { check(app) }.onFailure { MoshMonitor.failed("update_check_failed", it) } }
     }
 
-    private fun autoInstallNow(context: Context): Boolean {
-        val helpLive = MoshRuntime.help.activeAlertId != null || MoshRuntime.store.activeHelp.value.isNotEmpty()
-        return UpdatePolicy.autoInstall(onWifi(context), helpLive, inUse, lastUsedMs, System.currentTimeMillis())
+    /** Debug builds and tests only: put the update screens into a state. */
+    internal fun showForTest(s: State) { if (BuildConfig.DEBUG) _state.value = s }
+
+    /** Every minute: install a [State.Ready] update at a good moment, and don't say "Installing" for ever. */
+    private fun settle(app: Context) {
+        when (val s = _state.value) {
+            is State.Ready -> if (autoInstallNow(app)) scope.launch {
+                runCatching { lock.withLock {
+                    if (_state.value != s) return@withLock
+                    // The file is gone (Erase, or Android cleared the cache): back to waiting for a good moment to download.
+                    if (apkFile(app, s.update).exists()) install(app, s.update, tapped = false) else _state.value = State.Available(s.update)
+                } }.onFailure { MoshMonitor.failed("update_failed", it) }
+            }
+            is State.Installing -> if (System.currentTimeMillis() - installingSinceMs > INSTALL_TIMEOUT_MS) {
+                MoshMonitor.event(app, "update_install_timeout")
+                _state.compareAndSet(s, State.Failed(s.update, "Android didn't finish the update."))
+            }
+            else -> Unit
+        }
+    }
+
+    /** My own Alert or a friend's is live: the app must not restart unless the person says so. */
+    fun alertLive(): Boolean = MoshRuntime.help.activeAlertId != null || MoshRuntime.store.activeHelp.value.values.any {
+        // Repeated every minute or two while it is on: one not heard for half an hour no longer holds updates back.
+        System.currentTimeMillis() - it.raisedAtMs < 30 * 60_000L
+    }
+
+    /** Something a restart would end. Searches, rings and lit-up screens live in memory only. */
+    private fun neededNow(context: Context): Boolean = alertLive() || MoshFindSession.finding().isNotEmpty() ||
+        MoshFindSession.seekers().isNotEmpty() || MoshRings.incoming() != null || MoshFlash.active.value != null ||
+        com.bitchat.android.mesh.AtAGigStore.load(context) != null
+
+    private fun autoDownloadNow(context: Context) =
+        UpdatePolicy.autoDownload(onWifi(context), inUse, lastUsedMs, System.currentTimeMillis())
+
+    private fun autoInstallNow(context: Context): Boolean =
+        UpdatePolicy.autoInstall(neededNow(context), inUse, lastUsedMs, System.currentTimeMillis())
+
+    /** An update is on its way: a check must not replace its state. */
+    private fun busy(): Boolean = _state.value is State.Downloading || _state.value is State.Installing
+
+    /** A check's answer. A downloaded update stays unless the site has a newer one by now. True: [found] is new. */
+    private fun take(found: AvailableUpdate?): Boolean {
+        val have = when (val s = _state.value) { is State.Ready -> s.update; is State.NeedsConfirm -> s.update; else -> null }
+        if (have != null && (found == null || found.versionCode <= have.versionCode)) return false
+        _state.value = if (found == null) State.Idle else State.Available(found)
+        return found != null
     }
 
     private suspend fun check(context: Context) = lock.withLock {
-        if (_state.value is State.Downloading || _state.value is State.Installing) return@withLock
+        if (busy()) return@withLock
         val json = runCatching { get(MANIFEST_URL) }.getOrNull()?.toString(Charsets.UTF_8) ?: return@withLock
-        val update = UpdateManifest.parse(json, BuildConfig.VERSION_CODE, Build.SUPPORTED_ABIS.toList()) ?: run {
-            _state.value = State.Idle; return@withLock
-        }
-        _state.value = State.Available(update)
-        if (autoInstallNow(context)) install(context, update)
+        lastCheckMs = System.currentTimeMillis()
+        // Tapped Update while this was asking the site: that tap's download comes next.
+        if (busy()) return@withLock
+        val update = UpdateManifest.parse(json, BuildConfig.VERSION_CODE, Build.SUPPORTED_ABIS.toList())
+        if (take(update) && update != null && autoDownloadNow(context)) install(context, update, tapped = false)
     }
 
     /**
-     * "Check for updates" tapped: check now, ignoring the 6-hour wait. A newer version is offered
-     * ([Check.Found]); "Download and install" ([start]) is the go-ahead to use data, on any network.
+     * "Check now" tapped: ignores the 6-hour wait. A newer version is offered ([State.Available]); Update
+     * ([start]) is the go-ahead to use data, on any network.
      */
     fun checkNow(context: Context) {
         val app = context.applicationContext
@@ -165,42 +229,50 @@ object MoshUpdater {
         _check.value = Check.Checking
         scope.launch {
             lock.withLock {
-                if (_state.value is State.Downloading || _state.value is State.Installing) { _check.value = Check.None; return@withLock }
+                if (busy()) { _check.value = Check.None; return@withLock }
                 val json = runCatching { get(MANIFEST_URL) }.getOrNull()?.toString(Charsets.UTF_8)
                 if (json == null) {
                     _check.value = Check.Error("Couldn't reach moshgrid.vercel.app. Check your connection and try again.")
                     return@withLock
                 }
                 lastCheckMs = System.currentTimeMillis()
+                if (busy()) { _check.value = Check.None; return@withLock }
                 val update = UpdateManifest.parse(json, BuildConfig.VERSION_CODE, Build.SUPPORTED_ABIS.toList())
-                if (update == null) { _state.value = State.Idle; _check.value = Check.UpToDate; return@withLock }
-                _state.value = State.Available(update)
-                _check.value = Check.Found(update)
+                take(update)
+                _check.value = if (_state.value == State.Idle) Check.UpToDate else Check.None
             }
         }
     }
 
-    /** Ask again about an update already found (the row was tapped while one is waiting). */
-    fun offer() {
-        (_state.value as? State.Available)?.let { _check.value = Check.Found(it.update) }
-    }
-
-    /** "Later" on the offer: keep the update waiting, stop asking. */
-    fun dismissOffer() {
-        if (_check.value is Check.Found) _check.value = Check.None
-    }
-
-    /** "Download and install" (or "try again") tapped. */
-    fun start(context: Context) {
+    /**
+     * Update, Install now or Try again tapped. Shows as downloading at once, even while a check holds the lock.
+     * While an Alert is live it only downloads, unless the person said [evenDuringAlert].
+     */
+    fun start(context: Context, evenDuringAlert: Boolean = false) {
         if (BuildConfig.PLAY_STORE) return  // Play installs updates; Play policy forbids self-updates
-        dismissOffer()
         val s = _state.value
-        val u = when (s) { is State.Available -> s.update; is State.Failed -> s.update; else -> return }
-        scope.launch { lock.withLock { install(context.applicationContext, u) } }
+        val u = when (s) { is State.Available -> s.update; is State.Failed -> s.update; is State.Ready -> s.update; else -> return }
+        if (!_state.compareAndSet(s, State.Downloading(u, if (s is State.Ready) 100 else 0))) return
+        _check.value = Check.None
+        scope.launch { lock.withLock {
+            // A check that was already running may have started this very update.
+            if (_state.value is State.Installing || _state.value is State.NeedsConfirm) return@withLock
+            install(context.applicationContext, u, tapped = true, evenDuringAlert = evenDuringAlert)
+        } }
     }
 
-    internal fun install(context: Context, u: AvailableUpdate) {
-        val file = File(context.cacheDir, "update/MoshGrid-${u.versionCode}.apk")
+    /** "Continue" tapped: Android's confirm screen again, or a fresh install if Android dropped that one. */
+    fun openConfirm(context: Context) {
+        val s = _state.value as? State.NeedsConfirm ?: return
+        val alive = runCatching { context.packageManager.packageInstaller.getSessionInfo(session) != null }.getOrDefault(false)
+        val shown = alive && confirm?.let { c -> runCatching { context.startActivity(c) }.isSuccess } == true
+        if (!shown && _state.compareAndSet(s, State.Available(s.update))) start(context, evenDuringAlert = true)
+    }
+
+    private fun apkFile(context: Context, u: AvailableUpdate) = File(context.cacheDir, "update/MoshGrid-${u.versionCode}.apk")
+
+    internal fun install(context: Context, u: AvailableUpdate, tapped: Boolean = true, evenDuringAlert: Boolean = true) {
+        val file = apkFile(context, u)
         try {
             if (!file.exists() || sha256(file) != u.sha256) {
                 file.parentFile?.mkdirs()
@@ -209,8 +281,16 @@ object MoshUpdater {
             }
             if (sha256(file) != u.sha256) return fail(u, file, "The download was damaged. Try again.")
             if (!sameSigner(context, file)) return fail(u, file, "That file isn't signed by MoshGrid, so it wasn't installed.")
+            // Checked here, right before it installs: an Alert may have come in during the download.
+            fun mayInstall() = if (tapped) evenDuringAlert || !alertLive() else autoInstallNow(context)
+            if (!mayInstall()) { _state.value = State.Ready(u); return }
+            installingSinceMs = System.currentTimeMillis()
             _state.value = State.Installing(u)
             val pi = context.packageManager.packageInstaller
+            // An earlier try that was never confirmed: drop it, and its notification, so only one is waiting.
+            session = 0; confirm = null
+            runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+            pi.mySessions.forEach { old -> runCatching { pi.abandonSession(old.sessionId) } }
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
                 // Without a label, install and Play Protect prompts can show the raw app id instead of "MoshGrid".
@@ -220,26 +300,34 @@ object MoshUpdater {
                 if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             }
             val id = pi.createSession(params)
-            pi.openSession(id).use { session ->
-                session.openWrite("base.apk", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; session.fsync(out) }
+            session = id
+            pi.openSession(id).use { writer ->
+                writer.openWrite("base.apk", 0, file.length()).use { out -> file.inputStream().use { it.copyTo(out) }; writer.fsync(out) }
                 val status = PendingIntent.getBroadcast(context, id, Intent(context, UpdateStatusReceiver::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-                session.commit(status.intentSender)
+                // Again after the copy, which takes a few seconds: someone may have opened MoshGrid, or an Alert come in.
+                if (!mayInstall()) { writer.abandon(); session = 0; _state.value = State.Ready(u); return }
+                writer.commit(status.intentSender)
             }
         } catch (e: Exception) {
             if (e !is java.io.IOException) MoshMonitor.failed("update_failed", e)
-            fail(u, file, "Couldn't update: check your connection and try again.")
+            fail(u, file, "Couldn't update: check your connection and free space, then try again.")
         }
     }
 
     internal fun onStatus(context: Context, intent: Intent) {
-        val u = (_state.value as? State.Installing)?.update
+        // A dropped earlier try reports "aborted" too: it must not end the one running now.
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        if (session != -1 && id != -1 && id != session) return
+        val u = when (val s = _state.value) { is State.Installing -> s.update; is State.NeedsConfirm -> s.update; else -> null }
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                this.confirm = confirm
+                if (u != null) _state.value = State.NeedsConfirm(u)
                 // In front: show Android's confirm screen now. Otherwise a notification opens it later.
                 if (androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) runCatching { context.startActivity(confirm) }
                 else notify(context, u, confirm)

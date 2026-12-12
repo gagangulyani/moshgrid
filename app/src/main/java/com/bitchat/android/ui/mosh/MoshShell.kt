@@ -27,11 +27,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.SignalCellularAlt
@@ -53,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -68,10 +69,7 @@ import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.ui.ChatViewModel
 
 /** Pages opened from home (⋮ menu, network button, You), shown full screen with a back arrow. */
-private enum class Page { FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST }
-
-/** How loud an in-app banner is: Help is solid red, problems are amber, the rest are plain tiles. */
-private enum class Tone { HELP, WARN, INFO }
+private enum class Page { FRIEND_CODE, REQUESTS, WHAT_SHARED, SOCIALS, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST, NOTICES, UPDATE }
 
 /**
  * MoshGrid's top level: first-run setup, then Chats as home, and a bottom bar of four equal tabs
@@ -87,25 +85,26 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         MoshOnboarding(prefs, chatViewModel.nickname.collectAsState().value, onName = { chatViewModel.setNickname(it) }) { onboarded = true }
         return
     }
-    var tab by remember { mutableStateOf(HomeTab.CHATS) }
-    var page by remember { mutableStateOf<Page?>(null) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(HomeTab.CHATS) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Page?>(null) }
     // Add a friend (1.8: one page, FRIEND_CODE): open on the scanner (true) or on my code. Back closes it, so you land
     // where you opened it. "What friends can see" returns to [whatFrom].
-    var codeScan by remember { mutableStateOf(false) }
-    var whatFrom by remember { mutableStateOf<Page?>(null) }
+    var codeScan by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var whatFrom by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Page?>(null) }
     val addFriend = { codeScan = false; page = Page.FRIEND_CODE }
     // The one profile page, over everything (from Friends, a chat header or Find).
-    var profileOpen by remember { mutableStateOf<String?>(null) }
+    var profileOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // Safety code page, over the profile.
     var safetyFor by remember { mutableStateOf<String?>(null) }
     // Groups: the open chat, its info page, and the new-group page.
-    var groupOpen by remember { mutableStateOf<String?>(null) }
-    var groupInfo by remember { mutableStateOf(false) }
+    var groupOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var groupAdding by remember { mutableStateOf(false) }
+    var groupInfo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var groupCompass by remember { mutableStateOf(false) }
     LaunchedEffect(groupOpen) { groupCompass = false }
     var newGroup by remember { mutableStateOf(false) }
     LaunchedEffect(openGroup) { if (openGroup != null) { groupOpen = openGroup.first; groupInfo = false; page = null } }
-    var showHelp by remember { mutableStateOf(false) }
+    var showHelp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var helpList by remember { mutableStateOf(false) }
     // "Turn off MoshGrid?" (You page, Chats ⋮ menu, or the service notification's Turn off).
     var turnOffAsk by remember { mutableStateOf(false) }
@@ -133,6 +132,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(openCode) { PeopleRequests.take()?.let { scan -> tab = HomeTab.PEOPLE; codeScan = scan; page = Page.FRIEND_CODE } }
     // Friend to focus on Find, from a tapped Help notification. Cleared when Find is opened by hand.
     var findFocus by remember { mutableStateOf(openFind?.first) }
+    val findView = remember { mutableStateOf(FindView.COMPASS) }
     // Bumped whenever a banner asks Find to open on someone, so Find refocuses even if already open.
     var findRequest by remember { mutableStateOf(0) }
     LaunchedEffect(openFind) {
@@ -154,7 +154,10 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         profileOpen = null; showHelp = true
     }
     val help by MoshRuntime.store.activeHelp.collectAsState()
-    var hiddenHelp by remember { mutableStateOf(emptyMap<String, Long>()) }
+    // Banners closed with their X. They come back when they change (a newer alert, another version), and the bell lists them.
+    var hiddenNotices by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var newsFrom by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Page?>(null) }
+    var pageFrom by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Page?>(null) }  // where Back from the Update page goes
     val context = LocalContext.current
     var clockNow by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clockNow = System.currentTimeMillis() } }
@@ -174,66 +177,29 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     var ownHelpOn by remember { mutableStateOf(MoshRuntime.help.activeAlertId != null) }
     LaunchedEffect(showHelp) { while (true) { ownHelpOn = MoshRuntime.help.activeAlertId != null; kotlinx.coroutines.delay(2_000) } }
 
+    val facts = rememberNoticeFacts(ownHelpOn)
+    val notices = com.bitchat.android.mosh.Notices.of(facts)
+    var noticesSeen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val needYou = com.bitchat.android.mosh.Notices.dot(notices, noticesSeen)
     val goFind: (String?, Boolean) -> Unit = { peer, meeting ->
         findFocus = peer; findMeeting = meeting; findRequest++; page = null; tab = HomeTab.FIND
     }
+    val onNotice: (com.bitchat.android.mosh.Notices.Notice) -> Unit = { n ->
+        when (n.id) {
+            com.bitchat.android.mosh.Notices.Id.MY_ALERT -> showHelp = true
+            com.bitchat.android.mosh.Notices.Id.FRIENDS_ALERT ->
+                if (n.peer == null) helpList = true else goFind(n.peer, false)
+            com.bitchat.android.mosh.Notices.Id.REQUESTS -> goPeople()
+            com.bitchat.android.mosh.Notices.Id.UPDATE -> { pageFrom = page; page = Page.UPDATE }
+            else -> openSettingFor(context, n.id)
+        }
+    }
     val banners: @Composable () -> Unit = {
-        if (ownHelpOn && tab != HomeTab.FIND) {
-            Banner("Your alert is on", "Friends get an alert every minute or two.", Tone.HELP, action = "Open") { showHelp = true }
-        }
-        // Hidden alerts come back as soon as that friend sends a newer one (their Help keeps updating).
-        val help = help.filter { (peer, h) -> hiddenHelp[peer] != h.raisedAtMs }
-        if (help.isNotEmpty()) {
-            val names = help.keys.joinToString { MoshRuntime.friends.displayName(it) ?: "A friend" }
-            // Help is never cleared by time: a phone that stops sending may be the emergency. Show the age instead.
-            val newest = help.values.maxOf { it.raisedAtMs }
-            val mins = ((clockNow - newest).coerceAtLeast(0) / 60_000)
-            val age = if (mins < 3) null else "Updated $mins min ago"
-            val note = help.values.maxByOrNull { it.raisedAtMs }?.note?.takeIf { it.isNotBlank() }?.let { "Look for: $it" }
-            val line = listOfNotNull(note, age).joinToString(" · ").ifEmpty { null }
-            // Two or more at once (1.6): the banner opens a list, so nobody is hidden behind the newest.
-            Banner(if (help.size > 1) "${help.size} friends asked for help" else "$names asked for help",
-                if (help.size > 1) names else line, Tone.HELP, action = if (help.size > 1) "See all" else "Find",
-                onClose = { hiddenHelp = hiddenHelp + help.mapValues { it.value.raisedAtMs } }) {
-                if (help.size > 1) helpList = true else goFind(help.maxByOrNull { it.value.raisedAtMs }?.key, false)
-            }
-        }
-        val requests by com.bitchat.android.mosh.MoshInvites.requests.collectAsState()
-        if (requests.isNotEmpty() && tab != HomeTab.PEOPLE && page != Page.REQUESTS) {
-            val names = requests.joinToString { it.name }
-            Banner(if (requests.size == 1) "$names wants to add you" else "${requests.size} friend requests", names.takeIf { requests.size > 1 },
-                Tone.INFO, action = "View") { goPeople() }
-        }
-        when (val u = com.bitchat.android.mosh.MoshUpdater.state.collectAsState().value) {
-            is com.bitchat.android.mosh.MoshUpdater.State.Available ->
-                Banner("MoshGrid ${u.update.versionName} is out", "Fixes and new things. Takes a minute.", Tone.INFO, action = "Update") {
-                    com.bitchat.android.mosh.MoshUpdater.start(context)
-                }
-            is com.bitchat.android.mosh.MoshUpdater.State.Downloading ->
-                Banner("Downloading MoshGrid ${u.update.versionName}", "${u.percent}%", Tone.INFO, action = "OK") {}
-            is com.bitchat.android.mosh.MoshUpdater.State.Failed ->
-                Banner("Update didn't finish", u.reason, Tone.WARN, action = "Try again") { com.bitchat.android.mosh.MoshUpdater.start(context) }
-            else -> Unit
-        }
-        // Notifications off (or the Alerts channel blocked): friends' Alerts and rings can't reach you while the app is closed.
-        if (clockNow >= 0 && !com.bitchat.android.mosh.HelpNotifier.canAlert(context)) {
-            Banner("Notifications are off", "You won't hear friends' Alerts or rings while MoshGrid is closed.", Tone.WARN, action = "Turn on") {
-                runCatching {
-                    context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-            }
-        }
-        // Rings and Alerts fill the screen like a call: Android 14+ may block that for this app.
-        if (clockNow >= 0 && com.bitchat.android.mosh.HelpNotifier.canAlert(context) && !com.bitchat.android.mosh.TakeOver.canFullScreen(context)) {
-            Banner("Full-screen alerts are off", "Friends' rings and Alerts won't show on your lock screen.", Tone.WARN, action = "Turn on") {
-                runCatching { context.startActivity(com.bitchat.android.mosh.TakeOver.fullScreenSettings(context)) }
-            }
-        }
-        // No "show over other apps" ask: like WhatsApp, a ring while the phone is in use is a call notification
-        // that stays on top with its buttons. Android greys that setting out for apps installed from an APK.
-        RadioBanners()
+        com.bitchat.android.mosh.Notices.banners(facts, hiddenNotices).filterNot {
+            // Already on that screen: Find shows my alert, People shows the requests.
+            (it.id == com.bitchat.android.mosh.Notices.Id.MY_ALERT && tab == HomeTab.FIND) ||
+                (it.id == com.bitchat.android.mosh.Notices.Id.REQUESTS && tab == HomeTab.PEOPLE)
+        }.forEach { n -> NoticeTile(n, onClose = if (n.hideKeys.isEmpty()) null else ({ hiddenNotices = hiddenNotices + n.hideKeys })) { onNotice(n) } }
     }
 
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -245,11 +211,12 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             }
             groupOpen != null && groupInfo -> GroupInfoScreen(groupOpen!!, onBack = { groupInfo = false },
                 onFind = { peer -> groupInfo = false; groupOpen = null; goFind(peer, false) },
-                onDeleted = { groupInfo = false; groupOpen = null })
+                onDeleted = { groupInfo = false; groupOpen = null }, startAdding = groupAdding)
             // The group's compass (W7.1); Back returns to the group chat.
             groupOpen != null && groupCompass -> GroupCompassScreen(groupOpen!!, onBack = { groupCompass = false },
-                onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) })
-            groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupInfo = true },
+                onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) }, helpOn = ownHelpOn, onHelp = { showHelp = true })
+            groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupAdding = false; groupInfo = true },
+                onAddPeople = { groupAdding = true; groupInfo = true },
                 onCompass = { groupCompass = true })
             page == Page.FRIEND_CODE -> MoshPage("Add a friend", { page = null }) {
                 FriendCodePage(chatViewModel, codeScan, onWhatShared = { whatFrom = Page.FRIEND_CODE; page = Page.WHAT_SHARED },
@@ -267,11 +234,16 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             page == Page.MAPS -> MoshPage("Offline maps", { page = null }) { OfflineMapsScreen() }
             page == Page.PROBLEMS -> MoshPage("Help improve MoshGrid", { page = null }) { ProblemsPage() }
             page == Page.PREFERENCES -> MoshPage("Preferences", { page = null }) { PreferencesPage(chatViewModel) }
-            page == Page.ANNOUNCEMENTS -> MoshPage("From MoshGrid", { page = null }) { AnnouncementsPage() }
+            page == Page.ANNOUNCEMENTS -> MoshPage("From MoshGrid", { page = newsFrom }) { AnnouncementsPage() }
             page == Page.REPORT -> MoshPage("Report a problem", { page = null }) { ReportPage() }
-            page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage(onReport = { page = Page.REPORT }) }
-            page == Page.LINKS -> MoshPage("My links", { page = null }) { EditLinksPage() }
-            page == Page.MET -> MoshPage("People I met", { page = null }) { PeopleMetPage() }
+            page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage(onReport = { page = Page.REPORT },
+                onUpdate = { pageFrom = Page.ABOUT; page = Page.UPDATE }) }
+            page == Page.NOTICES -> MoshPage("Notifications", { page = null }) {
+                NoticesPage(notices, onAnnouncements = { newsFrom = Page.NOTICES; page = Page.ANNOUNCEMENTS }, onTap = onNotice)
+            }
+            page == Page.UPDATE -> MoshPage("Update", { page = pageFrom }) { UpdatePage(appVersion(context)) }
+            page == Page.LINKS -> MoshPage("My links", { page = Page.SOCIALS }) { EditLinksPage() }
+            page == Page.MET -> MoshPage("People I met", { page = Page.SOCIALS }) { PeopleMetPage() }
             page == Page.BROADCAST -> BroadcastPage(chatViewModel, onBack = { page = null })
             else -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
@@ -281,35 +253,36 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             onOpenChat = { peer -> chatViewModel.showPrivateChatSheet(peer) },
                             onAddFriend = addFriend,
                             onNetwork = { page = Page.NETWORK },
-                            onFriends = goPeople,
                             onSettings = { tab = HomeTab.YOU },
+                            notices = needYou,
+                            onNotices = { noticesSeen = true; page = Page.NOTICES },
                             onTurnOff = { turnOffAsk = true },
                             onOpenGroup = { groupOpen = it },
                             onNewGroup = { newGroup = true },
-                            onAnnouncements = { page = Page.ANNOUNCEMENTS },
+                            onAnnouncements = { newsFrom = null; page = Page.ANNOUNCEMENTS },
                             banners = { Column { banners() } },
                         )
                         HomeTab.FIND -> Column {
                             banners()
                             Box(Modifier.weight(1f)) {
                                 androidx.compose.runtime.key(openFind?.second, findRequest) {
-                                    FindScreen(focusPeerID = findFocus, focusMeeting = findMeeting,
+                                    FindScreen(focusPeerID = findFocus, focusMeeting = findMeeting, lastView = findView,
                                         helpOn = ownHelpOn, onHelp = { showHelp = true },
                                         onAddFriend = addFriend,
                                         onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) },
                                         onOfflineMaps = { page = Page.MAPS },
                                         onMenu = listOf(
-                                            "Add a friend" to addFriend,
-                                            "People" to goPeople,
-                                            "Offline maps" to { page = Page.MAPS },
-                                            "Network" to { page = Page.NETWORK },
-                                            "Settings" to { tab = HomeTab.YOU },
+                                            MenuEntry("Offline maps", Icons.Outlined.Map) { page = Page.MAPS },
+                                            MenuEntry("Add a friend", Icons.Outlined.PersonAdd, onClick = addFriend),
+                                            null,
+                                            MenuEntry("Network", Icons.Outlined.SignalCellularAlt) { page = Page.NETWORK },
+                                            MenuEntry("Settings", Icons.Outlined.Settings) { tab = HomeTab.YOU },
                                         ))
                                 }
                             }
                         }
                         HomeTab.PEOPLE -> PeopleScreen(
-                            onScan = { codeScan = true; page = Page.FRIEND_CODE }, onAddFriend = addFriend,
+                            helpOn = ownHelpOn, onHelp = { showHelp = true }, onAddFriend = addFriend,
                             onSeeAllRequests = { page = Page.REQUESTS }, onOpenFriend = { profileOpen = it },
                             onSocials = { page = Page.SOCIALS }, onBroadcast = { page = Page.BROADCAST },
                             banners = { Column { banners() } })
@@ -324,6 +297,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             onPreferences = { page = Page.PREFERENCES },
                             onReport = { page = Page.REPORT },
                             onAbout = { page = Page.ABOUT },
+                            notices = needYou.size,
+                            onNotices = { noticesSeen = true; page = Page.NOTICES },
                             onErase = { chatViewModel.panicClearAllData() },
                             onTurnOff = { turnOffAsk = true },
                         )
@@ -341,6 +316,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(showVerification) {
         if (showVerification) { chatViewModel.hideVerificationSheet(); codeScan = true; page = Page.FRIEND_CODE }
     }
+    val openedCode by com.bitchat.android.mosh.MoshInvites.openedCode.collectAsState()
+    openedCode?.let { qr -> AddScannedFriend(chatViewModel, qr) { com.bitchat.android.mosh.MoshInvites.openedCode.value = null } }
     // Sheets that open over any screen: a private chat.
     openedCard?.let { card ->
         SocialsCardSheet(card, savedAt = null) { com.bitchat.android.mosh.MoshSocials.closeOpened() }
@@ -400,7 +377,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
 private fun YouScreen(
     name: String, onMyCode: () -> Unit, onFriends: () -> Unit, onLocation: () -> Unit, onMaps: () -> Unit,
     onNetwork: () -> Unit, onProblems: () -> Unit, onPreferences: () -> Unit, onReport: () -> Unit, onAbout: () -> Unit, onErase: () -> Unit,
-    onTurnOff: () -> Unit,
+    onTurnOff: () -> Unit, notices: Int, onNotices: () -> Unit,
 ) {
     val prefs = MoshRuntime.prefs
     val cs = MaterialTheme.colorScheme
@@ -438,6 +415,8 @@ private fun YouScreen(
                     else "$saved saved on this phone", Icons.Outlined.Map, onMaps)
             }
             YouSection("This phone") {
+                MoshActionRow("Notifications", when (notices) { 0 -> "No notices"; 1 -> "1 needs you"; else -> "$notices need you" },
+                    Icons.Outlined.Notifications, onNotices)
                 val net = rememberNetState()
                 MoshActionRow("Network", listOf(
                     "Bluetooth " + if (prefs.bluetooth) "on" else "off",
@@ -550,7 +529,8 @@ private fun EraseRow(onErase: () -> Unit) {
     var ask by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MoshShapes.Tile)
         .clickable(role = androidx.compose.ui.semantics.Role.Button) { ask = true }.padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        androidx.compose.material3.Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = Color(0xFFFF6B6B))
         Text("Erase everything on this phone", color = Color(0xFFFF6B6B), fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
     if (ask) androidx.compose.material3.AlertDialog(onDismissRequest = { ask = false },
@@ -664,7 +644,7 @@ private fun appVersion(context: android.content.Context): String =
  * then one-line rows; how it works and the maker's details open on a tap instead of filling the page.
  */
 @Composable
-private fun AboutPage(onReport: () -> Unit) {
+private fun AboutPage(onReport: () -> Unit, onUpdate: () -> Unit) {
     val context = LocalContext.current
     val version = remember { appVersion(context) }
     val cs = MaterialTheme.colorScheme
@@ -689,12 +669,13 @@ private fun AboutPage(onReport: () -> Unit) {
         var showNew by remember { mutableStateOf(false) }
         val thisVersion = remember { com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(context), version) }
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
-            UpdateRow()
+            UpdateRow(onUpdate)
             MoshActionRow("What's new in ${com.bitchat.android.mosh.Changes.plain(version)}", thisVersion?.highlights?.firstOrNull(), Icons.Outlined.Info) { showNew = true }
             MoshActionRow("Version history", "Every update and what it brought", Icons.Outlined.Info) { openWeb(context, com.bitchat.android.mosh.Changes.HISTORY_URL) }
         }
         if (showNew && thisVersion != null) WhatsNewDialog(thisVersion) { showNew = false }
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            MoshActionRow("Share MoshGrid", "Send the app to anyone", Icons.Outlined.Share) { shareMoshGrid(context) }
             MoshActionRow("How it works", if (how) null else "Three lines", Icons.Outlined.Info) { how = !how }
             if (how) Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
@@ -731,9 +712,9 @@ private fun AboutPage(onReport: () -> Unit) {
     }
 }
 
-/** "Check for updates": checks now instead of waiting for the automatic check, and asks before downloading. */
+/** The update's state in one line; a tap opens the Update page. */
 @Composable
-private fun UpdateRow() {
+private fun UpdateRow(onUpdate: () -> Unit) {
     val context = LocalContext.current
     if (com.bitchat.android.BuildConfig.PLAY_STORE) {
         MoshActionRow("Updates", "Google Play keeps MoshGrid up to date", Icons.Outlined.Refresh) {
@@ -742,106 +723,15 @@ private fun UpdateRow() {
         return
     }
     val updater = com.bitchat.android.mosh.MoshUpdater
-    val state = updater.state.collectAsState().value
-    val check = updater.check.collectAsState().value
-    val line = when {
-        state is com.bitchat.android.mosh.MoshUpdater.State.Downloading -> "Downloading ${state.update.versionName}… ${state.percent}%"
-        state is com.bitchat.android.mosh.MoshUpdater.State.Installing -> "Installing ${state.update.versionName}…"
-        state is com.bitchat.android.mosh.MoshUpdater.State.Available -> "Version ${state.update.versionName} is ready. Tap to update."
-        state is com.bitchat.android.mosh.MoshUpdater.State.Failed -> state.reason + " Tap to try again."
-        check is com.bitchat.android.mosh.MoshUpdater.Check.Checking -> "Checking…"
-        check is com.bitchat.android.mosh.MoshUpdater.Check.UpToDate -> "You have the newest version."
-        check is com.bitchat.android.mosh.MoshUpdater.Check.Error -> check.reason
-        else -> "MoshGrid checks by itself every few hours. Tap to check now."
-    }
-    if (check is com.bitchat.android.mosh.MoshUpdater.Check.Found) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { updater.dismissOffer() },
-            title = { Text("Version ${check.update.versionName} is available") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (check.update.highlights.isNotEmpty()) {
-                        Text("What's in it:", fontWeight = FontWeight.Bold)
-                        check.update.highlights.forEach { Text("• $it") }
-                        Text("Full details", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { openWeb(context, com.bitchat.android.mosh.Changes.HISTORY_URL) }.padding(vertical = 6.dp))
-                    }
-                    Text(if (android.os.Build.VERSION.SDK_INT >= 31)
-                        "It downloads and installs by itself. The app closes while it updates; open it again after. Your friends and chats stay."
-                    else "It downloads, then Android asks you to tap Install. Your friends and chats stay.")
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { updater.start(context) }) { Text("Download and install") }
-            },
-            dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { updater.dismissOffer() }) { Text("Later") }
-            },
-        )
-    }
-    MoshActionRow("Check for updates", line, Icons.Outlined.Refresh) {
-        when (state) {
-            is com.bitchat.android.mosh.MoshUpdater.State.Available -> updater.offer()
-            is com.bitchat.android.mosh.MoshUpdater.State.Failed -> updater.start(context)
-            is com.bitchat.android.mosh.MoshUpdater.State.Downloading, is com.bitchat.android.mosh.MoshUpdater.State.Installing -> Unit
-            else -> updater.checkNow(context)
-        }
-    }
-}
-
-/** Bluetooth or Location switched off: say what it costs and offer to turn it on, without blocking. */
-@Composable
-private fun RadioBanners() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var btOn by remember { mutableStateOf(true) }
-    var locOn by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            btOn = (context.getSystemService(android.content.Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter?.isEnabled != false
-            locOn = (context.getSystemService(android.content.Context.LOCATION_SERVICE) as? android.location.LocationManager)
-                ?.let { androidx.core.location.LocationManagerCompat.isLocationEnabled(it) } != false
-            kotlinx.coroutines.delay(3_000)
-        }
-    }
-    fun open(action: String) = runCatching { context.startActivity(android.content.Intent(action).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("settings_open_failed", it) }
-    if (!btOn) Banner("Bluetooth is off", "Friends nearby can't reach you, or you them.", Tone.WARN, action = "Turn on") {
-        open(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
-    }
-    if (!locOn) Banner("Location is off", "Friends can't see you, and Help has no position.", Tone.WARN, action = "Turn on") {
-        open(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-    }
-}
-
-/** In-app banner as a rounded tile: bold title, at most one short line, and one pill action. */
-@Composable
-private fun Banner(title: String, line: String?, tone: Tone, action: String = "OK", onClose: (() -> Unit)? = null, onTap: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val bg = when (tone) {
-        Tone.HELP -> MoshColors.Red
-        Tone.WARN -> MoshColors.Amber.copy(alpha = 0.18f).compositeOver(cs.surface)
-        Tone.INFO -> cs.surface
-    }
-    // Red Help tiles always carry white text; the others follow the theme so both themes stay readable.
-    val fg = if (tone == Tone.HELP) Color.White else cs.onSurface
-    val soft = if (tone == Tone.HELP) Color.White.copy(alpha = 0.85f) else cs.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(MoshShapes.Card).background(bg)
-        .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = fg)
-            if (line != null) Text(line, fontSize = 14.sp, color = soft)
-        }
-        Button(onClick = onTap, modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill,
-            colors = if (tone == Tone.HELP) ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
-            else ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary)) {
-            Text(action, fontWeight = FontWeight.Bold)
-        }
-        if (onClose != null) {
-            androidx.compose.material3.IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
-                androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "Hide this alert", tint = fg)
-            }
-        }
+    val state by updater.state.collectAsState()
+    val check by updater.check.collectAsState()
+    val idle = state == com.bitchat.android.mosh.MoshUpdater.State.Idle
+    val line = if (idle && check == com.bitchat.android.mosh.MoshUpdater.Check.None) "MoshGrid checks by itself every few hours"
+        else com.bitchat.android.mosh.UpdateCopy.of(state, check, alertLive = false, confirms = false).title
+    MoshActionRow(if (idle) "Check for updates" else "Update", line, Icons.Outlined.Refresh) {
+        // "Check for updates" does what it says; the page shows the answer.
+        if (idle) updater.checkNow(context)
+        onUpdate()
     }
 }
 
@@ -856,18 +746,18 @@ private fun HelpListSheet(help: Map<String, com.bitchat.android.mosh.HelpAlert>,
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("${help.size} friends need help", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
             Text("Newest first. Tap Find for an arrow to them.", fontSize = 14.sp, color = cs.onSurfaceVariant)
+            val heading = rememberHeadingState()
             help.entries.sortedByDescending { it.value.raisedAtMs }.forEach { (peer, h) ->
                 val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
                 val mins = ((now - h.raisedAtMs).coerceAtLeast(0) / 60_000)
-                val dist = me?.takeIf { !com.bitchat.android.mosh.HelpRepeater.isLocationUnknown(h) }
-                    ?.let { m -> com.bitchat.android.mosh.distanceM(m.lat, m.lon, h.lat, h.lon).toInt() }
                 Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     MoshAvatar(name, peer, 44.dp)
                     Column(Modifier.weight(1f)) {
                         Text(name, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = MoshColors.Red)
-                        Text(listOfNotNull(dist?.let { if (it < 1000) "$it m away" else "%.1f km away".format(it / 1000.0) },
-                            if (mins < 1) "just now" else "$mins min ago").joinToString(" · "), fontSize = 13.sp, color = cs.onSurfaceVariant)
+                        if (me != null && !com.bitchat.android.mosh.HelpRepeater.isLocationUnknown(h)) WayLine(me,
+                            com.bitchat.android.mosh.LocationUpdate(h.lat, h.lon, h.accuracyM, h.raisedAtMs, 0), heading, cs.onSurface)
+                        Text(if (mins < 1) "Just now" else "$mins min ago", fontSize = 13.sp, color = cs.onSurfaceVariant)
                         if (h.note.isNotBlank()) Text("Look for: ${h.note}", fontSize = 14.sp)
                     }
                     Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(MoshColors.Red)

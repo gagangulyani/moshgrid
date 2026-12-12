@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -46,11 +47,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Vibration
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
@@ -143,32 +149,36 @@ private val DARK_INK = MapInk("#12301A", "#0B2A3D", "#1F1F1F", "#3A1214", "#3A3A
 private val LIGHT_INK = MapInk("#D4EACB", "#B7D8EC", "#DEDCD6", "#F6D7D8", "#C8C6C0", "#B5B3AD", "#8E8C86")
 
 /** The three ways to look for friends, as tabs under the Find title. */
-private enum class FindView(val label: String) { COMPASS("Compass"), LIST("List"), MAP("Map") }
+internal enum class FindView(val label: String) { COMPASS("Compass"), LIST("List"), MAP("Map") }
 
 @Composable
-fun FindScreen(
+internal fun FindScreen(
     focusPeerID: String? = null,
     focusMeeting: Boolean = false,
     onAddFriend: () -> Unit = {},
     onMessage: (String) -> Unit = {},
-    onMenu: List<Pair<String, () -> Unit>> = emptyList(),
+    onMenu: List<MenuEntry?> = emptyList(),
     onOfflineMaps: () -> Unit = {},
     helpOn: Boolean = false,
     onHelp: (() -> Unit)? = null,
+    /** The view Find was left on: coming back from a chat must not turn the map into the compass. */
+    lastView: androidx.compose.runtime.MutableState<FindView> = remember { mutableStateOf(FindView.COMPASS) },
 ) {
     val context = LocalContext.current
     val venues = remember { loadVenues(context) }
     FindOnScreen()
     val me by MoshRuntime.myLocation.collectAsState()
-    val locations by MoshRuntime.store.locations.collectAsState()
+    val sharedLocations by MoshRuntime.store.locations.collectAsState()
+    val alertsNow by MoshRuntime.store.activeHelp.collectAsState()
+    val locations = remember(sharedLocations, alertsNow) { com.bitchat.android.mosh.withAlertPositions(sharedLocations, alertsNow) }
     val meeting by MoshRuntime.store.meetingPoint.collectAsState()
     val help by MoshRuntime.store.activeHelp.collectAsState()
     val lastHeard by MoshRuntime.store.lastHeardMs.collectAsState()
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     var selected by remember { mutableStateOf(if (focusMeeting) MEETING else focusPeerID) }
-    var view by remember { mutableStateOf(FindView.COMPASS) }
-    // "Show on map" from a Finding page: the marker to pick and centre once the map is up.
-    var mapFocus by remember { mutableStateOf<String?>(null) }
+    var view by lastView
+    // Who is picked on the map. Kept here, so opening the compass and going back returns to them on the map.
+    var mapPick by remember { mutableStateOf<String?>(null) }
     var longPress by remember { mutableStateOf<LatLng?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var locationOn by remember { mutableStateOf(locationUsable(context)) }
@@ -187,14 +197,14 @@ fun FindScreen(
     if (selected == MEETING && mp != null) {
         FindingView("Meeting point", me, LocationUpdate(mp.lat, mp.lon, 0f, mp.setAtMs, 0), now, MoshColors.Acid,
             locationOn, turnOnLocation, place = true, onMessage = null, helpOn = helpOn, onHelp = onHelp,
-            onShowOnMap = { mapFocus = MEETING; view = FindView.MAP; selected = null }) { selected = null }
+            onShowOnMap = { mapPick = MEETING; view = FindView.MAP; selected = null }) { selected = null }
         return
     }
     if (target != null) {
         FindingView("Finding ${target.displayName}", me, locations[target.peerID], now, avatarColor(target.peerID),
             locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) },
             peerID = target.peerID, helpOn = helpOn, onHelp = onHelp,
-            onShowOnMap = locations[target.peerID]?.let { { mapFocus = target.peerID; view = FindView.MAP; selected = null } }) { selected = null }
+            onShowOnMap = locations[target.peerID]?.let { { mapPick = target.peerID; view = FindView.MAP; selected = null } }) { selected = null }
         return
     }
 
@@ -208,11 +218,7 @@ fun FindScreen(
                 IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "More options")
                 }
-                androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                    onMenu.forEach { (label, go) ->
-                        androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { open = false; go() })
-                    }
-                }
+                MoshMenu(open, { open = false }, onMenu)
             }
         }
         FindTabs(view) { view = it }
@@ -223,8 +229,9 @@ fun FindScreen(
             FindView.LIST -> Column(Modifier.fillMaxSize()) {
                 if (!locationOn) WarnNote("Your location is off, so distances can't be shown.", "Turn on", turnOnLocation)
                 else if (!MoshRuntime.prefs.shareLocation) WarnNote("You're not sharing your location, so friends can't find you.", null, null)
-                meeting?.let { MeetingRow(it, me, onFind = { selected = MEETING }) }
-                FriendList(friends, locations, lastHeard, me, now, onAddFriend, nextToYou) { selected = it }
+                val heading = rememberHeadingState()
+                meeting?.let { MeetingRow(it, me, heading, onFind = { selected = MEETING }) }
+                FriendList(friends, locations, lastHeard, me, heading, now, onAddFriend, nextToYou) { selected = it }
             }
             FindView.MAP -> {
                 val pins = buildPins(friends, locations, me, meeting, help, now, selected)
@@ -250,20 +257,16 @@ fun FindScreen(
                     savedCoversView, savedFailed)
                 val markers = mapMarkers(friends, locations, me, meeting, help.filterValues { !HelpRepeater.isLocationUnknown(it) },
                     now, MEETING, ME)
-                var mapPick by remember { mutableStateOf<String?>(null) }
                 var recenter by remember { mutableIntStateOf(0) }
-                var focusOn by remember { mutableStateOf<LatLng?>(null) }
-                LaunchedEffect(mapFocus) {
-                    val id = mapFocus ?: return@LaunchedEffect
-                    markers.firstOrNull { it.id == id }?.let { mapPick = it.id; focusOn = LatLng(it.lat, it.lon) }
-                    mapFocus = null
-                }
+                val heading = rememberHeadingState()
+                androidx.activity.compose.BackHandler(enabled = mapPick != null) { mapPick = null }
                 var about by remember { mutableStateOf(false) }
                 val picked = markers.firstOrNull { it.id == mapPick }
+                // Their pin is gone (alert over, meeting point cleared): nobody is picked any more.
+                LaunchedEffect(picked == null) { if (picked == null) mapPick = null }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     VenueMap(venue = venue, pins = pins, markers = markers, picked = mapPick, fitRequest = fitRequest, openOn = openOn,
-                        recenter = recenter, me = me, streetMap = streetMap, fromSaved = streetFailed && streetMap,
-                        focusOn = focusOn, onFocused = { focusOn = null },
+                        recenter = recenter, me = me, heading = heading, streetMap = streetMap, fromSaved = streetFailed && streetMap,
                         // Light street map only when it can really load: from a saved light copy, or online.
                         lightStreetOk = pins.any { com.bitchat.android.mosh.SavedMapPairs.lightCovers(saved.map { m -> m.box to m.lightReady }, it.lat, it.lon) } ||
                             (internet && !savedHere && com.bitchat.android.mosh.TakeOver.isOnline(context)),
@@ -309,8 +312,14 @@ fun FindScreen(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                     picked?.let { m ->
-                        MarkerCard(m, me, now, Modifier.align(Alignment.BottomCenter), onClose = { mapPick = null },
-                            onFind = when (m.kind) {
+                        MarkerCard(m, me, when (m.kind) {
+                                MarkerKind.FRIEND -> locations[m.peerID]
+                                // With its own accuracy, so the card is as unsure as the compass would be.
+                                MarkerKind.HELP -> help[m.peerID]?.let { LocationUpdate(it.lat, it.lon, it.accuracyM, it.raisedAtMs, 0) }
+                                else -> null
+                            }, heading, now,
+                            Modifier.align(Alignment.BottomCenter), onClose = { mapPick = null },
+                            onCompass = when (m.kind) {
                                 MarkerKind.ME -> null
                                 MarkerKind.MEETING -> ({ selected = MEETING })
                                 else -> m.peerID?.let { p -> { selected = p } }
@@ -323,7 +332,7 @@ fun FindScreen(
                     title = { Text("About this map") },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Tap anyone on the map to see how far they are and get an arrow to them.")
+                            Text("Tap anyone on the map: the dashed line is the straight way to them, and the beam on your dot is the way you face.")
                             Text("Grey means an old location: it was sent more than 10 minutes ago, so they may have moved.")
                             Text("Press and hold the map to set a meeting point for all your friends.")
                             Text(when {
@@ -384,7 +393,7 @@ private fun FindOnScreen() {
  * listed under it with why. Tap someone for their Finding page; Back returns here.
  */
 @Composable
-fun GroupCompassScreen(groupId: String, onBack: () -> Unit, onMessage: (String) -> Unit) {
+fun GroupCompassScreen(groupId: String, onBack: () -> Unit, onMessage: (String) -> Unit, helpOn: Boolean = false, onHelp: (() -> Unit)? = null) {
     val context = LocalContext.current
     val groups by com.bitchat.android.mosh.MoshGroups.store.groups.collectAsState()
     val g = groups.firstOrNull { it.id == groupId }
@@ -393,7 +402,9 @@ fun GroupCompassScreen(groupId: String, onBack: () -> Unit, onMessage: (String) 
     if (g == null) { LaunchedEffect(Unit) { onBack() }; return }
     FindOnScreen()
     val me by MoshRuntime.myLocation.collectAsState()
-    val locations by MoshRuntime.store.locations.collectAsState()
+    val sharedLocations by MoshRuntime.store.locations.collectAsState()
+    val alertsNow by MoshRuntime.store.activeHelp.collectAsState()
+    val locations = remember(sharedLocations, alertsNow) { com.bitchat.android.mosh.withAlertPositions(sharedLocations, alertsNow) }
     val meeting by MoshRuntime.store.meetingPoint.collectAsState()
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -409,14 +420,14 @@ fun GroupCompassScreen(groupId: String, onBack: () -> Unit, onMessage: (String) 
     val mp = meeting
     if (selected == MEETING && mp != null) {
         FindingView("Meeting point", me, LocationUpdate(mp.lat, mp.lon, 0f, mp.setAtMs, 0), now, MoshColors.Acid,
-            locationOn, turnOnLocation, place = true, onMessage = null) { selected = null }
+            locationOn, turnOnLocation, place = true, onMessage = null, helpOn = helpOn, onHelp = onHelp) { selected = null }
         return
     }
     val target = friends.firstOrNull { it.peerID == selected }
     if (target != null) {
         FindingView("Finding ${target.displayName}", me, locations[target.peerID], now, avatarColor(target.peerID),
             locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) },
-            peerID = target.peerID) { selected = null }
+            peerID = target.peerID, helpOn = helpOn, onHelp = onHelp) { selected = null }
         return
     }
     val nextToYou = rememberNextToYou(split.onCompass.map { it.peerID } + split.off.mapNotNull { it.peerID })
@@ -804,7 +815,7 @@ private fun MapRoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector
  * meeting point, a red "!" for Help. Old locations are dimmed and say how old they are.
  */
 @Composable
-private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, nameRow: Int = 0, onTap: () -> Unit, onHold: () -> Unit) {
+private fun MapMarkerLabel(m: MapMarker, picked: Boolean, heading: androidx.compose.runtime.State<Compass>, modifier: Modifier, nameRow: Int = 0, onTap: () -> Unit, onHold: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     val now = System.currentTimeMillis()
     val label = when (m.kind) {
@@ -821,7 +832,16 @@ private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, na
         val ring = if (picked) Color.White else bg
         when (m.kind) {
             // Your own dot is drawn by the map; this keeps a tap target over it.
-            MarkerKind.ME -> Box(Modifier.size(36.dp))
+            // The beam is the way you face. Read while drawing only, so turning the phone doesn't rebuild the labels.
+            MarkerKind.ME -> Box(Modifier.size(36.dp).drawBehind {
+                val facing = heading.value.headingDeg ?: return@drawBehind
+                val reach = 44.dp.toPx()
+                drawArc(androidx.compose.ui.graphics.Brush.radialGradient(
+                    listOf(MoshColors.Cyan.copy(alpha = 0.75f), MoshColors.Cyan.copy(alpha = 0f)), center, reach),
+                    startAngle = (facing - 90 - 30).toFloat(), sweepAngle = 60f, useCenter = true,
+                    topLeft = center - androidx.compose.ui.geometry.Offset(reach, reach),
+                    size = androidx.compose.ui.geometry.Size(reach * 2, reach * 2))
+            })
             MarkerKind.FRIEND -> Box(Modifier.size(36.dp).border(3.dp, ring, CircleShape).padding(3.dp)) {
                 if (m.stale) Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF6E6E6E)), contentAlignment = Alignment.Center) {
                     Text(initials(m.name), color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp)
@@ -842,10 +862,13 @@ private fun MapMarkerLabel(m: MapMarker, picked: Boolean, modifier: Modifier, na
     }
 }
 
-/** What a tapped pin is: who, how far and which way, how old, with Find and Message. */
+/**
+ * What a tapped pin is: who, how far and which way, how old. The map stays: the compass opens only when asked.
+ * No arrow here: it would turn with the phone while the map's line points north-up, and the two would disagree.
+ */
 @Composable
-private fun MarkerCard(m: MapMarker, me: LocationUpdate?, now: Long, modifier: Modifier, onClose: () -> Unit,
-                       onFind: (() -> Unit)?, onMessage: (() -> Unit)?) {
+private fun MarkerCard(m: MapMarker, me: LocationUpdate?, shared: LocationUpdate?, heading: androidx.compose.runtime.State<Compass>,
+                       now: Long, modifier: Modifier, onClose: () -> Unit, onCompass: (() -> Unit)?, onMessage: (() -> Unit)?) {
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier.fillMaxWidth().padding(12.dp).clip(MoshShapes.Card).background(MaterialTheme.colorScheme.surface)
         .pointerInput(Unit) { detectTapGestures { } }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -864,12 +887,9 @@ private fun MarkerCard(m: MapMarker, me: LocationUpdate?, now: Long, modifier: M
                     MarkerKind.MEETING -> "Meeting point"
                     MarkerKind.FRIEND -> m.name
                 }, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
-                val away = if (m.kind != MarkerKind.ME && me != null) {
-                    metres(distanceM(me.lat, me.lon, m.lat, m.lon)) + " · " +
-                        compassWords(com.bitchat.android.mosh.bearingDeg(me.lat, me.lon, m.lat, m.lon))
-                } else null
-                val first = if (m.kind == MarkerKind.MEETING) listOfNotNull(m.name, away).joinToString(" · ") else away
-                if (first != null) Text(first, fontSize = 14.sp, color = soft, maxLines = 2)
+                if (m.kind == MarkerKind.MEETING) Text(m.name, fontSize = 14.sp, color = soft, maxLines = 1)
+                if (m.kind != MarkerKind.ME && me != null) WayLine(me, shared ?: LocationUpdate(m.lat, m.lon, 0f, m.atMs, 0), heading,
+                    MaterialTheme.colorScheme.onSurface, arrow = false, fontSize = 16.sp)
                 Text(when (m.kind) {
                     MarkerKind.ME -> "Your location from ${ago(now - m.atMs)}"
                     MarkerKind.MEETING -> "Set ${ago(now - m.atMs)}"
@@ -881,11 +901,11 @@ private fun MarkerCard(m: MapMarker, me: LocationUpdate?, now: Long, modifier: M
                 Icon(Icons.Filled.Close, contentDescription = "Close")
             }
         }
-        if (onFind != null || onMessage != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (onFind != null) PillButton(if (m.kind == MarkerKind.MEETING) "Find it" else "Find ${m.name}",
-                MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Modifier.weight(1f), onFind)
+        if (onCompass != null || onMessage != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onCompass != null) PillButton("Open compass",
+                MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, Modifier.weight(1.3f), Icons.Outlined.Explore, onCompass)
             if (onMessage != null) PillButton("Message", MaterialTheme.colorScheme.background,
-                MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onMessage)
+                MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), Icons.Outlined.ChatBubbleOutline, onMessage)
         }
     }
 }
@@ -910,8 +930,8 @@ private fun buildPins(
 
 @Composable
 private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, openOn: com.bitchat.android.mosh.GeoBox?, recenter: Int,
-                     me: LocationUpdate?, streetMap: Boolean, fromSaved: Boolean = false, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
-                     focusOn: LatLng? = null, onFocused: () -> Unit = {}, lightStreetOk: Boolean = false,
+                     me: LocationUpdate?, heading: androidx.compose.runtime.State<Compass>, streetMap: Boolean, fromSaved: Boolean = false, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
+                     lightStreetOk: Boolean = false,
                      onMarkerTap: (String) -> Unit, onMapTap: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -970,27 +990,48 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
             }
             // Names of people at the same spot would cover each other: stack them under the dots.
             val nameRows = com.bitchat.android.mosh.LabelStack.rows(spots.map { (x, y) -> (x.value - 70f) to (y.value + 20f) }, 140f, 20f)
-            markers.forEachIndexed { i, mk ->
+            // You first, so a friend standing close to you is drawn over your pin and can be tapped.
+            markers.indices.sortedBy { markers[it].kind != MarkerKind.ME }.forEach { i ->
+                val mk = markers[i]
                 val (x, y) = spots[i]
-                MapMarkerLabel(mk, picked == mk.id, Modifier.offset(x = x - 70.dp, y = y - 18.dp), nameRow = nameRows[i],
+                MapMarkerLabel(mk, picked == mk.id, heading, Modifier.offset(x = x - 70.dp, y = y - 18.dp), nameRow = nameRows[i],
                     onTap = { onMarkerTap(mk.id) }, onHold = { onLongPress(LatLng(mk.lat, mk.lon)) })
             }
         }
     }
 
-    // "Show on map": centre on that person once the map has its style (after the fit-everyone move).
-    LaunchedEffect(styleReady, focusOn) {
-        val at = focusOn ?: return@LaunchedEffect
+    // Someone picked: show the two of you together, once. After that the map is yours to move.
+    val to = markers.firstOrNull { it.id == picked && it.kind != MarkerKind.ME }
+    var framed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(styleReady, to?.id, me != null) {
+        if (to == null) { framed = null; return@LaunchedEffect }
+        val m = map ?: return@LaunchedEffect
         styleReady ?: return@LaunchedEffect
+        val key = to.id + (me != null)
+        if (framed == key) return@LaunchedEffect   // a theme or style reload must not jump back here
         kotlinx.coroutines.delay(150)   // after the fit-everyone move that runs on the same style load
-        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(at, 17.0), 600)
-        onFocused()   // once: a later style reload must not jump back here
+        val box = fitBox(listOfNotNull(to.lat to to.lon, me?.let { it.lat to it.lon }), minSpanM = 100.0) ?: return@LaunchedEffect
+        val px = context.resources.displayMetrics.density
+        // Room for the buttons above and the card below; on a short map at most 3/5 of it, or nothing would fit between.
+        val tall = minOf(1f, mapView.height * 0.6f / (318 * px))
+        m.animateCamera(CameraUpdateFactory.newLatLngBounds(
+            LatLngBounds.Builder().include(LatLng(box.south, box.west)).include(LatLng(box.north, box.east)).build(),
+            (56 * px).toInt(), (88 * px * tall).toInt(), (56 * px).toInt(), (230 * px * tall).toInt()), 600)
+        framed = key
+    }
+    // The straight way from you to them.
+    LaunchedEffect(styleReady, to?.lat, to?.lon, me?.lat, me?.lon) {
+        val source = styleReady?.getSource("way") as? GeoJsonSource ?: return@LaunchedEffect
+        source.setGeoJson(FeatureCollection.fromFeatures(if (to == null || me == null) emptyList() else listOf(Feature.fromGeometry(
+            org.maplibre.geojson.LineString.fromLngLats(listOf(Point.fromLngLat(me.lon, me.lat), Point.fromLngLat(to.lon, to.lat)))))))
     }
 
     LaunchedEffect(recenter) {
         if (recenter == 0) return@LaunchedEffect
         val here = me ?: return@LaunchedEffect
-        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(here.lat, here.lon), 17.0), 600)
+        // No padding: the map keeps the one from showing a friend, which would put you off centre.
+        map?.animateCamera(CameraUpdateFactory.newCameraPosition(org.maplibre.android.camera.CameraPosition.Builder()
+            .target(LatLng(here.lat, here.lon)).zoom(17.0).padding(0.0, 0.0, 0.0, 0.0).build()), 600)
     }
 
     // Built-in venue maps never touch the network. Elsewhere, with Internet on, street tiles come from OpenFreeMap.
@@ -1002,6 +1043,10 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
         val street = if (light && lightStreetOk && !fromSaved) com.bitchat.android.mosh.OfflineMaps.STREET_STYLE_LIGHT else STREET_STYLE
         val builder = if (streetMap) Style.Builder().fromUri(street) else Style.Builder().fromJson(baseStyle(light))
         m.setStyle(builder) { style ->
+            style.addSource(GeoJsonSource("way"))
+            style.addLayer(LineLayer("way", "way").withProperties(
+                PropertyFactory.lineColor(if (light) "#111111" else "#FFFFFF"), PropertyFactory.lineWidth(3f),
+                PropertyFactory.lineDasharray(arrayOf(1.5f, 1.5f))))
             style.addSource(GeoJsonSource("pins"))
             style.addLayer(CircleLayer("pins", "pins").withProperties(
                 PropertyFactory.circleColor(Expression.get("color")),
@@ -1021,9 +1066,13 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
 
     // Frame everyone: when the venue changes, someone appears or disappears, or "Show everyone" is tapped.
     // Position updates alone do not move the camera, so it never fights the user's panning.
+    // Nor does anyone coming or going while someone is picked: you are following that one person.
+    var fitted by remember { mutableIntStateOf(-1) }
     LaunchedEffect(styleReady, venue?.id, pins.size, fitRequest, openOn) {
         val m = map ?: return@LaunchedEffect
         styleReady ?: return@LaunchedEffect
+        if (picked != null && fitted == fitRequest) return@LaunchedEffect
+        fitted = fitRequest
         val box = fitBox(pins.map { it.lat to it.lon })
         if (box != null) {
             val bounds = LatLngBounds.Builder().include(LatLng(box.south, box.west)).include(LatLng(box.north, box.east)).build()
@@ -1052,7 +1101,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
 
 private val VENUE_LAYERS = listOf("green", "water", "building", "amenity", "path", "road_minor", "road_major")
 
-/** Swap the drawn venue. Venue layers sit below the pins so pins are never hidden. */
+/** Swap the drawn venue. Venue layers sit below the pins and the line to a friend, so neither is hidden. */
 private fun replaceVenueLayers(context: Context, style: Style, venue: Venue?, ink: MapInk) {
     VENUE_LAYERS.forEach { style.removeLayer(it) }
     style.removeSource("venue")
@@ -1061,7 +1110,7 @@ private fun replaceVenueLayers(context: Context, style: Style, venue: Venue?, in
         ?: return com.bitchat.android.mosh.MoshMonitor.event(context, "venue_map_missing")
     style.addSource(GeoJsonSource("venue", json))
     fun kind(k: String) = Expression.eq(Expression.get("kind"), Expression.literal(k))
-    fun add(layer: org.maplibre.android.style.layers.Layer) = style.addLayerBelow(layer, "pins")
+    fun add(layer: org.maplibre.android.style.layers.Layer) = style.addLayerBelow(layer, "way")
     add(FillLayer("green", "venue").withFilter(kind("green")).withProperties(PropertyFactory.fillColor(ink.green)))
     add(FillLayer("water", "venue").withFilter(kind("water")).withProperties(PropertyFactory.fillColor(ink.water)))
     add(FillLayer("building", "venue").withFilter(kind("building")).withProperties(PropertyFactory.fillColor(ink.building)))
@@ -1084,10 +1133,27 @@ private fun ago(ms: Long): String = when {
     else -> "${ms / 3_600_000} h ago"
 }
 
-private fun metres(d: Double): String = when {
-    d < 1000 -> "${d.toInt()} m"
-    d < 100_000 -> "%.1f km".format(d / 1000)
-    else -> "%,d km".format(Math.round(d / 1000))   // far away: tenths add nothing
+private fun metres(d: Double): String = com.bitchat.android.mosh.distanceWords(d)
+
+/**
+ * "120 m · to your left", with a small arrow that turns as you do. One look and one wording wherever a distance is
+ * shown. Reads the compass itself, so turning the phone redraws this line and not the page around it.
+ */
+@Composable
+internal fun WayLine(me: LocationUpdate, them: LocationUpdate, heading: androidx.compose.runtime.State<Compass>, color: Color,
+                     arrow: Boolean = true, fontSize: androidx.compose.ui.unit.TextUnit = 14.sp) {
+    val way by remember(me, them, heading) {
+        androidx.compose.runtime.derivedStateOf { com.bitchat.android.mosh.whereabouts(me, them, heading.value.headingDeg).copy(arrowDeg = null) }
+    }
+    val bearing = remember(me, them) { com.bitchat.android.mosh.bearingDeg(me.lat, me.lon, them.lat, them.lon) }
+    val showArrow by remember(me, them, heading) {
+        androidx.compose.runtime.derivedStateOf { com.bitchat.android.mosh.whereabouts(me, them, heading.value.headingDeg).arrowDeg != null }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (arrow && showArrow) Icon(Icons.Filled.Navigation, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = (bearing - (heading.value.headingDeg ?: bearing)).toFloat() })
+        Text(way.line, fontSize = fontSize, fontWeight = FontWeight.SemiBold, color = color)
+    }
 }
 
 /** Small acid pill, the design's "Find" button. */
@@ -1101,7 +1167,7 @@ internal fun FindPill(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpdate>, lastHeard: Map<String, Long>, me: LocationUpdate?,
-                       now: Long, onAddFriend: () -> Unit, nextToYou: Set<String> = emptySet(), onPick: (String) -> Unit) {
+                       heading: androidx.compose.runtime.State<Compass>, now: Long, onAddFriend: () -> Unit, nextToYou: Set<String> = emptySet(), onPick: (String) -> Unit) {
     if (friends.isEmpty()) {
         CentreCard("Nobody to find yet", "Friends appear here once you've added each other.", "Add a friend", onAddFriend,
             Modifier.padding(vertical = 40.dp))
@@ -1116,11 +1182,8 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
                 f.status == FriendStatus.WAITING_FOR_THEM -> "Waiting for them to add you"
                 f.peerID in nextToYou -> "Next to you"
                 l == null -> "No location yet"
-                else -> {
-                    val dist = me?.let { metres(distanceM(it.lat, it.lon, l.lat, l.lon)) + " · " } ?: ""
-                    dist + (if (stale) "old location, " else "") + ago(now - l.takenAtMs) +
-                        com.bitchat.android.mosh.FriendBattery.suffix(l.batteryPct)
-                }
+                else -> (if (stale) "Old location, " else "Updated ") + ago(now - l.takenAtMs) +
+                    com.bitchat.android.mosh.FriendBattery.suffix(l.batteryPct)
             }
             val lowBattery = l != null && com.bitchat.android.mosh.FriendBattery.isLow(l.batteryPct)
             val silent = heard == null || now - heard > 900_000
@@ -1129,6 +1192,8 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
                 MoshAvatar(f.displayName, f.peerID, size = 48.dp)
                 Column(Modifier.weight(1f)) {
                     Text(f.displayName, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
+                    if (me != null && l != null && f.status == FriendStatus.FRIEND && f.peerID !in nextToYou)
+                        WayLine(me, l, heading, if (stale) amberText() else MaterialTheme.colorScheme.onSurface)
                     Text(line, fontSize = 14.sp, fontWeight = if (f.peerID in nextToYou) FontWeight.Bold else null,
                         color = when { f.peerID in nextToYou -> MaterialTheme.colorScheme.primary; stale || lowBattery -> amberText()
                             else -> MaterialTheme.colorScheme.onSurfaceVariant })
@@ -1143,7 +1208,7 @@ private fun FriendList(friends: List<Friend>, locations: Map<String, LocationUpd
 }
 
 @Composable
-private fun MeetingRow(mp: MeetingPoint, me: LocationUpdate?, onFind: () -> Unit) {
+private fun MeetingRow(mp: MeetingPoint, me: LocationUpdate?, heading: androidx.compose.runtime.State<Compass>, onFind: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
@@ -1152,8 +1217,8 @@ private fun MeetingRow(mp: MeetingPoint, me: LocationUpdate?, onFind: () -> Unit
         }
         Column(Modifier.weight(1f)) {
             Text("Meeting point", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            val away = me?.let { " · " + metres(distanceM(it.lat, it.lon, mp.lat, mp.lon)) + " away" } ?: ""
-            Text(mp.label + away, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            if (me != null) WayLine(me, LocationUpdate(mp.lat, mp.lon, 0f, mp.setAtMs, 0), heading, MaterialTheme.colorScheme.onSurface)
+            Text(mp.label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
         }
         var confirm by remember { mutableStateOf(false) }
         TextButton(onClick = { confirm = true }, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -1269,12 +1334,12 @@ private fun FindingView(
                 if (com.bitchat.android.mosh.FindSessionBook.canRingAgain(ask, now)) {
                     androidx.compose.material3.TextButton(onClick = {
                         ringScope.launch(kotlinx.coroutines.Dispatchers.Default) { com.bitchat.android.mosh.MoshFindSession.ringAgain(peerID) }
-                    }) { Text("Ring again") }
+                    }) { Text("Ring again", color = if (flood) androidx.compose.material3.LocalContentColor.current else MaterialTheme.colorScheme.primary) }
                 }
                 if (ask.state != com.bitchat.android.mosh.FindSessionBook.Mine.NOT_NOW) {
                     androidx.compose.material3.TextButton(onClick = {
                         com.bitchat.android.mosh.MoshFindSession.stopSeeking(context, peerID); onBack()
-                    }) { Text("Stop finding") }
+                    }) { Text("Stop finding", color = if (flood) androidx.compose.material3.LocalContentColor.current else MaterialTheme.colorScheme.primary) }
                 }
             }
         }
@@ -1356,18 +1421,20 @@ private fun FindingView(
                 if (onMessage != null) {
                     // "Ask for an update" fits half the width ("Ask <name> for an update" didn't).
                     PillButton(if (stale) "Ask for an update" else "Message", if (flood) Color.Black.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                        if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onMessage)
+                        if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f),
+                        if (stale) null else Icons.Outlined.ChatBubbleOutline, onMessage)
                 }
                 if (onShowOnMap != null) {
                     PillButton("Show on map", if (flood) Color.Black.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                        if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), onShowOnMap)
+                        if (flood) onFriendColour(color) else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f), Icons.Outlined.Map, onShowOnMap)
                 }
             }
                 if (!stale && !close && !closeRange) {
                     PillButton(if (buzz) "Will buzz at 20 m" else "Buzz me at 20 m",
                         if (buzz) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                         if (buzz) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                        Modifier.fillMaxWidth().semantics { stateDescription = if (buzz) "On" else "Off" }) { buzz = !buzz }
+                        Modifier.fillMaxWidth().semantics { stateDescription = if (buzz) "On" else "Off" },
+                        Icons.Outlined.Vibration) { buzz = !buzz }
                 }
             }
         }
@@ -1376,9 +1443,12 @@ private fun FindingView(
 }
 
 @Composable
-internal fun PillButton(label: String, bg: Color, fg: Color, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.height(52.dp).clip(MoshShapes.Pill).background(bg).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+internal fun PillButton(label: String, bg: Color, fg: Color, modifier: Modifier,
+                        icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
+    Row(modifier.height(52.dp).clip(MoshShapes.Pill).background(bg).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+        if (icon != null && !tightScreen()) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
         Text(label, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
@@ -1424,9 +1494,14 @@ internal data class Compass(val headingDeg: Double?, val available: Boolean, val
  * straight up or down.
  */
 @Composable
-internal fun rememberHeading(): Compass {
+internal fun rememberHeading(): Compass = rememberHeadingState().value
+
+/** The same, to be read only where it is drawn: it changes many times a second. */
+@Composable
+internal fun rememberHeadingState(): androidx.compose.runtime.State<Compass> {
     val context = LocalContext.current
-    var compass by remember { mutableStateOf(Compass(null, available = false, needsCalibration = false)) }
+    val sensed = remember { mutableStateOf(Compass(null, available = false, needsCalibration = false)) }
+    var compass by sensed
     DisposableEffect(Unit) {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         val rotation = sm?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
@@ -1478,8 +1553,8 @@ internal fun rememberHeading(): Compass {
         onDispose { sm?.unregisterListener(listener) }
     }
     // Debug only (emulator tests): an emulator's compass can't be turned, so a test hook may sweep the heading.
-    val demo by com.bitchat.android.mosh.CompassDemo.heading.collectAsState()
-    return demo?.let { Compass(it, available = true, needsCalibration = false) } ?: compass
+    val demo = com.bitchat.android.mosh.CompassDemo.heading.collectAsState()
+    return remember { androidx.compose.runtime.derivedStateOf { demo.value?.let { Compass(it, available = true, needsCalibration = false) } ?: sensed.value } }
 }
 
 /** The id of the dot nearest to a tap at ([x], [y]) (dp), if one is within [maxDp]. */

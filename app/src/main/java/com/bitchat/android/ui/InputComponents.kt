@@ -394,6 +394,9 @@ fun MessageInput(
         label = "composerContainer"
     )
 
+    val rowHeight = ComposerMetrics.rowHeight
+    val line = ComposerMetrics.line
+    val fieldStyle = ComposerMetrics.textStyle(colorScheme.onSurface)
     Row(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Bottom
@@ -402,7 +405,7 @@ fun MessageInput(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = ComposerMinHeight)
+                .heightIn(min = rowHeight)
                 // Grow smoothly as the field wraps to more lines rather than jumping a line at
                 // a time.
                 .animateContentSize(
@@ -417,14 +420,15 @@ fun MessageInput(
                 com.bitchat.android.mosh.MoshFeatures.mediaAllowed(isPrivate = true) && !isRecording
             if (attachAllowed) {
                 val attachMenu = remember { mutableStateOf(false) }
-                ImagePickerButton(menu = attachMenu, tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-                    onImageReady = { outPath -> onSendImageNote(selectedPrivatePeer, currentChannel, outPath) })
+                Box(Modifier.padding(start = 4.dp).height(rowHeight), contentAlignment = Alignment.Center) {
+                    ImagePickerButton(menu = attachMenu, tint = colorScheme.onSurfaceVariant,
+                        onImageReady = { outPath -> onSendImageNote(selectedPrivatePeer, currentChannel, outPath) })
+                }
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = if (attachAllowed) 2.dp else 18.dp, end = 4.dp, top = 13.dp, bottom = 13.dp)
+                    .padding(start = if (attachAllowed) 2.dp else 18.dp, end = 4.dp, top = (rowHeight - line) / 2, bottom = (rowHeight - line) / 2)
             ) {
                 // Always keep the text field mounted to retain focus and avoid IME collapse
                 BasicTextField(
@@ -433,11 +437,7 @@ fun MessageInput(
                     // Near-white, not terminal green: this is the one place in the app where the
                     // user is composing rather than reading, and green-on-black is tiring to
                     // type into.
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = if (cashuToken == null) colorScheme.onSurface else Color.Transparent,
-                        fontFamily = BitchatFontFamily,
-                        fontSize = 16.sp
-                    ),
+                    textStyle = if (cashuToken == null) fieldStyle else fieldStyle.copy(color = Color.Transparent),
                     cursorBrush = SolidColor(
                         if (isRecording || cashuToken != null) Color.Transparent else colorScheme.onSurface
                     ),
@@ -494,10 +494,7 @@ fun MessageInput(
                         text = placeholder ?: if (
                             selectedPrivatePeer == null && currentChannel == null && activePublicTalker != null
                         ) "$activePublicTalker is live" else stringResource(R.string.type_a_message_placeholder),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = BitchatFontFamily,
-                            fontSize = 16.sp
-                        ),
+                        style = fieldStyle,
                         color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         modifier = Modifier
@@ -519,7 +516,7 @@ fun MessageInput(
                             // Same content height as the single-line text field, so the pill
                             // (and the separator above it) does not change size when the
                             // recording visualizer replaces the field.
-                            .height(22.dp)
+                            .height(line)
                             .alpha(waveformAlpha),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -552,7 +549,7 @@ fun MessageInput(
             val latestChannel = rememberUpdatedState(currentChannel)
             val latestOnSendVoiceNote = rememberUpdatedState(onSendVoiceNote)
 
-            AnimatedContent(
+            Box(Modifier.padding(end = 4.dp).height(rowHeight), contentAlignment = Alignment.Center) { AnimatedContent(
                 targetState = hasText,
                 transitionSpec = {
                     (
@@ -577,7 +574,6 @@ fun MessageInput(
                         tween(BitchatMotion.STANDARD_MS, easing = FastOutSlowInEasing)
                     }
                 },
-                modifier = Modifier.padding(end = 4.dp, bottom = 4.dp),
                 label = "composerActions"
             ) { showSend ->
                 if (showSend) {
@@ -697,7 +693,7 @@ fun MessageInput(
                         }
                     }
                 }
-            }
+            } }
         }
     }
 

@@ -1,7 +1,6 @@
 package com.bitchat.android.ui.mosh
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +15,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.QrCode
-import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,8 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,12 +74,12 @@ object PeopleRequests {
 }
 
 /**
- * The People tab (1.6, replaces Share): requests first, then Add a friend, your crew, and Swap socials.
+ * The People tab (1.6, replaces Share): requests first, then your crew and Swap socials. Help is in the top bar, Add a friend floats.
  * Mockup: canvas "MoshGrid People hub", board 1.
  */
 @Composable
 fun PeopleScreen(
-    onScan: () -> Unit, onAddFriend: () -> Unit, onSeeAllRequests: () -> Unit, onOpenFriend: (String) -> Unit,
+    helpOn: Boolean, onHelp: () -> Unit, onAddFriend: () -> Unit, onSeeAllRequests: () -> Unit, onOpenFriend: (String) -> Unit,
     onSocials: () -> Unit, onBroadcast: () -> Unit, banners: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -89,37 +87,22 @@ fun PeopleScreen(
     val requests by MoshInvites.requests.collectAsState()
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     var paused by remember { mutableStateOf(MoshRuntime.prefs.pausedFriends) }
+    var sharing by remember { mutableStateOf(MoshRuntime.prefs.shareLocation) }
     val met by remember { MoshSocials.of(context) }.met.collectAsState()
-    LaunchedEffect(Unit) { while (true) { delay(3_000); friends = MoshRuntime.friends.friends(); paused = MoshRuntime.prefs.pausedFriends } }
+    LaunchedEffect(Unit) { while (true) { delay(3_000); friends = MoshRuntime.friends.friends(); paused = MoshRuntime.prefs.pausedFriends; sharing = MoshRuntime.prefs.shareLocation } }
     val mutual = friends.count { it.status == FriendStatus.FRIEND }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        MoshTitle("People") {
-            Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface)
-                .clickable(role = Role.Button, onClickLabel = "Scan a code", onClick = onScan)
-                .semantics { contentDescription = "Scan a code" }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.QrCodeScanner, contentDescription = null)
-            }
-        }
+        MoshTitle("People") { HelpButton(helpOn, onClick = onHelp) }
         banners()
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (friends.isEmpty()) 24.dp else ADD_FRIEND_ROOM),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (requests.isNotEmpty()) item {
-                Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface)
-                    .border(1.5.dp, MoshColors.Cyan, MoshShapes.Card).padding(horizontal = 14.dp, vertical = 8.dp)) {
-                    if (requests.size > 1) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(role = Role.Button, onClick = onSeeAllRequests),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text("${requests.size} friend requests", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
-                                modifier = Modifier.weight(1f))
-                            Text("See all", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.secondary)
-                        }
-                    }
-                    RequestRow(requests.maxBy { it.atMs })
-                }
+            if (requests.isNotEmpty() && friends.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(vertical = 4.dp)) { WaitingRequests(requests, onSeeAllRequests) }
             }
-            item {
+            // With words while there is nobody yet; after that it floats at the bottom right.
+            if (friends.isEmpty()) item {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MoshShapes.Pill).background(cs.primary)
                     .clickable(role = Role.Button, onClick = onAddFriend), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
@@ -148,6 +131,7 @@ fun PeopleScreen(
                 }
                 item {
                     Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(vertical = 4.dp)) {
+                        WaitingRequests(requests, onSeeAllRequests)
                         friends.forEach { f ->
                             val waiting = f.status == FriendStatus.WAITING_FOR_THEM
                             Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open") { onOpenFriend(f.peerID) }
@@ -158,7 +142,7 @@ fun PeopleScreen(
                                     Text(f.displayName, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
                                     Text(when {
                                         waiting -> "Waiting for them to add you"
-                                        f.peerID in paused -> "Not sharing your location"
+                                        !sharing || f.peerID in paused -> "Not sharing your location"
                                         else -> "Sees your location"
                                     }, fontSize = 13.sp, color = if (waiting) amberText() else cs.onSurfaceVariant, maxLines = 1)
                                 }
@@ -176,9 +160,31 @@ fun PeopleScreen(
                 PeopleRow(Icons.Outlined.QrCode, MoshColors.Pink, "Swap socials", "With someone new · they don't need MoshGrid",
                     if (met.isEmpty()) null else "${met.size} met", onSocials)
             }
+            item {
+                PeopleRow(Icons.Outlined.Share, cs.primary, "Share MoshGrid", "Send the app to anyone. Nobody is added as a friend.", null,
+                    { shareMoshGrid(context) })
+            }
         }
     }
+    if (friends.isNotEmpty()) AddFriendButton(Modifier.align(Alignment.BottomEnd), onAddFriend)
+    }
 }
+
+/** People who want to be friends, as rows at the top of the friends list: the newest three, then the way to the rest. */
+@Composable
+internal fun WaitingRequests(requests: List<com.bitchat.android.mosh.InviteRequest>, onSeeAll: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    requests.sortedByDescending { it.atMs }.take(SHOWN_REQUESTS).forEach { r ->
+        androidx.compose.runtime.key(r.noiseKeyHex) { Box(Modifier.padding(horizontal = 14.dp)) { RequestRow(r) } }
+    }
+    if (requests.size > SHOWN_REQUESTS) Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSeeAll).heightIn(min = 48.dp)
+        .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("See all ${requests.size} requests", color = cs.secondary, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.secondary)
+    }
+}
+
+private const val SHOWN_REQUESTS = 3
 
 @Composable
 private fun PeopleRow(icon: ImageVector, tint: Color, title: String, line: String, trailing: String?, onClick: () -> Unit,
@@ -226,7 +232,11 @@ fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatS
     val name = chatViewModel.nickname.collectAsState().value
     var code by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(name) {
-        code = withContext(Dispatchers.IO) { runCatching { chatViewModel.buildMyQRString(name, chatViewModel.getCurrentNpub()) }.getOrNull() }
+        // A code works for 5 minutes, so one left on screen is made again.
+        while (true) {
+            code = withContext(Dispatchers.IO) { runCatching { chatViewModel.buildMyQRString(name, chatViewModel.getCurrentNpub()) }.getOrNull() }
+            delay(120_000)
+        }
     }
     val invite = rememberInviteActions()
     Column(Modifier.fillMaxSize()) {
@@ -249,12 +259,13 @@ internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite:
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         FullBrightness()
-        PillButton("Share invite link", primary = true, onClick = invite.share)
+        PillButton("Share invite link", primary = true, icon = Icons.Outlined.Share, onClick = invite.share)
         CodeCard(code, name, emptyList(), what = "Your friend code", badge = "FRIEND CODE")
         Text("Together? They scan this, you scan theirs. Not together? Share your link.", fontSize = 15.sp,
             color = cs.onSurfaceVariant)
-        PillButton("Text a contact", primary = false, onClick = invite.textContact)
-        InviteLinkNote(internetOn, invite.shareLong)
+        PillButton("Text a contact", primary = false, icon = Icons.Outlined.Sms, onClick = invite.textContact)
+        PillButton("Copy invite link", primary = false, icon = Icons.Outlined.ContentCopy, onClick = invite.copy)
+        InviteLinkNote(internetOn, invite.renew)
         Row(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Outlined.Info, null, tint = MoshColors.Amber)
@@ -278,7 +289,7 @@ fun WhatFriendsSeePage(onDone: () -> Unit) {
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("You're in control", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
             listOf("Pause your location for one friend, any time.", "Remove a friend from their profile.",
-                "Invite links stop after 7 days, or stop them now.").forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
+                "Invite links stop within 7 days, or stop them now.").forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
         }
         StopOldLinksButton()
         PillButton("Got it", primary = true, onClick = onDone)

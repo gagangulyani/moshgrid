@@ -27,7 +27,8 @@ data class NostrFilter(
                 kinds = listOf(NostrKind.GIFT_WRAP),
                 since = since?.let { (it / 1000).toInt() },
                 tagFilters = mapOf("p" to listOf(pubkey)),
-                limit = 100
+                // The relay returns only the newest ones: at 100, a busy group could hide an Alert from a phone that was off.
+                limit = 500
             )
         }
         

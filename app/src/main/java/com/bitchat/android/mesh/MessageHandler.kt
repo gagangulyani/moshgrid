@@ -136,6 +136,9 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                             return true
                         }
                         
+                        // Not a friend: nothing is kept, shown or acked (Chats lists friends only, so I could not even block them).
+                        if (!com.bitchat.android.mosh.MoshInbox.takesChatFrom(peerID)) return true
+
                         // Create BitchatMessage - preserve source packet timestamp
                         val message = BitchatMessage(
                             id = privateMessage.messageID,
@@ -160,6 +163,7 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                 
                 com.bitchat.android.model.NoisePayloadType.FILE_TRANSFER -> {
                     // Handle encrypted file transfer; generate unique message ID
+                    if (!com.bitchat.android.mosh.MoshInbox.takesChatFrom(peerID)) return true
                     val file = com.bitchat.android.model.BitchatFilePacket.decode(noisePayload.data)
                     if (file != null) {
                         Log.d(TAG, "Encrypted file from $peerID: ${file.fileSize} bytes")
@@ -742,7 +746,7 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                     runCatching { com.bitchat.android.mosh.MoshInvites.sendAdded(appContext, fromPeerID) }
                         .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("friend_name_send_failed", it) }
                 }
-                val notice = com.bitchat.android.mosh.MoshNotices.friendChange(peerInfo.nickname, control.isFavorite, rel?.isFavorite == true)
+                val notice = com.bitchat.android.mosh.MoshNotices.friendChange(peerInfo.nickname, control.isFavorite, rel?.isFavorite == true) ?: return
                 val sys = com.bitchat.android.model.BitchatMessage(
                     sender = "system",
                     content = notice,

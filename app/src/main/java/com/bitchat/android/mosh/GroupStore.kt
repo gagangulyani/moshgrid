@@ -46,6 +46,12 @@ interface GroupPersistence {
     fun save(s: GroupSnapshot)
 }
 
+/** What was deleted on this phone, by key, with a time (kept apart: the saved group's shape must not change). */
+interface GoneStore {
+    fun load(): Map<String, Long>
+    fun save(g: Map<String, Long>)
+}
+
 /**
  * Groups and their messages. Rules (see docs/MOSH_GROUPS.md):
  * - A roster is accepted only from its creator, only if the creator is a QR-verified friend, only if
@@ -56,7 +62,10 @@ interface GroupPersistence {
 class GroupStore(
     private val myKeyHex: () -> String?,
     private val persistence: GroupPersistence? = null,
+    private val goneStore: GoneStore? = null,
 ) {
+    /** Messages and groups deleted on this phone: the relay sends the last two days again at every start. */
+    private val gone = LinkedHashMap(goneStore?.load().orEmpty())
     private val _groups = MutableStateFlow<List<Group>>(emptyList())
     val groups: StateFlow<List<Group>> = _groups.asStateFlow()
     private val orphans = ArrayList<Pair<String, GroupMessage>>()
@@ -104,6 +113,8 @@ class GroupStore(
         if (old != null && (old.roster.creatorKeyHex != r.creatorKeyHex || r.updatedAtMs <= old.roster.updatedAtMs)) return false
         val inIt = r.members.any { it.noiseKeyHex == me }
         if (old == null && !inIt) return false
+        // I deleted this group: only a list its creator made after that brings it back.
+        if (old == null && (gone[r.groupId] ?: Long.MIN_VALUE) >= r.updatedAtMs) return false
         val base = old ?: Group(r)
         // Removed and then added back by the creator: open again. Left on purpose: stay closed. "Left" is my key in
         // `left` (1.7), or, for groups left on 1.6, a closed group whose saved roster still lists me (a removal
@@ -124,7 +135,9 @@ class GroupStore(
     @Synchronized
     fun applyMessage(fromKeyHex: String, m: GroupMessage, nowMs: Long): Boolean {
         val g = group(m.groupId)
+        if (messageKey(m.groupId, fromKeyHex, m.messageId) in gone) return true // deleted here: ack it, never show it again
         if (g == null) {
+            if (m.groupId in gone) return false
             if (orphans.none { it.first == fromKeyHex && it.second.messageId == m.messageId }) {
                 orphans += fromKeyHex to m
                 while (orphans.size > MAX_ORPHANS) orphans.removeAt(0)
@@ -246,15 +259,28 @@ class GroupStore(
 
     /** Deletes this group's messages on this phone only. My undelivered ones stop retrying too. */
     @Synchronized
-    fun clearMessages(groupId: String) { group(groupId)?.let { put(it.copy(messages = emptyList())) } }
+    fun clearMessages(groupId: String) {
+        group(groupId)?.let { g -> forget(g.messages.map { messageKey(g.id, it.fromKeyHex, it.id) to g.roster.updatedAtMs }); put(g.copy(messages = emptyList())) }
+    }
+
+    private fun messageKey(groupId: String, from: String, id: String) = "$groupId|$from|$id"
+
+    private fun forget(keys: List<Pair<String, Long>>) {
+        keys.forEach { (k, at) -> gone.remove(k); gone[k] = at }
+        while (gone.size > MAX_GONE) gone.remove(gone.keys.first())
+        goneStore?.save(LinkedHashMap(gone))
+    }
 
     /** 1.6: "Delete for me" on one group message (this phone only). */
+    @Synchronized
     fun deleteMessage(groupId: String, fromKeyHex: String, messageId: String) {
+        forget(listOf(messageKey(groupId, fromKeyHex, messageId) to 0L))
         group(groupId)?.let { g -> put(g.copy(messages = g.messages.filterNot { it.id == messageId && it.fromKeyHex == fromKeyHex })) }
     }
 
     @Synchronized
     fun delete(groupId: String) {
+        group(groupId)?.let { g -> forget(g.messages.map { messageKey(g.id, it.fromKeyHex, it.id) to 0L } + (g.id to g.roster.updatedAtMs)) }
         _groups.value = _groups.value.filterNot { it.id == groupId }
         save()
     }
@@ -262,6 +288,7 @@ class GroupStore(
     @Synchronized
     fun wipe() {
         _groups.value = emptyList(); orphans.clear(); save()
+        gone.clear(); goneStore?.save(emptyMap())
     }
 
     /**
@@ -318,6 +345,7 @@ class GroupStore(
     companion object {
         const val MAX_MESSAGES = 500
         const val MAX_ORPHANS = 50
+        const val MAX_GONE = 2_000
         const val MAX_EARLY_DELETES_PER_MEMBER = 50
     }
 }

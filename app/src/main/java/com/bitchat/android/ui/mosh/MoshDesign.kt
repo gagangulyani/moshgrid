@@ -62,14 +62,20 @@ object MoshShapes {
 /** A friend's colour, the same everywhere: avatar, compass blip and Find arrow. */
 fun avatarColor(key: String): Color = MoshColors.Avatars[Math.floorMod(key.hashCode(), MoshColors.Avatars.size)]
 
-/** Round avatar: the friend's photo if they sent one, else initials coloured per friend. [key] is "me", a peer ID, a Noise key or a contact chat id. */
+/** The photo behind [key] (see [MoshAvatar]), or null when they have none. */
 @Composable
-fun MoshAvatar(name: String, key: String, size: Dp = 50.dp) {
+fun profilePhoto(key: String): androidx.compose.ui.graphics.ImageBitmap? {
     val photos by com.bitchat.android.mosh.ProfilePhotos.images.collectAsState()
-    val photo = remember(key, photos) {
+    return remember(key, photos) {
         photos[key] ?: if (photos.isEmpty() || key == "me") null
             else com.bitchat.android.mosh.MoshRuntime.friendFor(key)?.noiseKeyHex?.let { photos[it] }
     }
+}
+
+/** Round avatar: the friend's photo if they sent one, else initials coloured per friend. [key] is "me", a peer ID, a Noise key or a contact chat id. */
+@Composable
+fun MoshAvatar(name: String, key: String, size: Dp = 50.dp) {
+    val photo = profilePhoto(key)
     if (photo != null) {
         androidx.compose.foundation.Image(photo, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier.size(size).clip(CircleShape).background(avatarColor(key)))

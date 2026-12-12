@@ -11,6 +11,21 @@ import java.io.FileOutputStream
 import java.io.InputStream
 
 object ImageUtils {
+    /**
+     * A received picture, never bigger in memory than about [maxPx] on its long side: a tiny file can unpack to
+     * hundreds of megabytes. Null if it isn't a readable picture.
+     */
+    fun decodeBounded(path: String, maxPx: Int = 2048): Bitmap? = try {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, o)
+        val long = maxOf(o.outWidth, o.outHeight)
+        if (o.outWidth <= 0 || o.outHeight <= 0 || long > 20_000) null
+        else BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sampleFor(long, maxPx) })
+    } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
+
+    /** The power of two that brings [longSide] to [maxPx] or less. */
+    fun sampleFor(longSide: Int, maxPx: Int): Int { var s = 1; while (longSide / s > maxPx) s *= 2; return s }
+
     fun downscaleAndSaveToAppFiles(context: Context, uri: Uri, maxDim: Int = 512, quality: Int = 85): String? {
         return try {
             val resolver = context.contentResolver

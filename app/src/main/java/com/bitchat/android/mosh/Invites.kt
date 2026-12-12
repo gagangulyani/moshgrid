@@ -87,17 +87,23 @@ data class SentInvite(val link: InviteLink, val sentAtMs: Long)
 interface InvitePersistence {
     fun loadToken(): Pair<ByteArray, Long>?
     fun saveToken(token: ByteArray, expiresAtSec: Long)
+    /** Tokens of links I sent before the current one, until they run out. */
+    fun loadOlderTokens(): List<Pair<ByteArray, Long>> = emptyList()
+    fun saveOlderTokens(t: List<Pair<ByteArray, Long>>) {}
     fun loadRequests(): List<InviteRequest>
     fun saveRequests(r: List<InviteRequest>)
     fun loadSent(): List<SentInvite>
     fun saveSent(s: List<SentInvite>)
+    fun loadDeclined(): Map<String, Long> = emptyMap()
+    fun saveDeclined(d: Map<String, Long>) {}
 }
 
 /**
  * Invite links and requests. See docs/MOSH_INVITES.md.
- * - My link holds a random token, valid [LINK_VALID_MS]; a new link replaces it and old links stop working.
+ * - My link holds a random token, valid [LINK_VALID_MS]. It is renewed by itself once it has less than [MIN_LEFT_MS]
+ *   left; links already sent keep working until they run out. Only [newToken] (Make a new link) stops them early.
  * - A request counts only if its Nostr key is the one that signed it ([senderNostrHex]), it carries
- *   my current, unexpired token, and it is not from me or from someone already a friend.
+ *   an unexpired token of mine, and it is not from me or from someone already a friend.
  * - An accept counts only if it answers a request I sent with that person's link.
  */
 /**
@@ -110,27 +116,49 @@ fun nameToFill(isFavorite: Boolean, stored: String, incoming: String): String? {
     return name.takeUnless { it.isEmpty() || it == InviteBook.UNKNOWN_NAME }
 }
 
+/** [name] cut at a whole character so it fits a link (a Hindi letter takes three bytes, an emoji four). */
+fun fitLabel(name: String): String {
+    var n = name
+    while (n.toByteArray(Charsets.UTF_8).size > MoshCodec.MAX_LABEL_BYTES) n = n.dropLast(if (n.last().isLowSurrogate()) 2 else 1)
+    return n.trim()
+}
+
+/**
+ * The internet key to keep for someone: while they are my friend it never changes because of a code or link. A friend
+ * code is signed only by a key inside itself, so anyone could make one naming my friend's key and their own internet key.
+ */
+fun nostrKeyToKeep(isFavorite: Boolean, saved: String?, incoming: String): String =
+    saved?.takeIf { isFavorite && it.isNotBlank() } ?: incoming
+
 class InviteBook(
     private val clock: () -> Long,
     private val random: (Int) -> ByteArray,
     private val persistence: InvitePersistence? = null,
 ) {
     private var token: Pair<ByteArray, Long>? = persistence?.loadToken()
+    private var older: List<Pair<ByteArray, Long>> = persistence?.loadOlderTokens().orEmpty()
     private val _requests = MutableStateFlow(persistence?.loadRequests().orEmpty())
     val requests: StateFlow<List<InviteRequest>> = _requests.asStateFlow()
+    /** Requests I said no to: person and token, to when. Their phone repeats a request, so a no must stick. */
+    private val declined = HashMap(persistence?.loadDeclined().orEmpty())
     private val _sent = MutableStateFlow(persistence?.loadSent().orEmpty())
     val sent: StateFlow<List<SentInvite>> = _sent.asStateFlow()
 
-    /** My current link's token and expiry (seconds), made fresh if there is none or it ran out. */
+    /** My current link's token and expiry (seconds), made fresh if there is none or it is getting old. */
     @Synchronized
     fun currentToken(): Pair<ByteArray, Long> {
         val t = token
         if (t != null && t.second * 1000 > clock() + MIN_LEFT_MS) return t
-        return newToken()
+        return makeToken(listOfNotNull(t) + older)
     }
 
+    /** A new link, and every link I sent before stops working. */
     @Synchronized
-    fun newToken(): Pair<ByteArray, Long> {
+    fun newToken(): Pair<ByteArray, Long> = makeToken(emptyList())
+
+    private fun makeToken(keep: List<Pair<ByteArray, Long>>): Pair<ByteArray, Long> {
+        older = keep.filter { it.second * 1000 > clock() }.take(MAX_OLDER)
+        persistence?.saveOlderTokens(older)
         val t = random(FriendInvite.TOKEN_BYTES) to (clock() + LINK_VALID_MS) / 1000
         token = t
         persistence?.saveToken(t.first, t.second)
@@ -140,10 +168,9 @@ class InviteBook(
     /** True if it was kept as a new request (show it; maybe notify). */
     @Synchronized
     fun onRequest(senderNostrHex: String, p: FriendInvite, myNoiseKeyHex: String?, isFriend: (String) -> Boolean): Boolean {
-        val t = token ?: return false
         if (p.kind != FriendInvite.REQUEST || p.nostrPubHex != senderNostrHex) return false
-        if (!p.token.contentEquals(t.first) || t.second * 1000 < clock()) return false
-        if (p.noiseKeyHex == myNoiseKeyHex || isFriend(p.noiseKeyHex)) return false
+        if ((listOfNotNull(token) + older).none { p.token.contentEquals(it.first) && it.second * 1000 >= clock() }) return false
+        if (p.noiseKeyHex == myNoiseKeyHex || isFriend(p.noiseKeyHex) || wasDeclined(p.noiseKeyHex, p.token)) return false
         val old = _requests.value.firstOrNull { it.noiseKeyHex == p.noiseKeyHex }
         val others = _requests.value.filterNot { it.noiseKeyHex == p.noiseKeyHex }
         if (others.size >= MAX_REQUESTS) return false
@@ -183,6 +210,8 @@ class InviteBook(
     private fun putInPerson(noise: String, nostr: String, name: String, me: String?, isFriend: (String) -> Boolean, replaceName: Boolean,
                             bluetooth: Boolean = false): Boolean {
         if (noise == me || isFriend(noise)) return false
+        // Bluetooth notes repeat for a day. A new scan of my code (over the internet) is a new request.
+        if (bluetooth && wasDeclined(noise, FriendInvite.NO_TOKEN)) return false
         val old = _requests.value.firstOrNull { it.noiseKeyHex == noise }
         val others = _requests.value.filterNot { it.noiseKeyHex == noise }
         if (old == null && others.size >= MAX_REQUESTS) return false
@@ -221,6 +250,31 @@ class InviteBook(
 
     @Synchronized
     fun removeRequest(noiseKeyHex: String) = set(_requests.value.filterNot { it.noiseKeyHex == noiseKeyHex })
+
+    @Synchronized
+    fun decline(r: InviteRequest) {
+        val now = clock()
+        declined.values.removeAll { now - it >= LINK_VALID_MS }
+        declined[declineKey(r.noiseKeyHex, r.token)] = now
+        persistence?.saveDeclined(declined)
+        removeRequest(r.noiseKeyHex)
+    }
+
+    private fun wasDeclined(noise: String, token: ByteArray): Boolean {
+        val at = declined[declineKey(noise, token)] ?: return false
+        return clock() - at < if (token.all { it == 0.toByte() }) ADDED_RESEND_FOR_MS else LINK_VALID_MS
+    }
+
+    private fun declineKey(noise: String, token: ByteArray) = noise.lowercase() + token.joinToString("") { "%02x".format(it) }
+
+    /** I removed or blocked this person: stop asking them, and a late yes from them counts for nothing. */
+    @Synchronized
+    fun cancelSent(noiseKeyHex: String) {
+        val keep = _sent.value.filterNot { it.link.noiseKeyHex.equals(noiseKeyHex, ignoreCase = true) }
+        if (keep.size == _sent.value.size) return
+        _sent.value = keep
+        persistence?.saveSent(keep)
+    }
 
     /** Remembers a request I am sending with [link]. Null if the link is expired or mine. */
     @Synchronized
@@ -264,8 +318,10 @@ class InviteBook(
     @Synchronized
     fun wipe() {
         token = null
+        older = emptyList(); persistence?.saveOlderTokens(older)
         lastResent.clear()
         addedSends.clear()
+        declined.clear(); persistence?.saveDeclined(emptyMap())
         set(emptyList())
         _sent.value = emptyList(); persistence?.saveSent(emptyList())
         persistence?.saveToken(ByteArray(0), 0)
@@ -275,8 +331,9 @@ class InviteBook(
 
     companion object {
         const val LINK_VALID_MS = 7 * 24 * 60 * 60_000L
-        /** A link handed out should work for at least a day, so an old token is replaced early. */
-        const val MIN_LEFT_MS = 24 * 60 * 60_000L
+        /** A link handed out works for at least 6 days (the app says so), so the token is renewed about daily. */
+        const val MIN_LEFT_MS = 6 * 24 * 60 * 60_000L
+        private const val MAX_OLDER = 8
         const val MAX_REQUESTS = 20
         const val UNKNOWN_NAME = "Someone nearby"
         const val ADDED_RESEND_MS = 10 * 60_000L

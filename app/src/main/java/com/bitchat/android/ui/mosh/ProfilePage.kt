@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -32,8 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,9 +84,17 @@ fun ProfilePage(
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp)) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         }
-        MoshAvatar(f.displayName, f.peerID, 112.dp)
+        // Tap the photo to see it big. Without one there is only the letter, so nothing to open.
+        val photo = profilePhoto(f.peerID)
+        var photoOpen by remember { mutableStateOf(false) }
+        if (photo != null && photoOpen) ProfilePhotoView(f.displayName, photo) { photoOpen = false }
+        Box(Modifier.clip(CircleShape).then(if (photo == null) Modifier else Modifier
+            .clickable(role = Role.Button) { photoOpen = true }
+            .semantics { contentDescription = "Open ${f.displayName}'s photo" })) {
+            MoshAvatar(f.displayName, f.peerID, 112.dp)
+        }
         Text(f.displayName, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-        Text(if (mutual) "Friend · you scanned each other's codes" else "Waiting for them to add you",
+        Text(if (mutual) "Friend · you added each other" else "Waiting for them to add you",
             fontSize = 14.sp, color = if (mutual) cs.onSurfaceVariant else amberText())
 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -96,13 +108,18 @@ fun ProfilePage(
             val where = loc?.let { l ->
                 val mins = ((System.currentTimeMillis() - l.takenAtMs).coerceAtLeast(0) / 60_000)
                 val age = if (mins < 1) "just now" else if (mins < 60) "$mins min ago" else "${mins / 60} h ago"
-                val dist = me?.let { m -> com.bitchat.android.mosh.distanceM(m.lat, m.lon, l.lat, l.lon) }
-                (dist?.let { d -> if (d < 1000) "${d.toInt()} m away · " else "%.1f km away · ".format(d / 1000) } ?: "") + age
+                "Their location, $age"
             }
-            ProfileLine(where ?: "No location from ${f.displayName} yet", "Their location, as they share it")
+            val here = me
+            if (here != null && loc != null) Column(Modifier.padding(top = 12.dp)) { WayLine(here, loc, rememberHeadingState(), cs.onSurface, fontSize = 16.sp) }
+            ProfileLine(where ?: "No location from ${f.displayName} yet", "As they share it")
             loc?.let { l -> com.bitchat.android.mosh.FriendBattery.line(l.batteryPct) }?.let { ProfileLine(it, "When they last sent their location") }
             MoshSwitchRow("Share my location with ${f.displayName}",
-                if (f.peerID !in paused) "They see where you are." else "They can't see where you are. Help alerts still include it.",
+                when {
+                    f.peerID in paused -> "They can't see where you are. Alerts still include it."
+                    !MoshRuntime.prefs.shareLocation -> "Off for everyone right now: turn on Share my location in You > Location."
+                    else -> "They see where you are."
+                },
                 f.peerID !in paused, onChange = { on -> MoshRuntime.prefs.setPaused(f.peerID, !on); paused = MoshRuntime.prefs.pausedFriends })
         }
 
@@ -122,14 +139,14 @@ fun ProfilePage(
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${f.displayName}?") },
-        text = { Text("They stop getting your location, Help and meeting points. To add them again, scan each other or send them your invite link.") },
+        text = { Text("They stop getting your location, Alerts and meeting points. Groups you share stay. MoshGrid doesn't tell them, but they may notice: to only hide where you are, turn off \"Share my location\" here instead. To add them again, scan each other or send them your invite link.") },
         confirmButton = { TextButton(onClick = { MoshRuntime.removeFriend(context, f); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
         dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
     )
     if (blocking && onBlock != null) AlertDialog(
         onDismissRequest = { blocking = false },
         title = { Text("Block ${f.displayName}?") },
-        text = { Text("You stop getting their messages. They are also removed as a friend.") },
+        text = { Text("You stop getting their messages, rings and requests, also in groups you share. They are removed as a friend. MoshGrid doesn't tell them, but they may notice.") },
         confirmButton = { TextButton(onClick = { blocking = false; onBlock(); MoshRuntime.removeFriend(context, f); onRemoved() }) { Text("Block", color = cs.error) } },
         dismissButton = { TextButton(onClick = { blocking = false }) { Text("Cancel") } },
     )

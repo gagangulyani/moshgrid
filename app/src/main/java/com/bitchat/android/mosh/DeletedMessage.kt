@@ -29,9 +29,8 @@ object DeletedMessage {
     fun canDeleteForEveryone(m: BitchatMessage, mine: Boolean): Boolean =
         mine && m.isPrivate && m.type == BitchatMessageType.Message && m.sender != "system" && !isDeleted(m)
 
-    const val CONFIRM_TITLE = "Delete for everyone?"
-    fun confirmBody(name: String): String = "Deletes it on $name's phone too, if their MoshGrid gets it. They may have seen it already."
-    fun groupConfirmBody(group: String): String = "Deletes it for everyone in $group whose MoshGrid gets it. They may have seen it already."
+    fun confirmBody(name: String): String = "Delete for everyone also removes it from $name's phone, if their MoshGrid gets it. They may have seen it already."
+    fun groupConfirmBody(group: String): String = "Delete for everyone removes it for everyone in $group whose MoshGrid gets it. They may have seen it already."
 
     /** The line under my deleted bubble. */
     fun statusLine(state: DeleteOutbox.State?, name: String): String? = when (state) {

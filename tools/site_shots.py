@@ -100,17 +100,19 @@ def seed(a: Phone, b: Phone):
     b.hook("mosh_send", peer=a.peer_id, kind="location", token="site", lat="0.50003", lon="0.25002")
     # A asks where to meet; Ben replies quoting it.
     fresh(a, "Chats"); open_chat(a, b)
-    a.tap("Message"); a.type_text("'Meet%sat%sthe%sbig%stree,%sby%sthe%sbar'"); a.tap("Send"); time.sleep(6)
+    a.tap("Message"); a.type_text("'Meet%sat%sthe%sbig%stree,%sby%sthe%sbar'")
+    expect(a, "by the bar")  # the last words are in the box: Send too early cut the message off
+    a.tap("Send"); time.sleep(6)
     fresh(b, "Chats"); open_chat(b, a); time.sleep(3)
     if b.long_press("Meet at the big tree", contains=True) and b.tap("Reply"):
-        b.tap("Message"); b.type_text("'On%smy%sway%snow'"); b.tap("Send"); time.sleep(6)
+        b.tap("Message"); b.type_text("'On%smy%sway%snow'"); expect(b, "On my way now"); b.tap("Send"); time.sleep(6)
 
 
 def compass(a, b): fresh(a, "Find"); a.tap("Compass"); expect(a, "Phone facing")
 def find_list(a, b): fresh(a, "Find"); a.tap("List"); expect(a, "Meeting point")
 def chats(a, b): fresh(a, "Chats"); expect(a, "Search chats")
 def friends(a, b): fresh(a, "People"); expect(a, "Your crew")
-def hold(a, b): fresh(a, "Find"); a.tap("Alert"); expect(a, "Alert your friends", lambda: a.tap("Alert"))
+def hold(a, b): fresh(a, "Find"); a.tap("Help. Alert your friends"); expect(a, "Alert. Hold for 3 seconds.", lambda: a.tap("Help. Alert your friends"))
 def add_code(a, b): fresh(a, "People"); a.tap("Add a friend"); expect(a, "Share invite link")
 def chat_reply(a, b): fresh(a, "Chats"); a.tap("Ben"); expect(a, "On my way now")
 def close_range(a, b):

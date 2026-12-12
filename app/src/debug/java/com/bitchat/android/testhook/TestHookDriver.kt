@@ -271,7 +271,16 @@ object TestHookDriver {
             // Debug only (1.6 E2E): my friend QR text, and feeding a scanned QR text through the app's add path
             // (the emulator camera can't film a real code).
             "mosh_short_link" -> {
-                val u = com.bitchat.android.mosh.MoshInvites.shortLink(context)
+                // What 1.6 to 1.8.0 shared: the app no longer makes these but still opens them.
+                val u = com.bitchat.android.mosh.MoshInvites.myLink(context)?.let { link ->
+                    com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context)?.let { me ->
+                        val code = com.bitchat.android.mosh.ShortLinks.newCode()
+                        com.bitchat.android.nostr.NostrRelayManager.getInstance(context).sendEvent(
+                            me.signEvent(com.bitchat.android.mosh.ShortLinks.unsignedEvent(code, link, System.currentTimeMillis() / 1000, me.publicKeyHex)),
+                            relayUrls = listOf(com.bitchat.android.nostr.DefaultNostrRelays.own()))
+                        com.bitchat.android.mosh.ShortLinks.url(code)
+                    }
+                }
                 if (u == null) err("mosh_short_link", "no short link (internet off or keys not ready)") else ok("mosh_short_link").put("link", u)
             }
             // Debug only (smart-network E2E): the paths a private message to this friend would try now, in order.
@@ -628,6 +637,21 @@ object TestHookDriver {
                 com.bitchat.android.mosh.MoshUpdater.install(context.applicationContext,
                     com.bitchat.android.mosh.AvailableUpdate(vc, "test", "", sha))
                 ok("self_update").put("state", com.bitchat.android.mosh.MoshUpdater.state.value.toString())
+            }
+            // 1.8.1: show the update banner and page in [state] (idle, available, downloading, ready, installing, confirm, failed).
+            "update_show" -> {
+                val u = com.bitchat.android.mosh.AvailableUpdate(99999, "9.9.9", "http://127.0.0.1:9/none.apk", "00",
+                    listOf("Notifications page", "Menus with icons"))
+                com.bitchat.android.mosh.MoshUpdater.showForTest(when (intent.requiredString("state")) {
+                    "available" -> com.bitchat.android.mosh.MoshUpdater.State.Available(u)
+                    "downloading" -> com.bitchat.android.mosh.MoshUpdater.State.Downloading(u, 42)
+                    "ready" -> com.bitchat.android.mosh.MoshUpdater.State.Ready(u)
+                    "installing" -> com.bitchat.android.mosh.MoshUpdater.State.Installing(u)
+                    "confirm" -> com.bitchat.android.mosh.MoshUpdater.State.NeedsConfirm(u)
+                    "failed" -> com.bitchat.android.mosh.MoshUpdater.State.Failed(u, "The download was damaged. Try again.")
+                    else -> com.bitchat.android.mosh.MoshUpdater.State.Idle
+                })
+                ok("update_show").put("state", com.bitchat.android.mosh.MoshUpdater.state.value.toString())
             }
             "mosh_link" -> {
                 com.bitchat.android.mosh.MoshRuntime.init(context)

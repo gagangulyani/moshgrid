@@ -16,7 +16,8 @@ class RingBook(private val clock: () -> Long) {
     /** When the next ring to [peer] is allowed (the current one ends), or null when it is allowed now. */
     @Synchronized fun nextAllowedAt(peer: String): Long? {
         val at = lastSent[peer] ?: return null
-        return (at + RING_MS).takeIf { it > clock() }
+        // Never blocked by a ring "in the future": the phone's clock was set back.
+        return (at + RING_MS).takeIf { it > clock() && at <= clock() }
     }
 
     /** Rings from [peer] arrive quietly for [SILENCE_MS]. */
@@ -31,6 +32,8 @@ class RingBook(private val clock: () -> Long) {
         const val CONFIRM_MS = 20_000L
         /** A ring older than this (a relay delivering late) rings nothing. */
         const val FRESH_MS = 2 * 60_000L
+
+        fun isOver(startedMs: Long, nowMs: Long): Boolean = nowMs - startedMs !in 0..RING_MS + 5_000L
 
         fun isFresh(sentAtMs: Long, nowMs: Long): Boolean = nowMs - sentAtMs in -60_000L..FRESH_MS
 

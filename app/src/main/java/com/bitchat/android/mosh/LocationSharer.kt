@@ -124,7 +124,7 @@ class LocationSharer(private val context: Context) : LocationListener {
         if (!MoshRuntime.isInitialised || !MoshRuntime.prefs.shareLocation) return
         // I'm finding a friend (1.7.7): my fixes go to them straight away, so their lit-up screen shows where I am.
         // Only with sharing on: they're a friend who gets my location anyway, just more often while I look.
-        runCatching { (MoshFindSession.finding() - MoshFindSession.seekers().toSet()).forEach { MoshRuntime.sender.send(update, it, search = true) } }
+        runCatching { (MoshFindSession.finding() - MoshFindSession.seekers().toSet() - MoshRuntime.prefs.pausedFriends).forEach { MoshRuntime.sender.send(update, it, search = true) } }
         if (shouldSend(lastSent, update, now)) {
             lastSent = update
             MoshRuntime.sendToFriends(update)

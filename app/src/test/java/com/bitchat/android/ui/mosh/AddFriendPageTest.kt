@@ -43,10 +43,11 @@ class AddFriendPageTest {
 
     private var shared = 0
     private var texted = 0
+    private var renewed = 0
 
     private fun show(internetOn: Boolean = true) = compose.setContent {
         MyCodeTab(code = "moshgrid://verify?n=Priya", name = "Priya", internetOn = internetOn,
-            invite = InviteActions(share = { shared++ }, textContact = { texted++ }, shareLong = {}),
+            invite = InviteActions(share = { shared++ }, textContact = { texted++ }, renew = { renewed++ }),
             onWhatShared = {}, onSocials = {})
     }
 
@@ -63,6 +64,12 @@ class AddFriendPageTest {
         show()
         compose.onNodeWithText("Text a contact").performScrollTo().performClick()
         assertEquals(1, texted)
+    }
+
+    @Test fun `a new link is one visible button away`() {
+        show()
+        compose.onNodeWithText("Make a new link").performScrollTo().performClick()
+        assertEquals(1, renewed)
     }
 
     @Test fun `no together or not together chooser`() {

@@ -57,6 +57,20 @@ class FindLogicTest {
         assertEquals("ahead, slightly right", directionWords(30.0))
     }
 
+    @Test fun every_distance_says_which_way() {
+        fun at(lat: Double, lon: Double, acc: Float = 5f) = LocationUpdate(lat, lon, acc, 0L, 0)
+        val me = at(0.25, 0.5); val north = at(0.251, 0.5)   // about 111 m north
+        assertEquals(Whereabouts("111 m", "ahead", 0.0), whereabouts(me, north, 0.0))
+        assertEquals("to your left", whereabouts(me, north, 90.0).direction)
+        assertEquals(270.0, whereabouts(me, north, 90.0).arrowDeg!!, 0.01)
+        // No compass: words from the map, and no arrow that could point the wrong way.
+        assertEquals(Whereabouts("111 m", "to the north", null), whereabouts(me, north, null))
+        // GPS as unsure as the distance: still a direction, but "about".
+        assertEquals("about 111 m · ahead", whereabouts(me, at(0.251, 0.5, 200f), 0.0).line)
+        assertEquals("Right here", whereabouts(me, me, 0.0).line)
+        assertEquals(Whereabouts("Within 20 m", "look around", null), whereabouts(me, at(0.2501, 0.5, 20f), 0.0))
+    }
+
     private val json = """
         {"venues":[
           {"id":"test-a","name":"Test Ground A","city":"Alpha","dates":["2026-12-05"],"bbox":[0.0,0.0,0.03,0.03],"asset":"venues/a.pmtiles"},

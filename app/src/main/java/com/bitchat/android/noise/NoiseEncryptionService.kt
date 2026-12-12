@@ -97,7 +97,7 @@ class NoiseEncryptionService(private val context: Context) {
             staticIdentityPublicKey = keyPair.second
             
             // Save to secure storage
-            identityStateManager.saveStaticKey(staticIdentityPrivateKey, staticIdentityPublicKey)
+            if (!identityStateManager.keyUnreadable) identityStateManager.saveStaticKey(staticIdentityPrivateKey, staticIdentityPublicKey)
         }
         
         // Load or create Ed25519 signing key (persistent across sessions)
@@ -112,7 +112,7 @@ class NoiseEncryptionService(private val context: Context) {
             signingPublicKey = signingKeyPair.second
             
             // Save to secure storage
-            identityStateManager.saveSigningKey(signingPrivateKey, signingPublicKey)
+            if (!identityStateManager.keyUnreadable) identityStateManager.saveSigningKey(signingPrivateKey, signingPublicKey)
         }
     }
 

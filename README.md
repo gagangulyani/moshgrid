@@ -24,13 +24,13 @@ At a big gig, thousands of phones choke the network and your group scatters. Mos
 ## What it does
 
 - **Find.** A compass shows your friends around you by direction and distance, turning with your phone. Tap someone for a big arrow and how far away they are. A group's Find shows the whole group on one compass. A list and a map are one tap away, and you can see a friend's battery level. Festival venue maps ship inside the app, so they work with no data at all; elsewhere, with internet on, a street map comes from OpenFreeMap. Save the street map of any place, or a whole city, beforehand (You, Offline maps) and it draws with no signal, even with MoshGrid's internet switched off. See [docs/MOSH_MAPS.md](docs/MOSH_MAPS.md).
-- **Help.** Hold the Help button for three seconds and your location, plus a note like "red cap, near the sound desk", goes to every friend. It keeps resending until it gets through and tells you who it reached. Friends get an alarm-style alert, which can sound through Do Not Disturb if they allow it.
+- **Help.** Hold the Help button for three seconds and your location, plus a note like "red cap, near the sound desk", goes to every friend. It keeps resending until you cancel, and shows who it was sent to and how. Friends get an alarm-style alert, which can sound through Do Not Disturb if they allow it.
 - **Meeting points.** Drop a pin and your group gets it. Every phone that has it keeps passing it on for a while, so friends who were out of range get it when they come back.
 - **Friends-only chat and groups.** Message the people you scanned, nobody else, one to one or in groups of up to 12. Ticks show who has your message and who read it; long-press one and open Message info to see each person. A text message that hasn't arrived keeps retrying by itself, for 24 hours to a friend and 12 hours in a group. Send a friend photos and voice notes, reply, mute a chat, clear or delete it, and delete your own text messages for everyone ([docs/MOSH_DELETE.md](docs/MOSH_DELETE.md)).
-- **Adding friends.** Scan each other's QR code in person, or send an invite link in any chat app (or pick one contact to text it to). Nobody is added until you accept their request, links expire after 4 days (the long version after 7), and your contacts never leave the phone. Only friends can see your location or message you.
+- **Adding friends.** Scan each other's QR code in person, or send an invite link in any chat app (or pick one contact to text it to). Nobody is added until you accept their request, a link works for at least 6 days and renews itself, and your contacts never leave the phone. Only friends can see your location or message you.
 - **Share your socials.** Swap socials, on the People tab, shows a code with links to your Instagram, Spotify or any profile you add, for people you meet at the gig. Any phone camera opens it as a web page, so they don't need MoshGrid. It holds only the links you tick, never your location or a way to message you. Scan other people's codes there too and save them to People I met. The Quick Settings tile "My socials" shows your code even from the lock screen. See [docs/MOSH_SOCIALS.md](docs/MOSH_SOCIALS.md).
 - **Profile photos.** Add a photo and your friends see it on the compass, in chats and in groups. It goes only to friends, encrypted like your messages.
-- **Stays up to date.** MoshGrid checks moshgrid.vercel.app for new versions, verifies the download is signed with the MoshGrid key, and installs it: on Wi-Fi straight away, on mobile data once the app has been closed for an hour, never while a Help alert is on. Android asks you to confirm when it needs to. To update straight away, tap Check for updates in You, About.
+- **Stays up to date.** MoshGrid checks moshgrid.vercel.app for new versions, verifies the download is signed with the MoshGrid key, and installs it by itself once you haven't opened MoshGrid for an hour, never while a Help alert, a search or a ring is on. It downloads early on Wi-Fi. Android asks you to confirm when it needs to. To update straight away, tap Check for updates in You, About, then Update. The bell on Chats lists anything that needs you.
 - **Problems get reported.** Crash reports (off until you say yes, during setup or in You) also cover things that quietly fail, like a button that does nothing, so they can be fixed. They carry no location, messages, names, friends or phone ID; the error server keeps the sending address with its last part removed, for 30 days. Report a problem, in You, sends a note you write. If MoshGrid crashes, it shows where it broke on the next open, with a Copy button, and sends nothing unless you do.
 - **Help improve MoshGrid (off until you say yes).** Keeps a coarse line about each Find search (found or not, how long, how close the signal got) and, from 1.7.6, sends them to MoshGrid's own server a few hours later. The server stores those words and the date only, never the IP address, and deletes them after 180 days. Its code is in `server/improve`.
 - **Network status.** See whether MoshGrid is reaching a relay or only Bluetooth right now, and switch Bluetooth or the internet off. If the internet looks connected but nothing gets through, it says so.
@@ -54,7 +54,7 @@ The app built on top of it is a different product:
 | Who you talk to | Anyone nearby, often strangers, in public rooms and location channels | Only friends you added, by scanning a code or an invite link |
 | What it's for | Open, anonymous chat | Finding your group at a gig and getting help |
 | Main screen | Chat | Chats, with Find, People and You one tap away |
-| Getting help | Not a feature | Hold-to-send Help that retries until friends get it and says who did |
+| Getting help | Not a feature | Hold-to-send Alert that keeps resending and shows who it was sent to |
 | Location | Coarse location channels shared with everyone in them | Your exact spot, shared only with your friends |
 
 What MoshGrid adds: Find with offline venue and saved street maps, friend location sharing, Help with retries and delivery status, meeting points, friends by QR scan or invite link, profile photos, groups, self-updates, a new four-tab interface, and battery guidance for keeping the app running all show (the `mosh` and `ui/mosh` packages).
@@ -79,8 +79,8 @@ Release builds are signed with a key that is not in this repository. Crash and f
 The website lists the SHA-256 of each APK and of the signing certificate. Compare them with:
 
 ```sh
-shasum -a 256 MoshGrid-1.8.0.apk
-apksigner verify --print-certs MoshGrid-1.8.0.apk
+shasum -a 256 MoshGrid-1.8.1.apk
+apksigner verify --print-certs MoshGrid-1.8.1.apk
 ```
 
 ## Made by

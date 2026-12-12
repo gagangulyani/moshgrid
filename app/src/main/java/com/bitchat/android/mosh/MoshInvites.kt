@@ -94,7 +94,9 @@ object MoshInvites {
         val got = java.util.Collections.synchronizedList(mutableListOf<com.bitchat.android.nostr.NostrEvent>())
         val filter = com.bitchat.android.nostr.NostrFilter.Builder().kinds(ShortLinks.KIND).tag("d", ShortLinks.dTag(code)).limit(5).build()
         val sub = mgr.subscribe(filter, handler = { ev -> got += ev },
-            targetRelayUrls = listOf(com.bitchat.android.nostr.DefaultNostrRelays.own()))
+            targetRelayUrls = listOf(com.bitchat.android.nostr.DefaultNostrRelays.own()),
+            // Not "already seen": opening the same link a second time must find it again.
+            observeOnly = true)
         // Give the relay a moment to send everything it has for this code, then decide once.
         main.postDelayed({
             mgr.unsubscribe(sub)
@@ -103,40 +105,17 @@ object MoshInvites {
             when {
                 link != null -> { pending?.done(code); _opened.value = link }
                 // Nothing came back: no signal, or the relay isn't connected yet. Keep it and try again when it is.
-                got.isEmpty() && !mgr.isConnected.value -> {
+                got.isEmpty() && mgr.getRelayStatuses().none { it.isConnected && it.url == com.bitchat.android.nostr.DefaultNostrRelays.own() } -> {
                     pending?.keep(code)
                     if (!retry) toast("No signal for this invite right now. MoshGrid keeps it and opens it when signal is back.")
                 }
                 else -> {
                     pending?.done(code)
-                    toast(if (got.isEmpty()) "This invite link has expired. Ask your friend for a new one."
+                    toast(if (got.isEmpty()) "This invite link doesn't work any more. Ask your friend to update MoshGrid and share their link again."
                         else "This invite link has a problem. Ask your friend to send a new one.")
                 }
             }
         }, SHORT_LOOKUP_MS)
-    }
-
-    /**
-     * My short invite link (1.6), or null when Internet is off or the relay can't be told (callers fall back to the
-     * long link). The same token keeps the same code, so sending the link twice doesn't publish twice. Off the main thread.
-     */
-    fun shortLink(context: Context): String? {
-        if (!MoshRuntime.isInitialised || !nostrAllowed(MoshRuntime.prefs)) return null
-        val link = myLink(context) ?: return null
-        val prefs = context.getSharedPreferences("moshgrid_short_links", Context.MODE_PRIVATE)
-        val tokenKey = link.token.joinToString("") { "%02x".format(it) }
-        val now = System.currentTimeMillis() / 1000
-        prefs.getString(tokenKey, null)?.split('|')?.takeIf { it.size == 2 }?.let { (code, at) ->
-            // Reuse while it has at least a day left on the relay.
-            if (now - (at.toLongOrNull() ?: 0) < ShortLinks.LIFE_SEC - 24 * 3600) return ShortLinks.url(code)
-        }
-        val identity = NostrIdentityBridge.getCurrentNostrIdentity(context) ?: return null
-        val code = ShortLinks.newCode()
-        val event = identity.signEvent(ShortLinks.unsignedEvent(code, link, now, identity.publicKeyHex))
-        com.bitchat.android.nostr.NostrRelayManager.getInstance(context).sendEvent(event,
-            relayUrls = listOf(com.bitchat.android.nostr.DefaultNostrRelays.own()))
-        prefs.edit().clear().putString(tokenKey, "$code|$now").apply()
-        return ShortLinks.url(code)
     }
 
     private const val SHORT_LOOKUP_MS = 4_000L
@@ -173,12 +152,19 @@ object MoshInvites {
     /** A FRIEND_INVITE from Nostr. [senderNostrHex] is the key that signed it. */
     fun onReceived(context: Context, senderNostrHex: String, p: FriendInvite) {
         val b = book ?: return
+        if (com.bitchat.android.services.BlockList.isBlocked(context, p.noiseKeyHex)) return
         val sender = senderNostrHex.lowercase()
         when (p.kind) {
             FriendInvite.REQUEST -> {
                 // Already friends with the same keys: my accept was probably lost, so send it again.
                 if (p.nostrPubHex == sender && isMutualWithNostr(context, p.noiseKeyHex, sender)) {
                     sendAccept(context, p.token, p.noiseKeyHex, sender)
+                    return
+                }
+                // I had added them too (we both sent a request): we're friends now, and their phone hears yes.
+                if (addedMeBack(context, p, sender)) {
+                    sendAccept(context, p.token, p.noiseKeyHex, sender)
+                    b.cancelSent(p.noiseKeyHex)
                     return
                 }
                 val me = VerificationService.myNoiseKeyHex()
@@ -194,6 +180,7 @@ object MoshInvites {
                     requestFrom(p.noiseKeyHex)?.name?.let { requestShown(context, it) }
                 } else if (isFriendKey(p.noiseKeyHex)) {
                     // They scanned me and I had already added them: we're friends both ways now.
+                    addedMeBack(context, p, sender)
                     fillBlankName(context, p.noiseKeyHex, p.name)
                 }
             }
@@ -204,6 +191,45 @@ object MoshInvites {
             }
         }
     }
+
+    /**
+     * Someone I already added says they added me. True (and saved) only when it is provably them: signed by the
+     * internet key I hold for them, and newer than any "removed you" from them (relays replay old notes).
+     */
+    private fun addedMeBack(context: Context, p: FriendInvite, sender: String): Boolean {
+        if (p.nostrPubHex != sender || !isFriendKey(p.noiseKeyHex) || savedNostr(context, p.noiseKeyHex) != sender) return false
+        if (MoshRuntime.friendHeal?.isAfterRemoval(p.noiseKeyHex, p.madeAtMs()) == false) return false
+        val key = ContactIdentityResolver.bytesFromHex(p.noiseKeyHex) ?: return false
+        FavoritesPersistenceService.shared.updatePeerFavoritedUs(key, true)
+        fillBlankName(context, p.noiseKeyHex, p.name)
+        return true
+    }
+
+    /** The internet key I hold for this person, if any. */
+    private fun savedNostr(context: Context, noiseKeyHex: String): String? {
+        val key = ContactIdentityResolver.bytesFromHex(noiseKeyHex) ?: return null
+        FavoritesPersistenceService.initialize(context.applicationContext)
+        return FavoritesPersistenceService.shared.getFavoriteStatus(key)?.peerNostrPublicKey
+            ?.let { ContactIdentityResolver.nostrPubkeyHex(it) }?.lowercase()
+    }
+
+    /** My internet key and the one I hold for this person, for the safety words; null when either is missing. */
+    fun internetKeys(context: Context, noiseKeyHex: String): Pair<String, String>? {
+        val mine = NostrIdentityBridge.getCurrentNostrIdentity(context)?.publicKeyHex?.lowercase() ?: return null
+        return savedNostr(context, noiseKeyHex)?.let { mine to it }
+    }
+
+    /** I removed this person: my request to them ends too. */
+    fun onRemoved(noiseKeyHex: String) { book?.cancelSent(noiseKeyHex) }
+
+    /** I blocked this person: as [onRemoved], their requests go, and the link they may hold stops working. */
+    fun onBlocked(noiseKeyHex: String) {
+        val b = book ?: return
+        b.cancelSent(noiseKeyHex); b.removeRequest(noiseKeyHex.lowercase()); b.newToken()
+    }
+
+    /** A friend code opened from outside the app (the phone's own camera): the app asks before adding anyone. */
+    val openedCode = MutableStateFlow<VerificationService.VerificationQR?>(null)
 
     /**
      * I scanned a friend code but we have no Bluetooth link (1.6): add them from the code (its signature was
@@ -217,9 +243,10 @@ object MoshInvites {
         val nonce = runCatching { android.util.Base64.decode(qr.nonceB64, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING) }
             .getOrNull()?.takeIf { it.size >= FriendInvite.TOKEN_BYTES }?.copyOf(FriendInvite.TOKEN_BYTES) ?: return false
         if (qr.noiseKeyHex.equals(me, ignoreCase = true)) return false
-        befriend(context, qr.noiseKeyHex.lowercase(), theirNostr, qr.nickname.trim().ifBlank { "Friend" }, theyAddedUs = false)
+        val to = nostrKeyToKeep(isFriendKey(qr.noiseKeyHex), savedNostr(context, qr.noiseKeyHex), theirNostr)
+        befriend(context, qr.noiseKeyHex.lowercase(), to, qr.nickname.trim().ifBlank { "Friend" }, theyAddedUs = false)
         val p = FriendInvite(FriendInvite.ADDED_QR, nonce, me, myNostr, myName(context), System.currentTimeMillis())
-        return NostrTransport.getInstance(context).sendMoshPayload(MoshCodec.encode(p), qr.noiseKeyHex.lowercase(), theirNostr)
+        return NostrTransport.getInstance(context).sendMoshPayload(MoshCodec.encode(p), qr.noiseKeyHex.lowercase(), to)
     }
 
     /**
@@ -241,6 +268,7 @@ object MoshInvites {
     /** A FRIEND_INVITE over Bluetooth. [sessionNoiseKeyHex] is the key of the encrypted session it came on. */
     fun onMeshInvite(context: Context, sessionNoiseKeyHex: String, p: FriendInvite) {
         val b = book ?: return
+        if (com.bitchat.android.services.BlockList.isBlocked(context, sessionNoiseKeyHex)) return
         if (p.kind != FriendInvite.ADDED) return // link requests and accepts travel over the internet only
         // Already added back before their name arrived: the stored name is blank, so fill it in (key proven by the session).
         if (p.noiseKeyHex.equals(sessionNoiseKeyHex, ignoreCase = true)) fillBlankName(context, p.noiseKeyHex, p.name)
@@ -255,6 +283,7 @@ object MoshInvites {
     /** "[FAVORITED]" over Bluetooth (from any app version) from someone I haven't added. */
     fun onFavoritedNearby(context: Context, noiseKeyHex: String, nostrPubHex: String?) {
         val b = book ?: return
+        if (com.bitchat.android.services.BlockList.isBlocked(context, noiseKeyHex)) return
         val isNew = b.onFavoritedNearby(noiseKeyHex.lowercase(), nostrPubHex?.lowercase().orEmpty(), VerificationService.myNoiseKeyHex(), ::isFriendKey)
         if (isNew) requestShown(context, InviteBook.UNKNOWN_NAME)
     }
@@ -340,7 +369,7 @@ object MoshInvites {
     }
 
     fun decline(context: Context, r: InviteRequest) {
-        book?.removeRequest(r.noiseKeyHex)
+        book?.decline(r)
         if (requests.value.isEmpty()) cancelNotification(context)
     }
 
@@ -351,9 +380,10 @@ object MoshInvites {
         val key = ContactIdentityResolver.bytesFromHex(noiseKeyHex) ?: return
         FavoritesPersistenceService.initialize(context.applicationContext)
         val favs = FavoritesPersistenceService.shared
+        val nostr = nostrKeyToKeep(isFriendKey(noiseKeyHex), savedNostr(context, noiseKeyHex), nostrPubHex)
         // An unknown name must not wipe a name already saved for them.
         favs.updateFavoriteStatus(key, name.trim().ifEmpty { favs.getFavoriteStatus(key)?.peerNickname?.trim().orEmpty() }.take(32), true)
-        ContactIdentityResolver.npubFromHex(nostrPubHex)?.let { favs.updateNostrPublicKey(key, it) }
+        ContactIdentityResolver.npubFromHex(nostr)?.let { favs.updateNostrPublicKey(key, it) }
         if (theyAddedUs) favs.updatePeerFavoritedUs(key, true)
         val identity = SecureIdentityStateManager(context.applicationContext)
         identity.setVerifiedFingerprint(identity.generateFingerprint(key), true)
@@ -371,7 +401,7 @@ object MoshInvites {
 
     internal fun myName(context: Context): String =
         context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null)
-            ?.trim()?.take(32)?.ifBlank { null } ?: "A friend"
+            ?.trim()?.take(32)?.let { fitLabel(it) }?.ifBlank { null } ?: "A friend"
 
     internal fun notify(context: Context, title: String, text: String) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
@@ -419,6 +449,15 @@ private class PrefsInvites(private val prefs: SharedPreferences) : InvitePersist
         }.apply()
     }
 
+    override fun loadOlderTokens(): List<Pair<ByteArray, Long>> = prefs.getString("invite_tokens_older", null).orEmpty().lines().mapNotNull { line ->
+        val t = unb64(line.substringBefore('|'))?.takeIf { it.size == FriendInvite.TOKEN_BYTES } ?: return@mapNotNull null
+        line.substringAfter('|', "").toLongOrNull()?.let { t to it }
+    }
+
+    override fun saveOlderTokens(t: List<Pair<ByteArray, Long>>) {
+        prefs.edit().putString("invite_tokens_older", t.joinToString("\n") { b64(it.first) + "|" + it.second }).apply()
+    }
+
     override fun loadRequests(): List<InviteRequest> = prefs.getString("invite_requests", null).orEmpty().lines().mapNotNull { line ->
         val f = line.split('|')
         if (f.size != 5 && f.size != 6) return@mapNotNull null
@@ -434,6 +473,14 @@ private class PrefsInvites(private val prefs: SharedPreferences) : InvitePersist
             listOf(it.noiseKeyHex, it.nostrPubHex, b64(it.name.toByteArray(Charsets.UTF_8)), it.atMs.toString(), b64(it.token),
                 if (it.viaBluetooth) "b" else "q").joinToString("|")
         }).apply()
+    }
+
+    override fun loadDeclined(): Map<String, Long> = prefs.getString("invite_declined", null).orEmpty().lines().mapNotNull { line ->
+        line.substringAfter('|', "").toLongOrNull()?.let { line.substringBefore('|') to it }
+    }.toMap()
+
+    override fun saveDeclined(d: Map<String, Long>) {
+        prefs.edit().putString("invite_declined", d.entries.joinToString("\n") { it.key + "|" + it.value }).apply()
     }
 
     override fun loadSent(): List<SentInvite> = prefs.getString("invite_sent", null).orEmpty().lines().mapNotNull { line ->

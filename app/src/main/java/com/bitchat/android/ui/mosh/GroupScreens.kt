@@ -33,6 +33,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Done
@@ -194,29 +201,29 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     var info by remember { mutableStateOf<StoredGroupMessage?>(null) }
     // 1.8: the unsent text is kept when you leave the chat (as in 1:1 chats).
     val drafts = remember { com.bitchat.android.services.ConversationListPreferences.getInstance(context) }
-    var draft by remember(groupId) { mutableStateOf(drafts.draftFor(com.bitchat.android.mosh.GroupDraft.key(groupId)).orEmpty()) }
-    fun keepDraft(v: String) { draft = v; drafts.setDraft(com.bitchat.android.mosh.GroupDraft.key(groupId), v) }
+    val draftKey = com.bitchat.android.mosh.GroupDraft.key(groupId)
     var menu by remember { mutableStateOf(false) }
     var ringSheet by remember { mutableStateOf(false) }
-    // 1.6: long-press actions on a message, and the message being replied to.
-    var longFor by remember { mutableStateOf<Pair<StoredGroupMessage, String>?>(null) }
+    // Long-press on a message: its menu (1.8.1: beside the message), then who has it or the delete question.
+    val messageMenu = remember(groupId) { com.bitchat.android.ui.MessageMenuState() }
+    var deleteFor by remember(groupId) { mutableStateOf<StoredGroupMessage?>(null) }
     // The quote line that goes on the wire, and what the reply bar shows ("You" for my own message).
     var replyTo by remember(groupId) { mutableStateOf<Pair<String, String>?>(null) }
-    longFor?.let { (m, who) ->
-        val mine = m.fromKeyHex == MoshGroups.myKeyHex()
+    fun hold(m: StoredGroupMessage) {
         // 1.8: a message deleted for everyone can only be deleted from this phone.
-        if (m.kind == GroupMessage.DELETED) com.bitchat.android.ui.MessageActionsSheet(
-            preview = com.bitchat.android.mosh.DeletedMessage.text(mine), copyText = null, onDismiss = { longFor = null },
-            onReply = null, onDelete = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) }, info = null)
-        else {
-        val ownText = com.bitchat.android.mosh.ReplyQuote.parse(m.text)?.body ?: m.text
-        com.bitchat.android.ui.MessageActionsSheet(preview = com.bitchat.android.mosh.MessageMarkup.plain(ownText), copyText = ownText, onDismiss = { longFor = null },
-            onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) },
-            onDelete = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) },
-            info = null, onInfo = if (mine) ({ info = m }) else null,
-            onDeleteForEveryone = if (mine && m.kind == GroupMessage.TEXT && !g.closed) ({ MoshGroups.deleteForEveryone(groupId, m.id) }) else null,
-            everyoneBody = com.bitchat.android.mosh.DeletedMessage.groupConfirmBody(g.roster.name))
-        }
+        val gone = m.kind == GroupMessage.DELETED
+        val mine = m.fromKeyHex == me
+        messageMenu.open = com.bitchat.android.ui.MessageMenuState.Open(m.fromKeyHex + m.id, mine, com.bitchat.android.ui.messageEntries(context,
+            onTryAgain = null,
+            onReply = if (gone) null else ({ replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) }),
+            copyText = if (gone) null else com.bitchat.android.mosh.ReplyQuote.parse(m.text)?.body ?: m.text,
+            onInfo = if (mine && !gone) ({ info = m }) else null,
+            onDelete = { deleteFor = m }))
+    }
+    deleteFor?.let { m ->
+        com.bitchat.android.ui.DeleteMessageDialog(com.bitchat.android.mosh.DeletedMessage.groupConfirmBody(g.roster.name),
+            onEveryone = if (m.fromKeyHex == me && m.kind == GroupMessage.TEXT && !g.closed) ({ MoshGroups.deleteForEveryone(groupId, m.id) }) else null,
+            onMe = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) }, onDismiss = { deleteFor = null })
     }
     if (ringSheet) GroupRingSheet(groupId, g.roster.name) { ringSheet = false }
     var confirm by remember { mutableStateOf<String?>(null) } // "clear" or "leave"
@@ -270,23 +277,23 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "More options")
                 }
-                androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    @Composable fun item(label: String, color: Color? = null, go: () -> Unit) = androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(label, color = color ?: cs.onSurface) }, onClick = { menu = false; go() })
-                    item("Group info", go = onInfo)
-                    if (!g.closed) item("Find people", go = onCompass)
-                    if (!g.closed && g.roster.creatorKeyHex == me) item("Add people", go = onAddPeople)
-                    item(if (g.muted) "Unmute notifications" else "Mute notifications") { MoshGroups.store.setMuted(groupId, !g.muted) }
-                    item("Clear chat") { confirm = "clear" }
-                    item("Delete chat", if (g.closed) cs.error else null) { confirm = "delete" }
-                    if (!g.closed) item("Exit group", cs.error) { confirm = "leave" }
-                }
+                MoshMenu(menu, { menu = false }, listOfNotNull(
+                    MenuEntry("Group info", Icons.Outlined.Info, onClick = onInfo),
+                    if (!g.closed && g.roster.creatorKeyHex == me) MenuEntry("Add people", Icons.Outlined.GroupAdd, onClick = onAddPeople) else null,
+                    if (g.muted) MenuEntry("Unmute notifications", Icons.Outlined.Notifications) { MoshGroups.store.setMuted(groupId, false) }
+                    else MenuEntry("Mute notifications", Icons.Outlined.NotificationsOff) { MoshGroups.store.setMuted(groupId, true) },
+                ) + null + listOfNotNull(
+                    MenuEntry("Clear chat", Icons.Outlined.CleaningServices) { confirm = "clear" },
+                    MenuEntry("Delete chat", Icons.Outlined.Delete, danger = true) { confirm = "delete" },
+                    if (!g.closed) MenuEntry("Leave group", Icons.AutoMirrored.Outlined.Logout, danger = true) { confirm = "leave" } else null,
+                ))
             }
         }
         if (g.muted) Text("Notifications are muted for this group. Help alerts still ring.", fontSize = 13.sp,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
         GroupRingStatus(groupId)
         Box(Modifier.weight(1f).fillMaxWidth()) {
+        androidx.compose.runtime.CompositionLocalProvider(com.bitchat.android.ui.LocalMessageMenu provides messageMenu) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (shown.isEmpty()) item {
@@ -296,23 +303,24 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
             itemsIndexed(shown, key = { _, it -> it.fromKeyHex + it.id }) { i, m ->
                 val name = g.roster.members.firstOrNull { it.noiseKeyHex == m.fromKeyHex }?.name ?: "Someone"
                 if (startsNewDay(shown.getOrNull(i - 1)?.sentAtMs, m.sentAtMs)) DayPill(DayLabels.label(m.sentAtMs))
-                when {
+                com.bitchat.android.ui.MessageMenuAnchor(m.fromKeyHex + m.id, m.kind) { when {
                     m.kind == GroupMessage.LEFT -> Text("$name left", fontSize = 13.sp, color = cs.onSurfaceVariant,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                     m.kind == GroupMessage.DELETED -> DeletedBubble(m, if (m.fromKeyHex == me) null else name to avatarColor(m.fromKeyHex),
-                        mine = m.fromKeyHex == me, g = g, onLong = { longFor = m to name })
+                        mine = m.fromKeyHex == me, g = g, onLong = { hold(m) })
                     // 1.8: like 1:1, a tap on my message opens nothing; the line under it says if it's still on its
                     // way, and who has it is in long-press > Message info.
                     m.fromKeyHex == me -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                        Bubble(m, null, mine = true, onLong = { longFor = m to "You" },
+                        Bubble(m, null, mine = true, onLong = { hold(m) },
                             quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) },
                             onTap = null)
                         if (m.kind == GroupMessage.TEXT && !g.closed) GroupStatusLine(g, m)
                     }
-                    else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { longFor = m to name },
+                    else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { hold(m) },
                         quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) }, onTap = null)
-                }
+                } }
             }
+        }
         }
         FloatingDayPill(list, topAtMs = { list.layoutInfo.visibleItemsInfo.minOfOrNull { it.index }?.let { shown.getOrNull(it)?.sentAtMs } },
             modifier = Modifier.align(Alignment.TopCenter))
@@ -335,28 +343,8 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(cs.surface)
-                    .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
-                    if (draft.isEmpty()) Text("Message", color = cs.onSurfaceVariant, fontSize = 16.sp)
-                    BasicTextField(draft, { v -> if (v.toByteArray().size + (replyTo?.first?.let { it.toByteArray().size + 1 } ?: 0) <= MoshCodec.MAX_GROUP_TEXT_BYTES) keepDraft(v) },
-                        textStyle = TextStyle(color = cs.onSurface, fontSize = 16.sp), cursorBrush = SolidColor(cs.primary), maxLines = 5,
-                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" })
-                }
-                val canSend = draft.isNotBlank()
-                Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) cs.primary else cs.surface)
-                    .clickable(enabled = canSend, role = Role.Button) {
-                        val text = replyTo?.let { "${it.first}\n$draft" } ?: draft
-                        if (text.trim().toByteArray().size > MoshCodec.MAX_GROUP_TEXT_BYTES) {
-                            android.widget.Toast.makeText(context, "Too long to send with the reply. Shorten it a little.", android.widget.Toast.LENGTH_SHORT).show()
-                        } else if (MoshGroups.sendText(groupId, text)) { keepDraft(""); replyTo = null }
-                    }
-                    .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = if (canSend) cs.onPrimary else cs.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp))
-                }
-            }
+            GroupComposer(draftKey, remember(draftKey) { drafts.draftFor(draftKey).orEmpty() }, quote = replyTo?.first,
+                saveDraft = { drafts.setDraft(draftKey, it) }, send = { MoshGroups.sendText(groupId, it) }, onSent = { replyTo = null })
         }
     }
     info?.let { m -> ReceiptSheet(g, g.messages.firstOrNull { it.id == m.id && it.fromKeyHex == m.fromKeyHex } ?: m) { info = null } }
@@ -365,7 +353,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         val (title, body, ok) = when (what) {
             "clear" -> com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.CLEAR, g.roster.name, kind)
             "delete" -> com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.DELETE, g.roster.name, kind)
-            else -> Triple("Exit ${g.roster.name}?", "You stop getting its messages and can't send to it. The others are told you left.", "Exit group")
+            else -> Triple("Leave ${g.roster.name}?", "You stop getting its messages and can't send to it. The others are told you left.", "Leave group")
         }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirm = null },
@@ -620,7 +608,7 @@ private fun ReceiptSheet(g: Group, m: StoredGroupMessage, onDismiss: () -> Unit)
 
 /** Group info: members (with Find for friends), and for the creator renaming and adding or removing people. */
 @Composable
-fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Unit, onDeleted: () -> Unit) {
+fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Unit, onDeleted: () -> Unit, startAdding: Boolean = false) {
     val groups by MoshGroups.store.groups.collectAsState()
     val g = groups.firstOrNull { it.id == groupId } ?: run { LaunchedEffect(Unit) { onDeleted() }; return }
     val me = MoshGroups.myKeyHex()
@@ -628,7 +616,7 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
     val isCreator = g.roster.creatorKeyHex == me && !g.closed
     val friends = remember { MoshRuntime.friends.friends() }
     var renaming by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(startAdding) }
     var removing by remember { mutableStateOf<GroupMember?>(null) }
     var leaving by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onBack)
@@ -731,7 +719,8 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${m.name}?") },
-            text = { Text("They stop getting this group's messages. Their copy of the chat stays on their phone.") },
+            text = { Text(if (g.roster.members.size <= 2) "You're the only two in it, so you leave and the group ends. The chat stays on both phones until you delete it."
+                else "They stop getting this group's messages. Their copy of the chat stays on their phone.") },
             confirmButton = {
                 TextButton(onClick = {
                     if (g.roster.members.size <= 2) MoshGroups.leave(groupId)
@@ -753,3 +742,38 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
     }
 }
 
+/** The message box of a group. It owns the typed text, so a letter redraws this box and not the whole chat. */
+@Composable
+internal fun GroupComposer(draftKey: String, initial: String, quote: String?, saveDraft: (String) -> Unit, send: (String) -> Boolean, onSent: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var text by remember(draftKey) { mutableStateOf(initial) }
+    val draft = com.bitchat.android.ui.rememberDraftSaver(draftKey, initial, saveDraft)
+    val rowHeight = com.bitchat.android.ui.ComposerMetrics.rowHeight
+    val style = com.bitchat.android.ui.ComposerMetrics.textStyle(cs.onSurface)
+    val room = MoshCodec.MAX_GROUP_TEXT_BYTES - (quote?.let { it.toByteArray().size + 1 } ?: 0)
+    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f).heightIn(min = rowHeight).clip(RoundedCornerShape(24.dp)).background(cs.surface)
+            .padding(horizontal = 18.dp, vertical = (rowHeight - com.bitchat.android.ui.ComposerMetrics.line) / 2), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) Text("Message", style = style, color = cs.onSurfaceVariant)
+            BasicTextField(text, { v -> if (v.toByteArray().size <= room) { text = v; draft.typed(v) } },
+                textStyle = style, cursorBrush = SolidColor(cs.primary), maxLines = 5,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" })
+        }
+        val canSend = text.isNotBlank()
+        Box(Modifier.height(rowHeight), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) cs.primary else cs.surface)
+                .clickable(enabled = canSend, role = Role.Button) {
+                    val whole = quote?.let { "$it\n$text" } ?: text
+                    if (whole.trim().toByteArray().size > MoshCodec.MAX_GROUP_TEXT_BYTES) {
+                        android.widget.Toast.makeText(context, "Too long to send with the reply. Shorten it a little.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else if (send(whole)) { text = ""; draft.typed(""); draft.flush(); onSent() }
+                }
+                .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = if (canSend) cs.onPrimary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}

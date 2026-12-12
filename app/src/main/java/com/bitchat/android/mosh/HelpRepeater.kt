@@ -38,6 +38,8 @@ class HelpRepeater(
         private set
 
     val activeAlertId: String? get() = alertId
+    /** What friends are told to look for; "" when nothing was written or no alert is on. */
+    val activeNote: String get() = if (alertId == null) "" else note
 
     init {
         persistence?.load()?.let {
@@ -65,7 +67,8 @@ class HelpRepeater(
         // out of range, the mesh session may come back any moment and Help should not wait 2 minutes.
         val viaMesh = lastRoutes.values.any { it == MoshRoute.MESH || it == MoshRoute.MESH_AND_NOSTR }
         val interval = if (viaMesh) REPEAT_MS else FAST_REPEAT_MS
-        val due = resumeDue || now - lastSentMs >= interval
+        // Less than nothing since the last send: the phone's clock was set back. Send now, don't wait it out.
+        val due = resumeDue || now - lastSentMs !in 0 until interval
         if (alertId != null) {
             if (due) sendNow()
             return
@@ -79,7 +82,7 @@ class HelpRepeater(
         }
         if (late && quiet != null) {
             // After 15 minutes: Bluetooth every few minutes, the internet once, so no traffic piles up.
-            if (resumeDue || now - lastSentMs >= LATE_CANCEL_REPEAT_MS) {
+            if (resumeDue || now - lastSentMs !in 0 until LATE_CANCEL_REPEAT_MS) {
                 resumeDue = false
                 lastSentMs = now
                 quiet.send(HelpCancel(cancelled, cancelledAtMs), "c|$cancelled")

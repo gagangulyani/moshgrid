@@ -1136,6 +1136,8 @@ class ChatViewModel(
         val noiseKey = mesh.getPeerInfo(peerID)?.noisePublicKey ?: return
         val service = com.bitchat.android.favorites.FavoritesPersistenceService.shared
         if (service.getFavoriteStatus(noiseKey)?.isFavorite != true) {
+            // Removed earlier: bitchat's own list still has them, and toggling would take them off instead.
+            dataManager.removeFavorite(ContactIdentityResolver.fingerprintHex(noiseKey))
             toggleFavorite(peerID)
         }
         val rel = service.getFavoriteStatus(noiseKey)
@@ -1157,6 +1159,7 @@ class ChatViewModel(
             ?.let { ContactIdentityResolver.bytesFromHex(it) }?.let { ContactIdentityResolver.fingerprintHex(it) }
             ?: return
         if (!dataManager.isUserBlocked(fp)) dataManager.addBlockedUser(fp)
+        com.bitchat.android.mosh.MoshInvites.onBlocked(noiseKeyHex)
         name?.takeIf { it.isNotBlank() }?.let { blockedNames.put(fp, it) }
         blockedVersion.value++
     }

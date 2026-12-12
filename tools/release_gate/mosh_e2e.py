@@ -343,11 +343,11 @@ def help_seen(r: Run, receiver: Phone, sender: Phone):
 
 
 def open_help(p: Phone):
-    """Find tab, then the Alert friends button ('Alert your friends', or 'Your alert to friends is on' while it is on)."""
+    """Find tab, then the Help button ('Help. Alert your friends', or 'Help. Your alert to friends is on' while it is on)."""
     p.launch()
     p.tab("Find")
     time.sleep(1)
-    return p.tap("Your alert to friends is on", starts=True) or p.tap("Alert your friends")
+    return p.tap("Help. Your alert to friends is on", starts=True) or p.tap("Help. Alert your friends")
 
 
 def open_chat(p: Phone, friend: Phone):
@@ -492,7 +492,7 @@ def sc_own_help_banner(r: Run):
     a.tab("Find")
     time.sleep(1)
     tx = a.texts()
-    r.check("Find shows 'Your alert to friends is on' on its button", any(t.startswith("Your alert to friends is on") for t in tx),
+    r.check("Find shows 'Your alert to friends is on' on its button", any("Your alert to friends is on" in t for t in tx),
             [t for t in tx if "help" in t.lower()][:4])
     a.tab("Chats")
     time.sleep(1)
@@ -532,7 +532,7 @@ def sc_back_navigation(r: Run):
     open_help(a)
     a.sh("input keyevent 4")
     time.sleep(2)
-    r.check("back closes Help screen, app stays", PKG in a.top_activity() and "Hold for 3 seconds. Let go to stop." not in a.texts())
+    r.check("back closes Help screen, app stays", PKG in a.top_activity() and "Alert. Hold for 3 seconds." not in a.texts())
     for t in ("Find", "People", "You"):
         a.launch()
         a.tab(t)
@@ -559,7 +559,7 @@ def sc_radios_off_never_block(r: Run):
     time.sleep(2)
     a.launch(5)
     r.check("Location off on resume: still on Help screen", any("Hold for 3 seconds" in t for t in a.texts()))
-    a.tap("Cancel")
+    a.tap("Back")
     r.check("Location-off banner", any(t.startswith("Location is off") for t in a.texts()))
     a.location(True)
     a.bluetooth(True)
@@ -975,8 +975,7 @@ def sc_add_friend_one_screen(r: Run):
     check("Find menu", p.tap("More options") and p.tap("Add a friend", last=True), lambda tx: "Find" in tx and "Search chats" not in tx)
     p.tab("People"); time.sleep(1)
     on_people = lambda tx: "Swap socials" in tx
-    check("People pill", p.tap("Add a friend"), on_people)
-    check("People scan icon", p.tap("Scan a code"), on_people, scan=True)
+    check("People button", p.tap("Add a friend"), on_people)
     p.tab("You"); time.sleep(1)
     check("You code tile", p.tap("Your name and friend code") or p.tap("Tap the circle to add a photo"),
           lambda tx: "Friends and finding" in tx)
@@ -1804,10 +1803,10 @@ def sc_alert_shortcut(r: Run):
     a, b = r.a, r.b
     open_chat(a, b)
     a.sh(f"am start -a com.moshgrid.action.ALERT -n {PKG}/com.bitchat.android.MainActivity"); time.sleep(3)
-    r.check("the Alert screen opens over the chat", "Alert your friends" in a.texts(), a.texts()[:10])
+    r.check("the Alert screen opens over the chat", "Alert. Hold for 3 seconds." in a.texts(), a.texts()[:10])
     time.sleep(5)
     r.check("nothing was sent without the hold", not help_seen(r, b, a))
-    a.tap("Cancel"); time.sleep(1)
+    a.tap("Back"); time.sleep(1)
     a.sh("input keyevent 4")
 
 
@@ -2297,11 +2296,9 @@ def sc_delete_for_everyone(r: Run):
     time.sleep(1)
     tx = a.texts()
     r.check("Delete offers Delete for everyone and Delete for me", "Delete for everyone" in tx and "Delete for me" in tx, tx[-10:])
-    a.tap("Delete for everyone"); time.sleep(1)
-    tx = a.texts()
-    r.check("asks first, in plain words", "Delete for everyone?" in tx and any(
-        t.startswith(f"Deletes it on {b.name}'s phone too") for t in tx), tx[-10:])
-    a.tap("Delete for everyone", last=True); time.sleep(2)
+    r.check("asks first, in plain words", "Delete message?" in tx and any(
+        t.startswith(f"Delete for everyone also removes it from {b.name}'s phone") for t in tx), tx[-10:])
+    a.tap("Delete for everyone"); time.sleep(2)
     tx = a.texts()
     r.check("A's text is gone and the bubble says so", not has_text(tx, text) and has_text(tx, "You deleted this message"), tx[-12:])
     r.check("B's phone acks the delete", wait(lambda: a.hook("delete_state", msg_id=msg_id).get("state") == "DONE", 120, 3),
@@ -2319,6 +2316,34 @@ def sc_delete_for_everyone(r: Run):
     time.sleep(5)
     r.check("the late copy doesn't bring the text back", b.hook("dm_has", contains=text).get("has") is False
             and b.hook("dm_deleted", msg_id=msg_id).get("deleted") is True)
+
+
+def sc_notices(r: Run):
+    """1.8.1: the bell, the Notifications page and the Update page. Every update state shows itself, and its banner
+    button opens the Update page (Downloading's "OK" did nothing before). Bluetooth off shows on the page too."""
+    p = r.a
+    try:
+        for state, title in (("available", "MoshGrid 9.9.9 is out"), ("downloading", "Downloading 9.9.9"), ("ready", "9.9.9 is ready to install"),
+                             ("installing", "Installing 9.9.9"), ("confirm", "Android needs your OK"), ("failed", "The update didn't finish")):
+            p.launch(); p.tab("Chats")
+            p.hook("update_show", state=state)
+            r.check(f"{state}: banner has View", wait(lambda: "View" in p.texts(), 10), p.texts()[:12])
+            p.tap("View")
+            r.check(f"{state}: opens the Update page", wait(lambda: title in p.texts(), 10), p.texts()[:12])
+            p.sh("input keyevent 4"); time.sleep(1)
+            r.check(f"{state}: Back returns to Chats", "Search chats" in p.texts() or "More options" in p.texts(), p.texts()[:12])
+        p.hook("update_show", state="downloading"); time.sleep(1)
+        r.check("the banner closes", p.tap("Hide: Downloading MoshGrid 9.9.9") and wait(lambda: "View" not in p.texts(), 5), p.texts()[:12])
+        bell = next((t for t in p.texts() if t.startswith("Notifications")), "")
+        r.check("the bell opens Notifications, which still lists it", p.tap(bell) and
+                wait(lambda: "Downloading MoshGrid 9.9.9" in p.texts(), 5), p.texts()[:12])
+        p.hook("update_show", state="idle")
+        p.sh("svc bluetooth disable")
+        r.check("Bluetooth off is listed", wait(lambda: "Bluetooth is off" in p.texts(), 20), p.texts()[:12])
+        p.sh("svc bluetooth enable")
+        r.check("and goes once it's on again", wait(lambda: "Bluetooth is off" not in p.texts(), 30), p.texts()[:12])
+    finally:
+        p.sh("svc bluetooth enable"); p.hook("update_show", state="idle"); p.sh("input keyevent 4")
 
 
 def sc_sheet_over_keyboard(r: Run):
@@ -2353,8 +2378,7 @@ def sc_deleted_reply_quote(r: Run):
     r.check("long-press opens the actions", wait(lambda: a.long_press(text, mine=True), 15))
     wait(lambda: "Delete" in a.texts(), 10)
     a.tap("Delete"); time.sleep(1)
-    a.tap("Delete for everyone"); time.sleep(1)
-    a.tap("Delete for everyone", last=True); time.sleep(2)
+    a.tap("Delete for everyone"); time.sleep(2)
     tx = a.texts()
     r.check("A: the reply quotes Deleted message, not the text", has_text(tx, answer) and has_text(tx, "Deleted message")
             and not any(text in t for t in tx), tx[-12:])
@@ -2742,6 +2766,7 @@ SCENARIOS = {
     "delete_for_everyone": sc_delete_for_everyone,
     "deleted_reply_quote": sc_deleted_reply_quote,
     "sheet_over_keyboard": sc_sheet_over_keyboard,
+    "notices": sc_notices,
     "group_tap_no_popup": sc_group_tap_no_popup,
     "find_ring_again": sc_find_ring_again,
     "delete_before_message": sc_delete_before_message,
@@ -2889,6 +2914,7 @@ AREAS = [
     (("Wipe", "Erase"), ["wipe"]),
     (("TurnOff", "BootCompleted", "MeshForegroundService", "BitchatApplication", "AppShutdown", "MainActivity"),
      ["turn_off_stays_off", "clean_stop_no_report"]),
+    (("MoshUpdater", "Notices", "MoshMenu", "MoshShell"), ["notices"]),
     (("MoshShell", "HomeScreens", "Theme", "Safety", "About", "Report"), ["back_navigation", "safety_and_about", "share_and_report_ui"]),
     (("PeopleScreen", "MoshShell", "ShareUi", "VerificationSheet"), ["add_friend_one_screen", "add_friend_invite"]),
 ]

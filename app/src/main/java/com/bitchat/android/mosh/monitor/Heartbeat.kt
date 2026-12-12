@@ -9,8 +9,7 @@ import java.io.File
  */
 class Heartbeat(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
     fun beat() {
-        file.parentFile?.mkdirs()
-        file.writeText(clock().toString())
+        runCatching { file.parentFile?.mkdirs(); file.writeText(clock().toString()) }
     }
 
     /** A stop the person chose (Quit, or background off): the next start must not report a gap. */

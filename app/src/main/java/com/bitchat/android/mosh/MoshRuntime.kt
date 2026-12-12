@@ -58,8 +58,10 @@ object MoshRuntime {
         broadcasts = BroadcastBook(helpPrefs, System::currentTimeMillis)
         // Opened on first use and never fatal: if the phone's key store fails, friends read as unverified
         // for now instead of start-up stopping here with everything below unset (1.7.11).
-        val identity by lazy { runCatching { SecureIdentityStateManager(app) }.onFailure { MoshMonitor.failed("identity_open_failed", it) }.getOrNull() }
-        friends = DefaultFriendRegistry.fromApp { runCatching { identity?.getVerifiedFingerprints() }.getOrNull() ?: emptySet() }
+        // Only a success is kept: after a failure the next read tries again.
+        var opened: SecureIdentityStateManager? = null
+        fun identity() = opened ?: runCatching { SecureIdentityStateManager(app) }.onFailure { MoshMonitor.failed("identity_open_failed", it) }.getOrNull()?.also { opened = it }
+        friends = DefaultFriendRegistry.fromApp { runCatching { identity()?.getVerifiedFingerprints() }.getOrNull() ?: emptySet() }
         sender = MoshSender(
             clock = System::currentTimeMillis,
             sendMesh = { p, to -> prefs.bluetooth && MeshServiceHolder.getUnifiedOrCreate(app).sendMoshPayload(p, to) },
@@ -77,6 +79,7 @@ object MoshRuntime {
         // still run. Before, the first failure skipped everything after it, and screens then read what was never set.
         step(app, "network") { MoshNetworkGate.apply(app, prefs) }
         MoshInbox.friends = friends
+        MoshInbox.blocked = { peer -> MoshGroups.memberByPeer(peer)?.let { com.bitchat.android.services.BlockList.isBlocked(app, it.noiseKeyHex) } == true }
         step(app, "groups") { MoshGroups.init(app, helpPrefs) }
         step(app, "photos") { ProfilePhotos.init(helpPrefs) }
         step(app, "invites") { MoshInvites.init(helpPrefs); MoshInvites.watchPending(app, helpPrefs) }
@@ -181,7 +184,8 @@ object MoshRuntime {
 
     fun sendToFriends(p: MoshPayload): Map<String, MoshRoute> {
         if (!isInitialised) return emptyMap()
-        val paused = if (p is LocationUpdate) prefs.pausedFriends else emptySet()
+        // A meeting point is usually where I am: friends I stopped sharing with don't get it either.
+        val paused = if (p is LocationUpdate || p is MeetingPoint) prefs.pausedFriends else emptySet()
         return mutualFriends().filter { it.peerID !in paused }.associate { it.peerID to sender.send(p, it.peerID) }
     }
 
@@ -240,7 +244,9 @@ object MoshRuntime {
             .onFailure { MoshMonitor.failed("unfriend_failed", it) }
         prefs.setPaused(friend.peerID, false)
         HelpNotifier.cancel(context.applicationContext, listOf(friend.peerID))
+        MoshFindSession.forget(context.applicationContext, friend.peerID)
         store.forget(friend.peerID)
+        MoshInvites.onRemoved(friend.noiseKeyHex)
         ProfilePhotos.forget(friend.noiseKeyHex)
     }
 
@@ -252,7 +258,9 @@ object MoshRuntime {
     private val quietResend: QuietResend by lazy {
         QuietResend(
             friendIds = { mutualFriends().map { it.peerID } },
-            send = { p, to, meshOnly -> sender.send(p, to, meshOnly) },
+            send = { p, to, meshOnly ->
+                if (p is MeetingPoint && to in prefs.pausedFriends) MoshRoute.NONE else sender.send(p, to, meshOnly)
+            },
         )
     }
 

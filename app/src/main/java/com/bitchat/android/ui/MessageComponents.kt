@@ -86,6 +86,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -431,7 +432,7 @@ fun MessagesList(
             if (com.bitchat.android.ui.mosh.startsNewDay(previous?.timestamp?.time, message.timestamp.time)) {
                 com.bitchat.android.ui.mosh.DayPill(com.bitchat.android.mosh.DayLabels.label(message.timestamp.time))
             }
-            MessageItem(
+            MessageMenuAnchor(message.id, message.content) { MessageItem(
                 message = message,
                 messages = messages,
                 currentUserNickname = currentUserNickname,
@@ -448,7 +449,7 @@ fun MessagesList(
                 onMessageLongPress = onMessageLongPress,
                 onCancelTransfer = onCancelTransfer,
                 onImageClick = onImageClick
-            )
+            ) }
             }
         }
     }
@@ -1040,6 +1041,7 @@ private fun BubbleTextMessageLayout(
     Column(
         // Long-press anywhere on the row (padding, time, ticks), not only on the text (WhatsApp).
         modifier = modifier.fillMaxWidth().swipeToReply(message)
+            .semantics { onLongClick("Message actions") { currentLongPress(); true } }
             .pointerInput(message.id) { detectTapGestures(onLongPress = { currentLongPress() }) },
         horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
     ) {
@@ -1266,7 +1268,8 @@ private fun DeletedMessageBubble(
     val status = if (isSelf && message.isPrivate) com.bitchat.android.mosh.DeletedMessage.statusLine(states[message.id], name) else null
     val currentLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     Column(
-        modifier = modifier.fillMaxWidth().pointerInput(message.id) { detectTapGestures(onLongPress = { currentLongPress() }) },
+        modifier = modifier.fillMaxWidth().semantics { onLongClick("Message actions") { currentLongPress(); true } }
+            .pointerInput(message.id) { detectTapGestures(onLongPress = { currentLongPress() }) },
         horizontalAlignment = if (isSelf) Alignment.End else Alignment.Start,
     ) {
         Row(

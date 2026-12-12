@@ -50,6 +50,7 @@ fun ringWithFeedback(context: Context, peerID: String) {
         is MoshRings.RingResult.TooSoon -> Toast.makeText(context,
             "Still ringing $name. Ring again in ${((r.atMs - System.currentTimeMillis()) / 1000).coerceAtLeast(1)} s.", Toast.LENGTH_SHORT).show()
         MoshRings.RingResult.HelpOn -> Toast.makeText(context, "Your alert is on, so your friends are already alerted.", Toast.LENGTH_LONG).show()
+        MoshRings.RingResult.TheirAlert -> Toast.makeText(context, "$name's alert is on, so MoshGrid won't make their phone ring.", Toast.LENGTH_LONG).show()
         MoshRings.RingResult.NotReachable -> Toast.makeText(context, "Can't reach $name right now. Turn on Bluetooth or Internet.", Toast.LENGTH_LONG).show()
     }
 }
@@ -119,7 +120,7 @@ fun GroupRingSheet(groupId: String, groupName: String, onDismiss: () -> Unit) {
                             MoshRings.RingResult.Sent -> Unit
                             is MoshRings.RingResult.TooSoon -> Toast.makeText(context, "Still ringing. Ring again in ${((r.atMs - System.currentTimeMillis()) / 1000).coerceAtLeast(1)} s.", Toast.LENGTH_SHORT).show()
                             MoshRings.RingResult.HelpOn -> Toast.makeText(context, "Your alert is on, so your friends are already alerted.", Toast.LENGTH_LONG).show()
-                            MoshRings.RingResult.NotReachable -> Toast.makeText(context, "Can't reach anyone in $groupName right now. Turn on Bluetooth or Internet.", Toast.LENGTH_LONG).show()
+                            MoshRings.RingResult.TheirAlert, MoshRings.RingResult.NotReachable -> Toast.makeText(context, "Can't reach anyone in $groupName right now. Turn on Bluetooth or Internet.", Toast.LENGTH_LONG).show()
                         }
                     }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (reason == Ring.REASON_REGROUP) Color.Black else cs.onSurface)

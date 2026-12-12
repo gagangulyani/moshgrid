@@ -8,9 +8,10 @@ import java.security.MessageDigest
  * person or on a call. Words, not hex: people compare words.
  */
 object SafetyWords {
-    fun of(myNoiseKeyHex: String, theirNoiseKeyHex: String): List<String> {
-        val keys = listOf(myNoiseKeyHex.lowercase(), theirNoiseKeyHex.lowercase()).sorted()
-        val digest = MessageDigest.getInstance("SHA-256").digest(("moshgrid-safety-words|" + keys[0] + "|" + keys[1]).toByteArray())
+    /** Both keys of each person: messages and Alerts over the internet go to the internet key, so it must be checked too (1.8.1). */
+    fun of(myNoiseKeyHex: String, myNostrHex: String, theirNoiseKeyHex: String, theirNostrHex: String): List<String> {
+        val keys = listOf("$myNoiseKeyHex:$myNostrHex".lowercase(), "$theirNoiseKeyHex:$theirNostrHex".lowercase()).sorted()
+        val digest = MessageDigest.getInstance("SHA-256").digest(("moshgrid-safety-words-2|" + keys[0] + "|" + keys[1]).toByteArray())
         return (0 until 6).map { WORDS[digest[it].toInt() and 0xFF] }
     }
 

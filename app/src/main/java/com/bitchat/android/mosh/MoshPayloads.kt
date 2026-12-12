@@ -379,8 +379,13 @@ object MoshInbox {
     @Volatile var sink: ((fromPeerID: String, payload: MoshPayload) -> Unit)? = null
     /** True when [fromPeerID] is in one of my groups. Lets group payloads from non-friends through; the group store checks which group. */
     @Volatile var groupMember: ((fromPeerID: String) -> Boolean)? = null
+    /** True when I blocked this group member: their group texts and rings stop here (group changes still count). */
+    @Volatile var blocked: ((fromPeerID: String) -> Boolean)? = null
     /** Called for a payload from someone I added who hasn't added me back yet, on a proven channel (see FriendHeal). */
     @Volatile var fromWaiting: ((fromPeerID: String, type: NoisePayloadType, madeAtMs: Long) -> Unit)? = null
+
+    /** Chat texts and files are taken only from people I added (either way round). Open only if MoshGrid itself failed to start. */
+    fun takesChatFrom(peerID: String): Boolean = friends?.isFriend(peerID) ?: true
 
     fun receive(fromPeerID: String, payload: NoisePayload, friends: FriendRegistry? = this.friends,
                 proven: Boolean = false, sink: ((String, MoshPayload) -> Unit)? = this.sink): Boolean {
@@ -388,6 +393,7 @@ object MoshInbox {
         // Group payloads and (1.6) group rings may come from members who aren't friends; MoshRings checks the group.
         val member = (MoshCodec.isGroupType(payload.type) || payload.type == NoisePayloadType.RING) && groupMember?.invoke(fromPeerID) == true
         if (!friend && !member) return false
+        if (!friend && (payload.type == NoisePayloadType.RING || payload.type == NoisePayloadType.GROUP_MESSAGE) && blocked?.invoke(fromPeerID) == true) return false
         val decoded = MoshCodec.decode(payload) ?: return false
         if (proven && friend && friends?.status(fromPeerID) == FriendStatus.WAITING_FOR_THEM) {
             fromWaiting?.invoke(fromPeerID, payload.type, decoded.madeAtMs())

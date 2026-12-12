@@ -1772,6 +1772,55 @@ private fun convertRSSIToSignalStrength(rssi: Int?): Int {
 /**
  * Nested Private Chat Sheet - iOS-style nested bottom sheet
  */
+/** The message box of a private chat. It owns the typed text, so a letter redraws this box and not the whole chat. */
+@Composable
+private fun PrivateChatComposer(
+    peerID: String,
+    viewModel: ChatViewModel,
+    nickname: String,
+    placeholder: String?,
+    quoteLine: String,
+    onSent: () -> Unit,
+) {
+    var messageText by remember(peerID) {
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(viewModel.conversationDraft(peerID)))
+    }
+    val draft = rememberDraftSaver(peerID, messageText.text) { viewModel.setConversationDraft(peerID, it) }
+    ChatInputSection(
+        messageText = messageText,
+        // The shared suggestion state isn't updated here: this screen shows no popups, so an update
+        // would only leave a stale one behind for the main composer.
+        onMessageTextChange = { new -> messageText = new; draft.typed(new.text) },
+        onSend = {
+            if (messageText.text.isNotBlank()) {
+                viewModel.sendPrivateChatSheetMessage(peerID, quoteLine + messageText.text.trim()) { accepted ->
+                    if (accepted) {
+                        messageText = androidx.compose.ui.text.input.TextFieldValue("")
+                        draft.typed(""); draft.flush()
+                        onSent()
+                    }
+                }
+            }
+        },
+        onSendVoiceNote = { peer, channel, path -> viewModel.sendVoiceNote(peer, channel, path) },
+        onSendImageNote = { peer, channel, path -> viewModel.sendImageNote(peer, channel, path) },
+        onSendFileNote = { peer, channel, path -> viewModel.sendFileNote(peer, channel, path) },
+        recorderFactory = viewModel::createVoiceRecorder,
+        showCommandSuggestions = false,
+        commandSuggestions = emptyList(),
+        showMentionSuggestions = false,
+        mentionSuggestions = emptyList(),
+        onCommandSuggestionClick = { },
+        onMentionSuggestionClick = { },
+        selectedPrivatePeer = peerID,
+        currentChannel = null,
+        nickname = nickname,
+        colorScheme = MaterialTheme.colorScheme,
+        showMediaButtons = true,
+        placeholder = placeholder,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrivateChatSheet(
@@ -1931,8 +1980,6 @@ fun PrivateChatSheet(
 
     // MoshGrid: where the friend is, as in the design's chat header ("64 m away · 2 min ago").
     val moshFriend = remember(peerID, favoritePeers) { com.bitchat.android.mosh.MoshRuntime.friendFor(peerID) }
-    val moshLocations by com.bitchat.android.mosh.MoshRuntime.store.locations.collectAsStateWithLifecycle()
-    val moshLoc = moshFriend?.let { moshLocations[it.peerID] }
     // MoshGrid 1.7.1: WhatsApp's "online" / "last seen today at 14:05" instead of the distance (Find has that).
     val moshHeard by com.bitchat.android.mosh.MoshRuntime.store.lastHeardMs.collectAsStateWithLifecycle()
     var headerClock by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -1978,7 +2025,10 @@ fun PrivateChatSheet(
                     // Messages list
                     var forceScrollToBottom by remember { mutableStateOf(false) }
                     // MoshGrid 1.6: long-press actions (like WhatsApp), the message being replied to, and the photo viewer.
-                    var actionFor by remember(peerID) { mutableStateOf<com.bitchat.android.model.BitchatMessage?>(null) }
+                    val messageMenu = remember(peerID) { MessageMenuState() }
+                    var deleteFor by remember(peerID) { mutableStateOf<com.bitchat.android.model.BitchatMessage?>(null) }
+                    var infoFor by remember(peerID) { mutableStateOf<com.bitchat.android.model.BitchatMessage?>(null) }
+                    val menuContext = androidx.compose.ui.platform.LocalContext.current
                     var replyTo by remember(peerID) { mutableStateOf<com.bitchat.android.model.BitchatMessage?>(null) }
                     var viewer by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
                     val hapticView = androidx.compose.ui.platform.LocalView.current
@@ -1987,10 +2037,10 @@ fun PrivateChatSheet(
                     if (messages.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text("No messages here. Say hi.", color = colorScheme.onSurfaceVariant, fontSize = 15.sp)
                     } else androidx.compose.runtime.CompositionLocalProvider(
-                        LocalChatPeerActions provides ChatPeerActions(
-                            name = displayName,
-                            sendAgain = { m -> viewModel.sendAgain(peerID, m) },
-                        )
+                        LocalChatPeerActions provides remember(displayName, peerID, viewModel) {
+                            ChatPeerActions(name = displayName, sendAgain = { m -> viewModel.sendAgain(peerID, m) })
+                        },
+                        LocalMessageMenu provides messageMenu,
                     ) {
                     // 1.8: scrolled up, a button jumps back to the latest with the count of new messages below.
                     var jumpAnchor by remember(peerID) { mutableStateOf<String?>(null) }
@@ -2012,7 +2062,20 @@ fun PrivateChatSheet(
                         onMessageLongPress = { m ->
                             if (m.sender != "system") {
                                 hapticView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                                actionFor = m
+                                // By peer id, not nickname: a friend using my name must not get Delete for everyone on theirs.
+                                val mine = com.bitchat.android.mosh.DeletedMessage.isMine(m, myPeerIdForJump)
+                                // 1.8: a message deleted for everyone can only be deleted from this phone.
+                                val gone = com.bitchat.android.mosh.DeletedMessage.isDeleted(m)
+                                val text = m.type == com.bitchat.android.model.BitchatMessageType.Message
+                                messageMenu.open = MessageMenuState.Open(m.id, mine, messageEntries(menuContext,
+                                    onTryAgain = if (!gone && mine && text &&
+                                        com.bitchat.android.mosh.tickFor(m.deliveryStatus) == com.bitchat.android.mosh.Tick.NOT_SENT)
+                                        ({ viewModel.sendAgain(peerID, m) }) else null,
+                                    onReply = if (gone) null else ({ replyTo = m }),
+                                    // A reply's own text, without its quote line (WhatsApp copies only the reply).
+                                    copyText = (com.bitchat.android.mosh.ReplyQuote.parse(m.content)?.body ?: m.content).takeIf { text && !gone },
+                                    onInfo = if (!gone && mine && m.deliveryStatus != null) ({ infoFor = m }) else null,
+                                    onDelete = { deleteFor = m }))
                             }
                         },
                         onCancelTransfer = { msg -> viewModel.cancelMediaSend(msg.id) },
@@ -2023,47 +2086,20 @@ fun PrivateChatSheet(
                         onClick = { forceScrollToBottom = !forceScrollToBottom },
                         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp))
                     }
-                    actionFor?.let { m ->
-                        // By peer id, not nickname: a friend using my name must not get Delete for everyone on theirs.
+                    infoFor?.let { m ->
+                        // The newest copy, so the ticks move while it's open.
+                        MessageInfoSheet(messages.firstOrNull { it.id == m.id } ?: m, displayName) { infoFor = null }
+                    }
+                    deleteFor?.let { m ->
                         val mine = com.bitchat.android.mosh.DeletedMessage.isMine(m, viewModel.meshServiceFacade.myPeerID)
-                        val actions = LocalChatPeerActions.current
-                        val deleted = com.bitchat.android.mosh.DeletedMessage.isDeleted(m)
-                        // 1.8: a message deleted for everyone can only be deleted from this phone.
-                        if (deleted) MessageActionsSheet(
-                            preview = com.bitchat.android.mosh.DeletedMessage.text(mine), copyText = null,
-                            onDismiss = { actionFor = null }, onReply = null,
-                            onDelete = { viewModel.deleteMessageForMe(m.id) }, info = null,
-                        ) else MessageActionsSheet(
-                            // A reply's own text, without its quote line (WhatsApp copies only the reply).
-                            preview = if (m.type == com.bitchat.android.model.BitchatMessageType.Message)
-                                com.bitchat.android.mosh.MessageMarkup.plain(com.bitchat.android.mosh.ReplyQuote.parse(m.content)?.body ?: m.content)
-                                else replyQuote(displayName, m),
-                            copyText = (com.bitchat.android.mosh.ReplyQuote.parse(m.content)?.body ?: m.content)
-                                .takeIf { m.type == com.bitchat.android.model.BitchatMessageType.Message },
-                            onDismiss = { actionFor = null },
-                            onReply = { replyTo = m },
-                            onDelete = { viewModel.deleteMessageForMe(m.id) },
-                            info = if (mine && m.deliveryStatus != null) ({ MessageInfo(m, displayName) }) else null,
-                            onTryAgain = if (mine && actions != null && m.type == com.bitchat.android.model.BitchatMessageType.Message &&
-                                com.bitchat.android.mosh.tickFor(m.deliveryStatus) == com.bitchat.android.mosh.Tick.NOT_SENT)
-                                ({ actions.sendAgain(m) }) else null,
-                            onDeleteForEveryone = if (com.bitchat.android.mosh.DeletedMessage.canDeleteForEveryone(m, mine))
+                        DeleteMessageDialog(com.bitchat.android.mosh.DeletedMessage.confirmBody(displayName),
+                            onEveryone = if (com.bitchat.android.mosh.DeletedMessage.canDeleteForEveryone(m, mine))
                                 ({ viewModel.deleteForEveryone(peerID, m) }) else null,
-                            everyoneBody = com.bitchat.android.mosh.DeletedMessage.confirmBody(displayName))
+                            onMe = { viewModel.deleteMessageForMe(m.id) }, onDismiss = { deleteFor = null })
                     }
                     }
                     viewer?.let { (paths, index) ->
                         com.bitchat.android.ui.media.FullScreenImageViewer(imagePaths = paths, initialIndex = index, onClose = { viewer = null })
-                    }
-
-                    // Input section. No divider here: ChatInputSection draws its own fade and
-                    // hairline.
-                    var messageText by remember(peerID) {
-                        mutableStateOf(
-                            androidx.compose.ui.text.input.TextFieldValue(
-                                viewModel.conversationDraft(peerID)
-                            )
-                        )
                     }
 
                     // MoshGrid: after I ring them: ringing / picked up / no answer.
@@ -2085,59 +2121,17 @@ fun PrivateChatSheet(
                             }
                         }
                     }
-                    ChatInputSection(
-                        messageText = messageText,
-                        onMessageTextChange = { newText ->
-                            messageText = newText
-                            viewModel.setConversationDraft(peerID, newText.text)
-                            // Do not update the shared suggestion state here: this sheet
-                            // renders its own popups as hidden, so an update only leaves
-                            // a stale popup behind for the main composer.
-                        },
-                        onSend = {
-                            if (messageText.text.trim().isNotEmpty()) {
-                                // A reply carries a one-line quote of the message as its first line.
-                                val quote = replyTo?.let { r ->
-                                    // The real name, not "You": the other phone reads this line (and resolves it itself).
-                                    replyQuote(if (r.sender == nickname) nickname else displayName, r) + "\n"
-                                } ?: ""
-                                viewModel.sendPrivateChatSheetMessage(peerID, quote + messageText.text.trim()) { accepted ->
-                                    if (accepted) {
-                                        replyTo = null
-                                        messageText =
-                                            androidx.compose.ui.text.input.TextFieldValue("")
-                                        viewModel.setConversationDraft(peerID, "")
-                                        forceScrollToBottom = !forceScrollToBottom
-                                    }
-                                }
-                            }
-                        },
-                        onSendVoiceNote = { peer, channel, path ->
-                            viewModel.sendVoiceNote(peer, channel, path)
-                        },
-                        onSendImageNote = { peer, channel, path ->
-                            viewModel.sendImageNote(peer, channel, path)
-                        },
-                        onSendFileNote = { peer, channel, path ->
-                            viewModel.sendFileNote(peer, channel, path)
-                        },
-                        recorderFactory = viewModel::createVoiceRecorder,
-                        showCommandSuggestions = false,
-                        commandSuggestions = emptyList(),
-                        showMentionSuggestions = false,
-                        mentionSuggestions = emptyList(),
-                        onCommandSuggestionClick = { },
-                        onMentionSuggestionClick = { },
-                        selectedPrivatePeer = peerID,
-                        currentChannel = null,
-                        nickname = nickname,
-                        colorScheme = colorScheme,
-                        showMediaButtons = true,
+                    PrivateChatComposer(
+                        peerID = peerID, viewModel = viewModel, nickname = nickname,
                         // MoshGrid: under a friend's broadcast, make clear a reply goes to them alone.
                         placeholder = messages.lastOrNull()?.takeIf { m ->
                             m.isPrivate && m.sender != nickname && m.senderPeerID != viewModel.meshServiceFacade.myPeerID &&
                                 com.bitchat.android.mosh.MessageFriends.parse(m.content) != null
                         }?.let { "Reply to $displayName only" },
+                        // A reply carries a one-line quote of the message as its first line.
+                        // The real name, not "You": the other phone reads this line (and resolves it itself).
+                        quoteLine = replyTo?.let { r -> replyQuote(if (r.sender == nickname) nickname else displayName, r) + "\n" }.orEmpty(),
+                        onSent = { replyTo = null; forceScrollToBottom = !forceScrollToBottom },
                     )
                 }
 
@@ -2187,7 +2181,7 @@ fun PrivateChatSheet(
                                     modifier = Modifier.size(HeaderIconSize), tint = colorScheme.onSurface)
                             }
                         }
-                        if (moshFriend != null && moshLoc != null && onFind != null) {
+                        if (moshFriend != null && onFind != null) {
                             Box(
                                 Modifier.padding(end = 4.dp).heightIn(min = 40.dp)
                                     .clip(com.bitchat.android.ui.mosh.MoshShapes.Pill)
@@ -2208,19 +2202,17 @@ fun PrivateChatSheet(
                                     Icon(Icons.Filled.MoreVert, contentDescription = null,
                                         modifier = Modifier.size(HeaderIconSize), tint = colorScheme.onSurface)
                                 }
-                                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    androidx.compose.material3.DropdownMenuItem(text = { Text("View profile") },
-                                        onClick = { menuOpen = false; onProfile(moshFriend?.peerID ?: peerID) })
-                                    // 1.8: mute this chat's notifications (8 hours or always).
-                                    val muted = remember(menuOpen) { viewModel.chatMutedUntil(peerID) != null }
-                                    androidx.compose.material3.DropdownMenuItem(text = { Text(if (muted) "Unmute notifications" else "Mute notifications") },
-                                        onClick = { menuOpen = false; if (muted) viewModel.unmuteChat(peerID) else muting = true })
+                                // 1.8: mute this chat's notifications (8 hours or always).
+                                val muted = remember(menuOpen) { viewModel.chatMutedUntil(peerID) != null }
+                                com.bitchat.android.ui.mosh.MoshMenu(menuOpen, { menuOpen = false }, listOf(
+                                    com.bitchat.android.ui.mosh.MenuEntry("View profile", Icons.Outlined.Person) { onProfile(moshFriend?.peerID ?: peerID) },
+                                    if (muted) com.bitchat.android.ui.mosh.MenuEntry("Unmute notifications", Icons.Outlined.Notifications) { viewModel.unmuteChat(peerID) }
+                                    else com.bitchat.android.ui.mosh.MenuEntry("Mute notifications", Icons.Outlined.NotificationsOff) { muting = true },
+                                    null,
                                     // 1.8: same as the Chats long-press. Only this phone.
-                                    androidx.compose.material3.DropdownMenuItem(text = { Text("Clear chat") },
-                                        onClick = { menuOpen = false; removal = com.bitchat.android.mosh.ChatRemoval.CLEAR })
-                                    androidx.compose.material3.DropdownMenuItem(text = { Text("Delete chat") },
-                                        onClick = { menuOpen = false; removal = com.bitchat.android.mosh.ChatRemoval.DELETE })
-                                }
+                                    com.bitchat.android.ui.mosh.MenuEntry("Clear chat", Icons.Outlined.CleaningServices) { removal = com.bitchat.android.mosh.ChatRemoval.CLEAR },
+                                    com.bitchat.android.ui.mosh.MenuEntry("Delete chat", Icons.Outlined.Delete, danger = true) { removal = com.bitchat.android.mosh.ChatRemoval.DELETE },
+                                ))
                             }
                             if (muting) androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { muting = false },

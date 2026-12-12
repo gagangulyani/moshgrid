@@ -26,6 +26,7 @@ class FindSessionBook(private val clock: () -> Long) {
     private val asks = HashMap<String, FindSession>()
     /** When each waiting ask alerted me: it stays answerable for [MAX_MS] from then (1.8; was 2 min). */
     private val askedAt = HashMap<String, Long>()
+    private val declinedAt = HashMap<String, Long>()
     private val active = HashMap<String, Pair<FindSession, Long>>()   // seeker -> (search, until)
     private val seen = LinkedHashSet<String>()
     private val ended = LinkedHashSet<String>()
@@ -47,14 +48,28 @@ class FindSessionBook(private val clock: () -> Long) {
     /** [from]'s ask waiting for my answer belongs to [sessionId] (a stop for another search must not hide it). */
     @Synchronized fun isAsk(from: String, sessionId: String): Boolean = asks[from]?.sessionId == sessionId
 
+    /**
+     * 1.8.1: the app restarted since [from] asked, and only the notification still knows the ask's id. Takes it back
+     * as waiting. Does nothing for an ask this run already knows: answered, ended or still here.
+     */
+    @Synchronized fun restoreAsk(from: String, sessionId: String) {
+        val key = "$from/$sessionId"
+        if (key in ended || asks[from] != null || !add(seen, key)) return
+        asks[from] = FindSession(sessionId, FindSession.START, clock()); askedAt[from] = clock()
+    }
+
     @Synchronized fun accept(from: String): FindSession? {
-        val s = pending(from); asks.remove(from)
+        val s = pending(from)
+        asks.remove(from)
         if (s == null) return null
         active[from] = s to clock() + MAX_MS
         return s
     }
 
-    @Synchronized fun decline(from: String): FindSession? = asks.remove(from)
+    @Synchronized fun decline(from: String): FindSession? { declinedAt[from] = clock(); return asks.remove(from) }
+
+    /** I told [from] "not now" in the last 15 minutes: a new ask shows, but doesn't ring. */
+    @Synchronized fun askQuietly(from: String): Boolean = declinedAt[from]?.let { clock() - it in 0 until QUIET_AFTER_NO_MS } == true
 
     /** The id of [from]'s ask still waiting for my answer (the ringing screen shows only then), or null. */
     @Synchronized fun pendingAsk(from: String): String? = pending(from)?.sessionId
@@ -75,6 +90,12 @@ class FindSessionBook(private val clock: () -> Long) {
         active.remove(from)
         return true
     }
+
+    /** [from] is no friend any more: they get nothing further. */
+    @Synchronized fun forget(from: String) { asks.remove(from); active.remove(from); mine.remove(from) }
+
+    /** The id of the search I'm staying put for, or null. */
+    @Synchronized fun staying(from: String): String? = active[from]?.first?.sessionId
 
     /** I tapped Stop on "Staying put for Jo". */
     @Synchronized fun stopStaying(from: String): FindSession? = active.remove(from)?.first
@@ -156,6 +177,7 @@ class FindSessionBook(private val clock: () -> Long) {
 
     companion object {
         const val MAX_MS = 15 * 60_000L
+        const val QUIET_AFTER_NO_MS = 15 * 60_000L
         /** A copy over the internet at most this often; nearby copies go every time. */
         const val NET_EVERY_MS = 60_000L
         private val EARLY_MS = longArrayOf(0, 5_000, 15_000, 30_000, 45_000, 60_000, 75_000, 90_000, 105_000, 120_000)

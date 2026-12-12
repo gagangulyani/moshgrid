@@ -16,12 +16,14 @@ object MoshNetworkGate {
 
     /** Apply the saved choices now. Called at start and whenever a checkbox changes. */
     fun apply(context: Context, prefs: MoshPrefs) {
-        internetAllowed = prefs.internet
-        runCatching { DebugSettingsManager.getInstance().setBleEnabled(prefs.bluetooth) }.onFailure { MoshMonitor.failed("network_apply_failed", it) }
+        // Nothing is switched on before setup has asked (first run, and after Erase).
+        val ready = prefs.onboardingDone
+        internetAllowed = prefs.internet && ready
+        runCatching { DebugSettingsManager.getInstance().setBleEnabled(prefs.bluetooth && ready) }.onFailure { MoshMonitor.failed("network_apply_failed", it) }
         runCatching { OfflineMaps.applyInternet() }.onFailure { MoshMonitor.failed("network_apply_failed", it) }
         val relays = runCatching { NostrRelayManager.getInstance(context.applicationContext) }
             .onFailure { MoshMonitor.failed("network_apply_failed", it) }.getOrNull() ?: return
-        if (prefs.internet) relays.connect() else relays.disconnect()
+        if (internetAllowed) relays.connect() else relays.disconnect()
         watchNetwork(context.applicationContext, relays)
     }
 

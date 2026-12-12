@@ -1,5 +1,7 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Lightbulb
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -195,14 +197,17 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
         }
         val primaryBg = if (flood) ink else MaterialTheme.colorScheme.primary
         val primaryFg = if (flood) color else MaterialTheme.colorScheme.onPrimary
-        PillButton(if (lightOn) "Turn off the light" else "Light up $name's phone",
+        // Not while their Alert is on: a lit, ringing phone could give them away.
+        val alerts by com.bitchat.android.mosh.MoshRuntime.store.activeHelp.collectAsState()
+        if (peerID !in alerts) PillButton(if (lightOn) "Turn off the light" else "Light up $name's phone",
             if (lightOn) MaterialTheme.colorScheme.surface else primaryBg,
-            if (lightOn) MaterialTheme.colorScheme.onSurface else primaryFg, Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            if (lightOn) MaterialTheme.colorScheme.onSurface else primaryFg, Modifier.fillMaxWidth().padding(top = 12.dp),
+            androidx.compose.material.icons.Icons.Outlined.Lightbulb) {
             if (lightOn) MoshFlash.stopAsking(peerID) else failed = !MoshFlash.ask(context, peerID, LIGHT_COLOUR)
         }
         // Found them: ends the search; leaving the page sends the stop that turns their light off.
         PillButton("Found $name", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
-            Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Modifier.fillMaxWidth().padding(top = 8.dp), androidx.compose.material.icons.Icons.Outlined.CheckCircle) {
             MoshFlash.stopAsking(peerID)
             onFound()
         }

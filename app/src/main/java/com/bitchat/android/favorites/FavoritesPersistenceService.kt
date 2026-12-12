@@ -102,8 +102,11 @@ class FavoritesPersistenceService private constructor(private val context: Conte
 
     private val stateManager = SecureIdentityStateManager(context)
     private val gson = Gson()
-    private val favorites = mutableMapOf<String, FavoriteRelationship>() // noiseHex -> relationship
-    private val peerIdIndex = mutableMapOf<String, String>() // peerID (lowercase 16-hex) -> npub
+    // Read from many threads: never changed in place, only replaced, under this object's lock.
+    @Volatile private var favorites: Map<String, FavoriteRelationship> = emptyMap() // noiseHex -> relationship
+    @Volatile private var peerIdIndex: Map<String, String> = emptyMap() // peerID (lowercase 16-hex) -> npub
+    /** The saved list is there but couldn't be read: never save over it ([recover] tries again first). */
+    private var unreadable = false
     private val listeners = mutableListOf<FavoritesChangeListener>()
 
     init {
@@ -145,6 +148,7 @@ class FavoritesPersistenceService private constructor(private val context: Conte
     }
 
     /** Update Nostr public key for a peer (indexed by Noise key) */
+    @Synchronized
     fun updateNostrPublicKey(noisePublicKey: ByteArray, nostrPubkey: String) {
         val keyHex = ContactIdentityResolver.noiseKeyHex(noisePublicKey)
         val normalizedNpub = ContactIdentityResolver.nostrPubkeyHex(nostrPubkey)
@@ -157,7 +161,7 @@ class FavoritesPersistenceService private constructor(private val context: Conte
                 peerNostrPublicKey = normalizedNpub,
                 lastUpdated = Date()
             )
-            favorites[keyHex] = updated
+            favorites = favorites + (keyHex to updated)
         } else {
             val relationship = FavoriteRelationship(
                 peerNoisePublicKey = noisePublicKey,
@@ -168,7 +172,7 @@ class FavoritesPersistenceService private constructor(private val context: Conte
                 favoritedAt = Date(),
                 lastUpdated = Date()
             )
-            favorites[keyHex] = relationship
+            favorites = favorites + (keyHex to relationship)
         }
 
         saveFavorites()
@@ -178,13 +182,14 @@ class FavoritesPersistenceService private constructor(private val context: Conte
 
 
     /** Update Nostr pubkey for a specific mesh peerID. */
+    @Synchronized
     fun updateNostrPublicKeyForPeerID(peerID: String, nostrPubkey: String) {
         val pid = peerID.trim().lowercase()
         val normalizedNpub = ContactIdentityResolver.nostrPubkeyHex(nostrPubkey)
             ?.let { ContactIdentityResolver.npubFromHex(it) }
             ?: nostrPubkey
         if (ContactIdentityResolver.isMeshPeerId(pid)) {
-            peerIdIndex[pid] = normalizedNpub
+            peerIdIndex = peerIdIndex + (pid to normalizedNpub)
             savePeerIdIndex()
             notifyChanged(pid)
             Log.d(TAG, "Indexed npub for peerID ${pid.take(8)}…")
@@ -218,6 +223,7 @@ class FavoritesPersistenceService private constructor(private val context: Conte
     }
 
     /** Update favorite status */
+    @Synchronized
     fun updateFavoriteStatus(noisePublicKey: ByteArray, nickname: String, isFavorite: Boolean) {
         val keyHex = ContactIdentityResolver.noiseKeyHex(noisePublicKey)
 
@@ -242,7 +248,7 @@ class FavoritesPersistenceService private constructor(private val context: Conte
             )
         }
 
-        favorites[keyHex] = updated
+        favorites = favorites + (keyHex to updated)
         saveFavorites()
         notifyChanged(keyHex)
 
@@ -250,12 +256,13 @@ class FavoritesPersistenceService private constructor(private val context: Conte
     }
 
     /** Update peer favorited-us flag */
+    @Synchronized
     fun updatePeerFavoritedUs(noisePublicKey: ByteArray, theyFavoritedUs: Boolean) {
         val keyHex = ContactIdentityResolver.noiseKeyHex(noisePublicKey)
         val existing = favorites[keyHex]
         val updated = existing.withPeerFavoritedUs(noisePublicKey, theyFavoritedUs)
 
-        favorites[keyHex] = updated
+        favorites = favorites + (keyHex to updated)
         saveFavorites()
         notifyChanged(keyHex)
 
@@ -266,10 +273,11 @@ class FavoritesPersistenceService private constructor(private val context: Conte
     fun getOurFavorites(): List<FavoriteRelationship> = favorites.values.filter { it.isFavorite }
     fun getAllRelationships(): List<FavoriteRelationship> = favorites.values.toList()
 
+    @Synchronized
     fun clearAllFavorites() {
-        favorites.clear()
+        favorites = emptyMap(); unreadable = false
         saveFavorites()
-        peerIdIndex.clear()
+        peerIdIndex = emptyMap()
         savePeerIdIndex()
         Log.i(TAG, "Cleared all favorites")
         notifyAllCleared()
@@ -291,34 +299,39 @@ class FavoritesPersistenceService private constructor(private val context: Conte
 
     // MARK: - Persistence
 
-    private fun loadFavorites() {
-        try {
-            val favoritesJson = stateManager.getSecureValue(FAVORITES_KEY)
-            if (favoritesJson != null) {
-                val type = object : TypeToken<Map<String, FavoriteRelationshipData>>() {}.type
-                val data: Map<String, FavoriteRelationshipData> = gson.fromJson(favoritesJson, type)
+    private fun readFavorites(): Map<String, FavoriteRelationship> {
+        val json = stateManager.getSecureValue(FAVORITES_KEY) ?: return emptyMap()
+        val type = object : TypeToken<Map<String, FavoriteRelationshipData>>() {}.type
+        val data: Map<String, FavoriteRelationshipData> = gson.fromJson(json, type)
+        return data.mapValues { it.value.toFavoriteRelationship() }
+    }
 
-                favorites.clear()
-                data.forEach { (key, relationshipData) ->
-                    favorites[key] = relationshipData.toFavoriteRelationship()
-                }
-                Log.d(TAG, "Loaded ${favorites.size} favorite relationships")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to load favorites: ${e.message}")
+    /** The phone's key store can fail once and work a moment later, so three tries. */
+    private fun loadFavorites() {
+        var last: Exception? = null
+        repeat(3) { n ->
+            try { favorites = readFavorites(); return } catch (e: Exception) { last = e; if (n < 2) Thread.sleep(50) }
         }
+        unreadable = true
+        com.bitchat.android.mosh.MoshMonitor.failed("friends_load_failed", last)
+    }
+
+    /** True when the saved list is safe to replace: it was read, now if not before (newer changes win). */
+    private fun recover(): Boolean {
+        if (!unreadable) return true
+        val saved = runCatching { readFavorites() }.getOrNull() ?: return false
+        favorites = saved + favorites
+        unreadable = false
+        return true
     }
 
     private fun saveFavorites() {
+        if (!recover()) { com.bitchat.android.mosh.MoshMonitor.failed("friends_save_failed"); return }
         try {
-            val data = favorites.mapValues { (_, relationship) ->
-                FavoriteRelationshipData.fromFavoriteRelationship(relationship)
-            }
-            val favoritesJson = gson.toJson(data)
-            stateManager.storeSecureValue(FAVORITES_KEY, favoritesJson)
-            Log.d(TAG, "Saved ${favorites.size} favorite relationships")
+            val data = favorites.mapValues { (_, relationship) -> FavoriteRelationshipData.fromFavoriteRelationship(relationship) }
+            stateManager.storeSecureValue(FAVORITES_KEY, gson.toJson(data))
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to save favorites: ${e.message}")
+            com.bitchat.android.mosh.MoshMonitor.failed("friends_save_failed", e)
         }
     }
 
@@ -328,13 +341,7 @@ class FavoritesPersistenceService private constructor(private val context: Conte
             if (json != null) {
                 val type = object : TypeToken<Map<String, String>>() {}.type
                 val data: Map<String, String> = gson.fromJson(json, type)
-                peerIdIndex.clear()
-                data.forEach { (peerID, npub) ->
-                    val normalizedPeerID = peerID.lowercase()
-                    if (ContactIdentityResolver.isMeshPeerId(normalizedPeerID)) {
-                        peerIdIndex[normalizedPeerID] = npub
-                    }
-                }
+                peerIdIndex = data.mapKeys { it.key.lowercase() }.filterKeys { ContactIdentityResolver.isMeshPeerId(it) }
                 Log.d(TAG, "Loaded ${peerIdIndex.size} peerID→npub mappings")
             }
         } catch (e: Exception) {

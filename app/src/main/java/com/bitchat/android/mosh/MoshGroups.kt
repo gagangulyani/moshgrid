@@ -64,7 +64,7 @@ object MoshGroups {
         if (app != null) return
         // The store first, then "initialised": a failure in between can't leave groups half set up.
         val saved = PrefsGroups(securePrefs)
-        store = GroupStore(myKeyHex = { myKeyHex() }, persistence = saved)
+        store = GroupStore(myKeyHex = { myKeyHex() }, persistence = saved, goneStore = PrefsGone(securePrefs))
         groupPrefs = saved
         app = context.applicationContext
         MoshInbox.groupMember = { peer -> memberByPeer(peer) != null }
@@ -73,6 +73,13 @@ object MoshGroups {
             runCatching { myNostrHex = com.bitchat.android.nostr.NostrIdentityBridge.getCurrentNostrIdentity(context.applicationContext)?.publicKeyHex }
                 .onFailure { MoshMonitor.failed("groups_identity_failed", it) }
         }
+    }
+
+    private class PrefsGone(private val prefs: SharedPreferences) : GoneStore {
+        override fun load(): Map<String, Long> = runCatching { prefs.getString("groups_gone", null) }.getOrNull().orEmpty().lines().mapNotNull { l ->
+            l.substringAfterLast(' ', "").toLongOrNull()?.let { l.substringBeforeLast(' ') to it }
+        }.toMap()
+        override fun save(g: Map<String, Long>) = prefs.edit().putString("groups_gone", g.entries.joinToString("\n") { it.key + " " + it.value }).apply()
     }
 
     /**
@@ -139,11 +146,18 @@ object MoshGroups {
     /** Sends [p] to one member of any of my groups (a reply to a group ring from someone who isn't my friend). */
     fun sendToPeer(peerID: String, p: MoshPayload): Boolean = memberByPeer(peerID)?.let { m -> send(p, m).let { it.first || it.second } } == true
 
-    /** Noise key of a group member who wrote to us over Nostr, if their group's creator told us their key. */
-    fun noiseKeyForNostr(senderPubkey: String): ByteArray? {
+    /**
+     * Noise key of a group member who wrote to us over Nostr, as their group's creator told us. Only inside the group the
+     * payload is for, and never for someone who is my friend: I know a friend's own internet key, so a list that gives
+     * them another one could be a member posing as them.
+     */
+    fun noiseKeyForNostr(senderPubkey: String, p: MoshPayload): ByteArray? {
         if (!isInitialised) return null
         val hex = ContactIdentityResolver.nostrPubkeyHex(senderPubkey) ?: return null
-        val m = store.groups.value.filter { !it.closed }.flatMap { it.roster.members }.firstOrNull { it.nostrPubHex == hex } ?: return null
+        val gid = when (p) { is GroupRoster -> p.groupId; is GroupMessage -> p.groupId; is GroupReceipt -> p.groupId; is Ring -> p.groupId; else -> null }
+        val g = gid?.let { store.group(it) }?.takeIf { !it.closed } ?: return null
+        val m = g.roster.members.firstOrNull { it.nostrPubHex == hex } ?: return null
+        if (MoshRuntime.friends.friends().any { it.noiseKeyHex == m.noiseKeyHex }) return null
         return ContactIdentityResolver.bytesFromHex(m.noiseKeyHex)
     }
 
@@ -254,14 +268,20 @@ object MoshGroups {
         }
     }
 
+    private val rosterOnline = java.util.Collections.synchronizedSet(HashSet<String>())
+
     /** Every minute: retry undelivered messages over Bluetooth (the internet copy went once). */
     fun tick() {
         if (!isInitialised) return
         val since = System.currentTimeMillis() - RETRY_FOR_MS
         retriedAt.values.removeIf { it < since }
+        val told = HashSet<String>()
         store.undelivered(since) { gid, id -> retriedAt.containsKey("$gid/$id") }.forEach { (g, m, member) ->
             // They may not have the group yet: the roster goes first (they ignore repeats).
-            if (g.roster.creatorKeyHex == myKeyHex()) send(g.roster, member)
+            // Over the internet once per member and version: a copy per message per minute would fill the relay and push
+            // out real messages. Over Bluetooth once a minute is enough.
+            if (g.roster.creatorKeyHex == myKeyHex() && told.add(g.id + member.noiseKeyHex))
+                send(g.roster, member, allowInternet = rosterOnline.add("${g.id}|${member.noiseKeyHex}|${g.roster.updatedAtMs}"))
             deliver(g, GroupMessage(g.id, m.id, m.kind, m.text, m.sentAtMs), member, allowInternet = m.status[member.noiseKeyHex]?.sentOverInternet != true)
         }
     }

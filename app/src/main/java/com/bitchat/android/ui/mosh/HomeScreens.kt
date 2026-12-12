@@ -27,6 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
@@ -43,6 +47,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.FrontHand
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Campaign
@@ -138,27 +143,38 @@ private fun RowScope.NavTab(label: String, on: ImageVector, off: ImageVector, se
 }
 
 /**
- * Help on Find, in the top bar next to the title (2026-12-02): it used to float bottom-right over the
- * compass, list and map. Opens the hold-3-seconds screen. While my alert is on it reads "Alerting".
+ * Ask for help, in the top bar of Friends and Find (owner's pick B, 2026-12-12: a raised hand with the word, not "!",
+ * which reads as an error). Opens the Alert page, where the 3 second hold sends it. Solid red while my alert is on.
  */
 @Composable
 fun HelpButton(helpOn: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val ink = if (helpOn) Color.White else MaterialTheme.colorScheme.error
     Row(
-        modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
             .background(if (helpOn) MoshColors.Red else MoshColors.Red.copy(alpha = 0.18f))
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = if (helpOn) "Your alert to friends is on. Open it." else "Alert your friends" }
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .semantics(mergeDescendants = true) { contentDescription = if (helpOn) "Help. Your alert to friends is on. Open it." else "Help. Alert your friends" }
+            .padding(start = 13.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(22.dp).clip(CircleShape).background(if (helpOn) Color.White else MoshColors.Red), contentAlignment = Alignment.Center) {
-            Text("!", color = if (helpOn) MoshColors.Red else Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-        }
-        // One word, "Alert", not "Help" or "SOS": it rings your friends, not emergency services (2026-12-02).
-        Text(if (helpOn) "Alerting" else "Alert", color = if (helpOn) Color.White else Color(0xFFFF5A5F),
-            fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+        Icon(Icons.Outlined.FrontHand, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
+        Text("Help", color = ink, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
     }
 }
+
+/** Add a friend, floating at the bottom right of Chats and Friends. Lists under it need [ADD_FRIEND_ROOM] at the end. */
+@Composable
+internal fun AddFriendButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Box(modifier.padding(16.dp).size(60.dp).clip(RoundedCornerShape(18.dp))
+        .background(cs.primary).clickable(role = Role.Button, onClick = onClick)
+        .semantics { contentDescription = "Add a friend" }, contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(26.dp))
+    }
+}
+
+/** So the last row can scroll clear of [AddFriendButton]. */
+internal val ADD_FRIEND_ROOM = 92.dp
 
 /** One row of the home list: a friend, and their latest message if you have talked. */
 private data class ChatRow(
@@ -190,8 +206,9 @@ fun ChatsHome(
     onOpenChat: (String) -> Unit,
     onAddFriend: () -> Unit,
     onNetwork: () -> Unit,
-    onFriends: () -> Unit,
     onSettings: () -> Unit,
+    notices: List<com.bitchat.android.mosh.Notices.Notice> = emptyList(),
+    onNotices: () -> Unit = {},
     onTurnOff: () -> Unit = {},
     onOpenGroup: (String) -> Unit = {},
     onNewGroup: () -> Unit = {},
@@ -255,6 +272,7 @@ fun ChatsHome(
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("MoshGrid", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                    NoticesBell(notices, onNotices)
                     Box(Modifier.size(48.dp).clip(CircleShape).background(cs.surface).clickable(role = Role.Button, onClick = onNetwork)
                         .semantics { contentDescription = "Network" }, contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.SignalCellularAlt, contentDescription = null)
@@ -263,14 +281,14 @@ fun ChatsHome(
                         IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "More options")
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("New group") }, onClick = { menu = false; onNewGroup() })
-                            DropdownMenuItem(text = { Text("Add a friend") }, onClick = { menu = false; onAddFriend() })
-                            DropdownMenuItem(text = { Text("Friends") }, onClick = { menu = false; onFriends() })
-                            DropdownMenuItem(text = { Text("Network") }, onClick = { menu = false; onNetwork() })
-                            DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
-                            DropdownMenuItem(text = { Text("Turn off MoshGrid") }, onClick = { menu = false; onTurnOff() })
-                        }
+                        MoshMenu(menu, { menu = false }, listOf(
+                            MenuEntry("New group", Icons.Outlined.GroupAdd, onClick = onNewGroup),
+                            MenuEntry("Add a friend", Icons.Outlined.PersonAdd, onClick = onAddFriend),
+                            MenuEntry("Share MoshGrid", Icons.Outlined.Share) { shareMoshGrid(context) },
+                            null,
+                            MenuEntry("Settings", Icons.Outlined.Settings, onClick = onSettings),
+                            MenuEntry("Turn off MoshGrid", Icons.Outlined.PowerSettingsNew, danger = true, onClick = onTurnOff),
+                        ))
                     }
                 }
             }
@@ -346,7 +364,10 @@ fun ChatsHome(
                         Box(Modifier.padding(top = 8.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(cs.primary)
                             .clickable(role = Role.Button, onClick = onAddFriend).padding(horizontal = 28.dp),
                             contentAlignment = Alignment.Center) {
-                            Text("Add a friend", color = cs.onPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(20.dp))
+                                Text("Add a friend", color = cs.onPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            }
                         }
                     }
                 }
@@ -406,11 +427,7 @@ fun ChatsHome(
             )
         }
         if (rows.isNotEmpty()) {
-            Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(60.dp).clip(RoundedCornerShape(18.dp))
-                .background(cs.primary).clickable(role = Role.Button, onClick = onAddFriend)
-                .semantics { contentDescription = "Add a friend" }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(26.dp))
-            }
+            AddFriendButton(Modifier.align(Alignment.BottomEnd), onAddFriend)
         }
     }
 }

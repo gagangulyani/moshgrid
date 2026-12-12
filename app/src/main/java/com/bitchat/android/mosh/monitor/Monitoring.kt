@@ -22,7 +22,9 @@ object Scrubber {
         event.user = io.sentry.protocol.User().apply { ipAddress = "0.0.0.0" }
         event.serverName = null
         event.request = null
-        event.extras?.keys?.toList()?.forEach { event.removeExtra(it) }
+        // The one thing kept: pictures the person added to their own problem report.
+        val report = event.fingerprints?.firstOrNull() == USER_REPORT
+        event.extras?.keys?.toList()?.forEach { if (!report || !ReportPicture.KEY.matches(it)) event.removeExtra(it) }
         event.tags?.keys?.toList()?.forEach { event.removeTag(it) }
         event.breadcrumbs = event.breadcrumbs?.mapNotNull { breadcrumb(it) }
         // Exception messages can quote whatever the code was handling (a name, a message, an ID).
@@ -156,14 +158,19 @@ object Monitoring {
         })
     }
 
-    /** "Report a problem": the person's own note plus recent event counts. False if it can't be sent. */
-    fun userReport(note: String, counts: String): Boolean {
+    /**
+     * "Report a problem": the person's own note and [pictures], plus recent event counts. False if it can't be sent.
+     * GlitchTip drops Sentry attachments (6.2.6 lists them as ignored), so a picture travels as text inside the
+     * report. tools/report_pictures.py turns a saved report back into image files.
+     */
+    fun userReport(note: String, counts: String, pictures: List<ByteArray> = emptyList()): Boolean {
         val p = prefs ?: return false
         if (!started || !p.internet) return false
         val event = SentryEvent().apply {
             message = Message().apply { formatted = (note.take(1000) + "\n\n--- recent events ---\n" + counts).take(4000) }
             level = SentryLevel.INFO
             fingerprints = listOf(Scrubber.USER_REPORT)
+            pictures.take(ReportPicture.MAX).forEachIndexed { i, p -> setExtra("screenshot_${i + 1}", java.util.Base64.getEncoder().encodeToString(p)) }
         }
         Sentry.captureEvent(event)
         return true

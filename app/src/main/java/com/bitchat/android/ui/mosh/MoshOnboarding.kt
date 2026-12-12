@@ -48,11 +48,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
@@ -101,6 +105,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bitchat.android.mosh.BatteryGuide
+import com.bitchat.android.mosh.KeepRunning
 import com.bitchat.android.mosh.MoshPrefs
 
 private const val STEPS = 6
@@ -326,20 +331,14 @@ private fun PocketStep() {
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    val unrestricted = remember(checks) { batteryUnrestricted(context) }
+    val unrestricted = remember(checks) { KeepRunning.unrestricted(context) }
     val dnd = remember(checks) { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true }
-    val askBattery: () -> Unit = {
-        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName))
-        val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        // The Play build can't ask directly (the permission is removed there): open the system list.
-        runCatching { context.startActivity((if (com.bitchat.android.BuildConfig.PLAY_STORE) list else direct).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { runCatching { context.startActivity(list.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("settings_open_failed", it) } }
-    }
+    val askBattery: () -> Unit = { KeepRunning.askBattery(context) }
     // Everything MoshGrid needs is asked as soon as this step opens, once: notifications first
     // (Android's own Allow dialog), then the battery dialog. Do Not Disturb has no dialog, only a
     // settings list, so it stays a tap. The Play build opens a list for battery too: left to a tap.
     var autoAsked by rememberSaveable { mutableStateOf(false) }
-    val askBatteryOnce: () -> Unit = { if (!batteryUnrestricted(context) && !com.bitchat.android.BuildConfig.PLAY_STORE) askBattery() }
+    val askBatteryOnce: () -> Unit = { if (!KeepRunning.unrestricted(context) && !com.bitchat.android.BuildConfig.PLAY_STORE) askBattery() }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { checks++; askBatteryOnce() }
     LaunchedEffect(Unit) {
         if (autoAsked) return@LaunchedEffect
@@ -363,6 +362,16 @@ private fun PocketStep() {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    // Shown only while Android would do it, so most phones see nothing new once it's fixed.
+    val loses = remember { KeepRunning.losesPermissions(context) }
+    if (loses) ActionCard(Icons.Outlined.EventAvailable, "Keep it ready between gigs", "Turn off the switch about unused apps on the next screen",
+        remember(checks) { !KeepRunning.losesPermissions(context) }, "Open") { KeepRunning.openAppSettings(context) }
+    KeepRunningSteps()
+}
+
+/** The phone maker's own battery switches, as steps: Android gives apps no way to ask for those. */
+@Composable
+internal fun KeepRunningSteps() {
     val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
     val steps = BatteryGuide.stepsFor(Build.MANUFACTURER)
     Why(if (steps.size > 2) "Extra steps for $maker phones" else "More battery tips", steps)
@@ -376,9 +385,6 @@ private fun askMissing(context: Context, permissions: List<String>, launch: (Arr
     val missing = permissions.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
     if (missing.isNotEmpty()) launch(missing.toTypedArray())
 }
-
-private fun batteryUnrestricted(context: Context): Boolean =
-    context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
 
 @Composable
 private fun ReportsStep(monitoring: Boolean, onMonitoring: (Boolean) -> Unit, improve: Boolean, onImprove: (Boolean) -> Unit) {
@@ -505,8 +511,8 @@ private fun CrewStep(onScanTogether: () -> Unit) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     StepTitle("Add your crew before the gig", "Find and Help only work with friends. Send your link now, while you have signal.")
     // A friend's invite, copied on the invite page before installing, is one tap away.
-    PillButton("Got an invite link? Paste it", primary = false) { pasteInvite(context) }
-    PillButton("Send invite link", primary = true) { scope.launch { shareMyInvite(context) } }
-    PillButton("We're together, scan codes", primary = false, onClick = onScanTogether)
+    PillButton("Got an invite link? Paste it", primary = false, icon = Icons.Outlined.ContentPaste) { pasteInvite(context) }
+    PillButton("Send invite link", primary = true, icon = Icons.Outlined.Share) { scope.launch { shareMyInvite(context) } }
+    PillButton("We're together, scan codes", primary = false, icon = Icons.Outlined.QrCodeScanner, onClick = onScanTogether)
     Text("Or tap Start MoshGrid and add friends later from People.", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

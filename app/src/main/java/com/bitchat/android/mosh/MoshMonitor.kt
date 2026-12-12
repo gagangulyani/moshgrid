@@ -34,7 +34,8 @@ object MoshMonitor {
     }
 
     fun event(context: Context, name: String, count: Int = 1, e: Throwable? = null) {
-        fieldLog(context).event(name, count)
+        // A full phone must never stop what is being logged (Alert repeats run in the same loop).
+        runCatching { fieldLog(context).event(name, count) }
         Monitoring.breadcrumb(name, count)
         if (isFailure(name)) Monitoring.failure(name, e)
     }

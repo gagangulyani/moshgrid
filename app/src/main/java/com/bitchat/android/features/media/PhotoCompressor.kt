@@ -27,12 +27,12 @@ object PhotoCompressor {
     }
 
     /** First (side, quality) whose encoded size fits; the smallest settings when none does. */
-    fun chooseScaleAndQuality(encode: (maxSide: Int, quality: Int) -> Int): Pair<Int, Int> {
-        for (side in SIDES) for (q in QUALITIES) if (encode(side, q) <= MAX_BYTES) return side to q
-        return SIDES.last() to QUALITIES.last()
+    fun chooseScaleAndQuality(sides: List<Int> = SIDES, maxBytes: Int = MAX_BYTES, encode: (maxSide: Int, quality: Int) -> Int): Pair<Int, Int> {
+        for (side in sides) for (q in QUALITIES) if (encode(side, q) <= maxBytes) return side to q
+        return sides.last() to QUALITIES.last()
     }
 
-    fun compress(src: Bitmap, exifOrientation: Int): ByteArray {
+    fun compress(src: Bitmap, exifOrientation: Int, sides: List<Int> = SIDES, maxBytes: Int = MAX_BYTES): ByteArray {
         val upright = rotate(src, exifOrientation)
         val scaled = HashMap<Int, Bitmap>()
         val encoded = HashMap<Pair<Int, Int>, ByteArray>()
@@ -43,7 +43,7 @@ object PhotoCompressor {
         fun encode(side: Int, q: Int) = encoded.getOrPut(side to q) {
             ByteArrayOutputStream().also { bitmapFor(side).compress(webp(), q, it) }.toByteArray()
         }
-        val choice = chooseScaleAndQuality { side, q -> encode(side, q).size }
+        val choice = chooseScaleAndQuality(sides, maxBytes) { side, q -> encode(side, q).size }
         return encode(choice.first, choice.second)
     }
 

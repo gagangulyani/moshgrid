@@ -105,6 +105,29 @@ class InviteTest {
         assertFalse(d.currentToken().first.contentEquals(t3))
     }
 
+    @Test fun a_link_renews_itself_and_the_one_already_sent_still_works() {
+        val b = book()
+        val (sent, _) = b.currentToken()
+        now += 2 * 24 * 60 * 60_000L
+        val (next, exp) = b.currentToken()
+        assertFalse(next.contentEquals(sent))
+        assertTrue(exp * 1000 - now >= InviteBook.MIN_LEFT_MS)                           // what the app promises
+        assertTrue(b.onRequest(priyaNostr, request(sent), me) { false })                 // sent two days ago
+        now += 5 * 24 * 60 * 60_000L + 1_000
+        assertFalse(b.onRequest(key('9'), request(sent, noise = key('8'), nostr = key('9')), me) { false }) // ran out
+    }
+
+    @Test fun making_a_new_link_stops_every_earlier_one() {
+        val b = book()
+        val (first, _) = b.currentToken()
+        now += 2 * 24 * 60 * 60_000L
+        val (second, _) = b.currentToken()
+        val (third, _) = b.newToken()
+        assertFalse(b.onRequest(priyaNostr, request(first), me) { false })
+        assertFalse(b.onRequest(priyaNostr, request(second), me) { false })
+        assertTrue(b.onRequest(priyaNostr, request(third), me) { false })
+    }
+
     @Test fun too_many_requests_are_refused() {
         val b = book()
         val (t, _) = b.currentToken()
