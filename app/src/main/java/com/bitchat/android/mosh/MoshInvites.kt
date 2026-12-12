@@ -65,6 +65,13 @@ object MoshInvites {
     fun init(securePrefs: SharedPreferences) {
         if (book != null) return
         val rng = java.security.SecureRandom()
+        this.securePrefs = securePrefs
+        securePrefs.getString(OPENED_KEY, null)?.let { kept -> InviteLink.parse(kept.drop(1))?.let { openedFromClipboard = kept.startsWith("c"); _opened.value = it } }
+        names = NameBook(object : NameBook.Store {
+            override fun read(key: String): String? = securePrefs.getString("mosh_name_$key", null)
+            override fun write(key: String, value: String?) { securePrefs.edit().putString("mosh_name_$key", value).apply() }
+            override fun clear() { securePrefs.edit().apply { securePrefs.all.keys.filter { it.startsWith("mosh_name_") }.forEach { remove(it) } }.apply() }
+        }, System::currentTimeMillis)
         book = InviteBook(System::currentTimeMillis, { n -> ByteArray(n).also { rng.nextBytes(it) } }, PrefsInvites(securePrefs))
     }
 
@@ -73,7 +80,7 @@ object MoshInvites {
      * A short link is looked up on MoshGrid's relay first; the dialog opens when it arrives.
      */
     fun open(context: Context, text: String, fromClipboard: Boolean = false): Boolean {
-        InviteLink.parse(text.trim())?.let { openedFromClipboard = fromClipboard; _opened.value = it; return true }
+        InviteLink.parse(text.trim())?.let { show(it, fromClipboard); return true }
         val code = ShortLinks.parse(text.trim()) ?: return false
         openedFromClipboard = fromClipboard
         resolveShort(context.applicationContext, code)
@@ -103,7 +110,7 @@ object MoshInvites {
             lookingUp.set(false)
             val link = ShortLinks.pick(got.toList(), code, System.currentTimeMillis() / 1000)
             when {
-                link != null -> { pending?.done(code); _opened.value = link }
+                link != null -> { pending?.done(code); show(link, openedFromClipboard) }
                 // Nothing came back: no signal, or the relay isn't connected yet. Keep it and try again when it is.
                 got.isEmpty() && mgr.getRelayStatuses().none { it.isConnected && it.url == com.bitchat.android.nostr.DefaultNostrRelays.own() } -> {
                     pending?.keep(code)
@@ -120,8 +127,48 @@ object MoshInvites {
 
     private const val SHORT_LOOKUP_MS = 4_000L
     private const val PENDING_KEY = "mosh_pending_short_invite"
+    private const val OPENED_KEY = "mosh_opened_invite"
+    @Volatile private var securePrefs: SharedPreferences? = null
 
-    fun dismissOpened() { _opened.value = null; openedFromClipboard = false }
+    /** An opened invite is kept until it is sent or closed, so it outlives Android ending MoshGrid in the middle of setup. */
+    private fun show(link: InviteLink, fromClipboard: Boolean) {
+        openedFromClipboard = fromClipboard
+        _opened.value = link
+        securePrefs?.edit()?.putString(OPENED_KEY, (if (fromClipboard) "c" else "l") + link.url())?.apply()
+    }
+
+    private fun closed() {
+        _opened.value = null; openedFromClipboard = false
+        securePrefs?.edit()?.remove(OPENED_KEY)?.apply()
+    }
+
+    @Volatile private var names: NameBook? = null
+
+    /** My name changed: tell friends, each until it went out once. Only the name; they keep everything else. */
+    private fun shareName(context: Context) {
+        val n = names ?: return
+        val mine = myName(context)
+        val friends = MoshRuntime.mutualFriends()
+        val due = n.due(mine, friends.map { it.noiseKeyHex }).toSet()
+        if (due.isEmpty()) return
+        val me = VerificationService.myNoiseKeyHex() ?: return
+        val myNostr = NostrIdentityBridge.getCurrentNostrIdentity(context)?.publicKeyHex?.lowercase() ?: return
+        val p = FriendInvite(FriendInvite.ADDED, FriendInvite.NO_TOKEN, me, myNostr, mine, System.currentTimeMillis())
+        friends.filter { it.noiseKeyHex in due }.forEach { f ->
+            if (MoshRuntime.sender.send(p, f.peerID) in setOf(MoshRoute.MESH, MoshRoute.MESH_AND_NOSTR, MoshRoute.NOSTR)) n.told(f.noiseKeyHex, mine)
+        }
+    }
+
+    /** A friend's new name, from a note proven to be theirs. */
+    private fun takeName(context: Context, p: FriendInvite) {
+        val name = p.name.trim()
+        if (name.isEmpty() || !isFriendKey(p.noiseKeyHex) || names?.isNewer(p.noiseKeyHex, p.madeAtMs()) != true) return
+        val key = ContactIdentityResolver.bytesFromHex(p.noiseKeyHex) ?: return
+        FavoritesPersistenceService.initialize(context.applicationContext)
+        FavoritesPersistenceService.shared.updateFavoriteStatus(key, name.take(32), true)
+    }
+
+    fun dismissOpened() = closed()
 
     /** My link. Needs the Keystore, so call it off the main thread. Null until my keys are ready. */
     fun myLink(context: Context, fresh: Boolean = false): InviteLink? {
@@ -145,7 +192,7 @@ object MoshInvites {
         val p = FriendInvite(FriendInvite.REQUEST, link.token, me, myNostr, myName(context), sent.sentAtMs)
         befriend(context, link.noiseKeyHex, link.nostrPubHex, link.name, theyAddedUs = false)
         val ok = NostrTransport.getInstance(context).sendMoshPayload(MoshCodec.encode(p), link.noiseKeyHex, link.nostrPubHex)
-        _opened.value = null
+        closed()
         return if (ok) SendResult.Sent else SendResult.NotReady
     }
 
@@ -184,6 +231,8 @@ object MoshInvites {
                     fillBlankName(context, p.noiseKeyHex, p.name)
                 }
             }
+            // 1.8.1: a friend changed their name. Signed by the internet key I hold for them. Older versions ignore it.
+            FriendInvite.ADDED -> if (p.nostrPubHex == sender && savedNostr(context, p.noiseKeyHex) == sender) takeName(context, p)
             FriendInvite.ACCEPT -> {
                 val match = b.onAccept(sender, p) ?: return
                 befriend(context, match.link.noiseKeyHex, match.link.nostrPubHex, p.name.trim(), theyAddedUs = true)
@@ -220,7 +269,7 @@ object MoshInvites {
     }
 
     /** I removed this person: my request to them ends too. */
-    fun onRemoved(noiseKeyHex: String) { book?.cancelSent(noiseKeyHex) }
+    fun onRemoved(noiseKeyHex: String) { book?.cancelSent(noiseKeyHex); names?.forget(noiseKeyHex) }
 
     /** I blocked this person: as [onRemoved], their requests go, and the link they may hold stops working. */
     fun onBlocked(noiseKeyHex: String) {
@@ -271,7 +320,10 @@ object MoshInvites {
         if (com.bitchat.android.services.BlockList.isBlocked(context, sessionNoiseKeyHex)) return
         if (p.kind != FriendInvite.ADDED) return // link requests and accepts travel over the internet only
         // Already added back before their name arrived: the stored name is blank, so fill it in (key proven by the session).
-        if (p.noiseKeyHex.equals(sessionNoiseKeyHex, ignoreCase = true)) fillBlankName(context, p.noiseKeyHex, p.name)
+        if (p.noiseKeyHex.equals(sessionNoiseKeyHex, ignoreCase = true)) {
+            fillBlankName(context, p.noiseKeyHex, p.name)
+            takeName(context, p)
+        }
         val before = requestFrom(p.noiseKeyHex)?.name
         val isNew = b.onAdded(p, sessionNoiseKeyHex.lowercase(), VerificationService.myNoiseKeyHex(), ::isFriendKey)
         val name = requestFrom(p.noiseKeyHex)?.name ?: return
@@ -336,6 +388,7 @@ object MoshInvites {
         val b = book ?: return
         if (!MoshRuntime.isInitialised) return
         dropAnswered(context)
+        shareName(context)
         // People I added in person who haven't added me back: remind them while we're on Bluetooth together.
         if (MoshRuntime.prefs.bluetooth) MoshRuntime.friends.friends().filter { it.status == FriendStatus.WAITING_FOR_THEM }.forEach { f ->
             if (b.addedDue(f.noiseKeyHex) && MeshServiceHolder.getUnifiedOrCreate(context.applicationContext).getPeerInfo(f.peerID)?.isConnected == true) {
@@ -373,7 +426,7 @@ object MoshInvites {
         if (requests.value.isEmpty()) cancelNotification(context)
     }
 
-    fun wipe() { book?.wipe(); pending?.clear(); _opened.value = null; openedFromClipboard = false }
+    fun wipe() { book?.wipe(); pending?.clear(); closed(); names?.wipe() }
 
     /** Same records as a QR scan: favourite, verified fingerprint, their Nostr key. */
     private fun befriend(context: Context, noiseKeyHex: String, nostrPubHex: String, name: String, theyAddedUs: Boolean) {

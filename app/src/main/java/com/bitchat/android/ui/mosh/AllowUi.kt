@@ -70,15 +70,21 @@ internal fun rememberAllow(onAnswer: () -> Unit = {}): (List<String>) -> Unit {
     val context = LocalContext.current
     var askedAt by remember { mutableLongStateOf(0L) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
-        if (answers.isNotEmpty() && answers.values.none { it } && SystemClock.elapsedRealtime() - askedAt < NO_DIALOG_MS)
+        if (stillMissing(answers) && SystemClock.elapsedRealtime() - askedAt < NO_DIALOG_MS)
             KeepRunning.openAppSettings(context)
         onAnswer()
     }
     return { wanted -> if (wanted.isNotEmpty()) { askedAt = SystemClock.elapsedRealtime(); launcher.launch(wanted.toTypedArray()) } }
 }
 
-/** Nobody answers a question faster than this. */
-private const val NO_DIALOG_MS = 400L
+/** Something asked for is still refused. The approximate place doesn't count as a yes to the precise one. */
+internal fun stillMissing(answers: Map<String, Boolean>): Boolean {
+    val goal = if (android.Manifest.permission.ACCESS_FINE_LOCATION in answers) answers - android.Manifest.permission.ACCESS_COARSE_LOCATION else answers
+    return goal.isNotEmpty() && goal.values.none { it }
+}
+
+/** Nobody answers a question faster than this; slow phones need most of it to say no by themselves. */
+private const val NO_DIALOG_MS = 600L
 
 /** One permission in setup: what it is for, and Allow until it is on. */
 @Composable

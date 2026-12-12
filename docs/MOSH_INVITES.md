@@ -116,3 +116,10 @@ about 40 bits. The code stays after `#`, so the website never sees it.
   Two different invites under one code (someone squatting it) means the link is refused. Nothing back means
   "expired or no signal". Then it continues exactly as a long link (same token, same Accept step).
 - Life: 4 days (the relay deletes older events). Tests: `ShortLinksTest`.
+
+## A changed name (1.8.1)
+
+Changing your name in You tells each friend once, as `FRIEND_INVITE` kind 2 (added) with the new name, over Bluetooth or
+the internet, encrypted like a message. It is taken only from someone who is already a friend, over their own Bluetooth
+session or signed by the internet key held for them, and only when it is newer than the last one. Versions before 1.8.1
+ignore it and keep the old name. Group member lists keep the name you had when you joined.

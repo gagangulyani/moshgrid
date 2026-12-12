@@ -61,7 +61,7 @@ object Notices {
         // One banner for what Android was not allowed, naming what breaks. The phone's own switches are another matter.
         if (!f.bluetoothAllowed || !f.locationAllowed) add(when {
             f.locationAllowed -> Notice(Id.NOT_ALLOWED, "Bluetooth isn't allowed", "Friends nearby can't reach you without signal.", Level.WARN, "Allow")
-            f.bluetoothAllowed -> Notice(Id.NOT_ALLOWED, "Precise location isn't allowed", "Friends can't find you, and an Alert can't say where you are.", Level.WARN, "Allow")
+            f.bluetoothAllowed -> Notice(Id.NOT_ALLOWED, "Precise location isn't allowed", "Android needs it for Bluetooth too. Until then nothing works without signal, and friends can't find you.", Level.WARN, "Allow")
             else -> Notice(Id.NOT_ALLOWED, "Bluetooth and location aren't allowed", "Friends can't find you, and can't reach you without signal.", Level.WARN, "Allow")
         })
         if (!f.bluetoothOn && f.bluetoothAllowed) add(Notice(Id.BLUETOOTH_OFF, "Bluetooth is off", "Friends nearby can't reach you, or you them.", Level.WARN, "Turn on"))

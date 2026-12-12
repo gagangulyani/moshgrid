@@ -188,8 +188,10 @@ internal fun LocationPage(onFriend: (String) -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var share by remember { mutableStateOf(prefs.shareLocation) }
-    val friends = remember { MoshRuntime.mutualFriends() }
-    val paused = remember { prefs.pausedFriends }
+    var friends by remember { mutableStateOf(MoshRuntime.mutualFriends()) }
+    var paused by remember { mutableStateOf(prefs.pausedFriends) }
+    // A friend's profile opens over this page and can change both.
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1_000); friends = MoshRuntime.mutualFriends(); paused = prefs.pausedFriends } }
     val off = friends.filter { it.peerID in paused }
     val returns = rememberReturns()
     var answers by remember { mutableIntStateOf(0) }

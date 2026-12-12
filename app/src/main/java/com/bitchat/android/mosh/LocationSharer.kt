@@ -26,6 +26,9 @@ class LocationSharer(private val context: Context) : LocationListener {
     private val motion = sensors?.getDefaultSensor(android.hardware.Sensor.TYPE_SIGNIFICANT_MOTION)
     private val cadence = LocationCadence(motionSensor = motion != null, startedAtMs = System.currentTimeMillis())
     private var intervalMs = 0L
+    /** Android keeps the accuracy that was allowed when updates were asked for, so a later yes to precise needs a new request. */
+    private var askedPrecise = false
+    private fun precise() = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
     private val motionListener = object : android.hardware.TriggerEventListener() {
         override fun onTrigger(event: android.hardware.TriggerEvent?) {
             cadence.onMotion(System.currentTimeMillis())
@@ -46,7 +49,7 @@ class LocationSharer(private val context: Context) : LocationListener {
     fun retune() {
         if (!running) return
         val want = wantedIntervalMs()
-        if (want == intervalMs) return
+        if (want == intervalMs && askedPrecise == precise()) return
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
         try {
             lm.removeUpdates(this)
@@ -62,6 +65,7 @@ class LocationSharer(private val context: Context) : LocationListener {
             }
         }
         intervalMs = every
+        askedPrecise = precise()
     }
 
     /** Safe to call again and again: the ticker retries every minute until permission is granted, and retunes. */

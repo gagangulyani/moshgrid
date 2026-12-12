@@ -278,9 +278,9 @@ private fun AllowStep() {
     // Wi-Fi to phones nearby is in Android's same "Nearby devices" question, so it is asked along with Bluetooth.
     val nearby = remember { Allowed.BLUETOOTH + com.bitchat.android.onboarding.PermissionManager(context).nearbyWifi() }
     Text("Let friends reach you", fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
-    AllowCard(Icons.Outlined.Bluetooth, "Bluetooth", "Reaches friends nearby without signal.", bluetooth) { allow(nearby) }
+    AllowCard(Icons.Outlined.Bluetooth, "Bluetooth", if (bluetooth && !location) "Reaches friends nearby without signal, once Location is allowed too." else "Reaches friends nearby without signal.", bluetooth) { allow(nearby) }
     AllowCard(Icons.Outlined.LocationOn, "Location",
-        if (rough) "You allowed an approximate place. Finding each other needs the precise one."
+        if (rough) "You allowed an approximate place. Bluetooth and finding each other need the precise one."
         else "Friends you add see where you are, even when MoshGrid is closed. An Alert shares it even if sharing is off.", location) { allow(Allowed.LOCATION) }
     AllowCard(Icons.Outlined.NotificationsActive, "Notifications", "Messages, rings and Alerts from friends.", notifications) { allow(Allowed.NOTIFICATIONS) }
     Text("You can say no and change it later. MoshGrid still opens.", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

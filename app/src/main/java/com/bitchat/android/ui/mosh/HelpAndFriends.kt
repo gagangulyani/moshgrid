@@ -105,17 +105,19 @@ fun HelpScreen(onClose: () -> Unit) {
         AlertBeforePage(friends, alertPlace(locationOn, fix?.let { System.currentTimeMillis() - it.takenAtMs }), locationOn,
             left.takeIf { holding }, { ring.value }, onHold = { holding = it }, onLocation = { openLocationSettings(context) }, onClose = onClose,
             internetOnly = internetOnly, onInternetOnly = {
-                if (internetOnly == NOT_ALLOWED_LINE) allow(com.bitchat.android.mosh.Allowed.BLUETOOTH)
+                if (internetOnly == NOT_ALLOWED_LINE) allow(com.bitchat.android.mosh.Allowed.BLUETOOTH + com.bitchat.android.mosh.Allowed.LOCATION)
+                else if (internetOnly == NO_PRECISE_LINE) allow(com.bitchat.android.mosh.Allowed.LOCATION)
                 else openSettingFor(context, com.bitchat.android.mosh.Notices.Id.BLUETOOTH_OFF)
             })
     }
 }
 
 private const val NOT_ALLOWED_LINE = "Bluetooth isn't allowed"
+private const val NO_PRECISE_LINE = "Bluetooth needs precise location"
 
 /** Why an alert can't go to friends nearby without internet; null when Bluetooth works, or the person turned it off in MoshGrid. */
 private fun bluetoothProblem(context: android.content.Context): String? = phoneFacts(context).let {
-    if (!it.bluetoothAllowed) NOT_ALLOWED_LINE else if (!it.bluetoothOn) "Bluetooth is off" else null
+    if (!it.bluetoothAllowed) NOT_ALLOWED_LINE else if (!it.locationAllowed) NO_PRECISE_LINE else if (!it.bluetoothOn) "Bluetooth is off" else null
 }
 
 /** Is the phone's Location on, and may MoshGrid use it? */

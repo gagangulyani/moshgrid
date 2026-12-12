@@ -98,6 +98,8 @@ object MoshSocials {
     private val _shareRequests = MutableStateFlow(0L)
     val shareRequests: StateFlow<Long> = _shareRequests.asStateFlow()
     fun requestShare() { _shareRequests.value = System.nanoTime() }
+    /** Opened: a later start of the screen must not jump there again. */
+    fun shareTaken() { _shareRequests.value = 0L }
 
     fun wipe(context: Context) {
         of(context).wipe()

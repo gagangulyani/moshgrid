@@ -1672,6 +1672,7 @@ class ChatViewModel(
         Log.w(TAG, "🚨 PANIC MODE ACTIVATED - Clearing all sensitive data")
         // MoshGrid state first, while friends can still receive the final Help cancel.
         val hadAlert = runCatching { com.bitchat.android.mosh.MoshRuntime.help.activeAlertId != null }.getOrDefault(false)
+        state.setNickname("")   // setup opens with the wipe and must not offer the old name
         val moshWiped = try {
             com.bitchat.android.mosh.MoshRuntime.wipe(getApplication()); true
         } catch (_: Exception) { false }

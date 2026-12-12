@@ -377,6 +377,8 @@ class MainActivity : OrientationAwareActivity() {
                     onBackPressedDispatcher.addCallback(this@MainActivity, backCallback)
                     onDispose { backCallback.remove() }
                 }
+                // Setup is about to open by itself: a first copy of it here would lose what was typed.
+                if (onboardingState != OnboardingState.COMPLETE && !com.bitchat.android.mosh.MoshRuntime.prefs.onboardingDone) return
                 // MoshGrid: setup checklist on first run, then Chats / Find / Friends / Settings + Help.
                 com.bitchat.android.ui.mosh.MoshShell(
                     chatViewModel = chatViewModel,
@@ -500,9 +502,14 @@ class MainActivity : OrientationAwareActivity() {
     /**
      * Handle Bluetooth enabled callback
      */
+    /** MoshGrid's own setup or the app is open: a radio switched on or off must not restart start-up under it. */
+    private fun inMoshGrid(): Boolean = !com.bitchat.android.mosh.MoshFeatures.BLOCK_ON_RADIO_OFF &&
+        mainViewModel.onboardingState.value.let { it == OnboardingState.COMPLETE || it == OnboardingState.PERMISSION_EXPLANATION }
+
     private fun handleBluetoothEnabled() {
         mainViewModel.updateBluetoothLoading(false)
         mainViewModel.updateBluetoothStatus(BluetoothStatus.ENABLED)
+        if (inMoshGrid()) return
         checkLocationAndProceed()
     }
 
@@ -554,6 +561,7 @@ class MainActivity : OrientationAwareActivity() {
         mainViewModel.updateLocationStatus(LocationStatus.ENABLED)
         // Ensure Wi-Fi Aware starts now that location is enabled
         com.bitchat.android.wifiaware.WifiAwareController.startIfPossible()
+        if (inMoshGrid()) return
         checkBatteryOptimizationAndProceed()
     }
 
@@ -565,8 +573,7 @@ class MainActivity : OrientationAwareActivity() {
         mainViewModel.updateLocationLoading(false)
         mainViewModel.updateLocationStatus(locationStatusManager.checkLocationStatus())
         // MoshGrid: never pull a running app (perhaps on the Help screen) back to a setup screen.
-        if (!com.bitchat.android.mosh.MoshFeatures.BLOCK_ON_RADIO_OFF &&
-            mainViewModel.onboardingState.value == OnboardingState.COMPLETE) return
+        if (inMoshGrid()) return
 
         when {
             mainViewModel.locationStatus.value == LocationStatus.NOT_AVAILABLE -> {
@@ -589,8 +596,7 @@ class MainActivity : OrientationAwareActivity() {
         mainViewModel.updateBluetoothLoading(false)
         mainViewModel.updateBluetoothStatus(bluetoothStatusManager.checkBluetoothStatus())
         // MoshGrid: never pull a running app (perhaps on the Help screen) back to a setup screen.
-        if (!com.bitchat.android.mosh.MoshFeatures.BLOCK_ON_RADIO_OFF &&
-            mainViewModel.onboardingState.value == OnboardingState.COMPLETE) return
+        if (inMoshGrid()) return
 
         when {
             mainViewModel.bluetoothStatus.value == BluetoothStatus.NOT_SUPPORTED -> {
@@ -867,6 +873,8 @@ class MainActivity : OrientationAwareActivity() {
             shouldOpenPrivateChat -> {
                 val peerID = intent.getStringExtra(com.bitchat.android.ui.NotificationManager.EXTRA_PEER_ID)
                 
+                // Taken once: starting up again must not bring back a chat closed since.
+                intent.removeExtra(com.bitchat.android.ui.NotificationManager.EXTRA_OPEN_PRIVATE_CHAT)
                 if (peerID != null) {
                     Log.d("MainActivity", "Opening private chat from notification")
                     
