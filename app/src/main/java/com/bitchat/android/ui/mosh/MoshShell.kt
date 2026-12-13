@@ -86,7 +86,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         val lastSeen = prefs.getString("seen", null) ?: if (updated) "older" else null
         if (com.bitchat.android.mosh.Changes.showAfterUpdate(lastSeen, current))
             whatsNew = com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(shellContext), current)
-        prefs.edit().putString("seen", com.bitchat.android.mosh.Changes.plain(current)).apply()
+        // With something to show, "seen" waits for its OK: an alert can hold it back past a restart.
+        if (whatsNew == null) prefs.edit().putString("seen", com.bitchat.android.mosh.Changes.plain(current)).apply()
     }
     // Everything drawn over the tabs. Whatever asks for a tab from outside must close all of it, or the tab stays hidden.
     val closeOverlays = {
@@ -114,6 +115,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     val findView = remember { mutableStateOf(FindView.COMPASS) }
     // Bumped whenever a banner asks Find to open on someone, so Find refocuses even if already open.
     var findRequest by remember { mutableStateOf(0) }
+    var findAgain by remember { mutableStateOf(0) }
     LaunchedEffect(openFind) {
         if (openFind?.first == com.bitchat.android.mosh.HelpNotifier.OPEN_MY_ALERT) { closeAll(); showHelp = true }
         else if (openFind != null) { closeAll(); findFocus = openFind.first; tab = HomeTab.FIND }
@@ -248,7 +250,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             banners()
                             Box(Modifier.weight(1f)) {
                                 androidx.compose.runtime.key(openFind?.second, findRequest) {
-                                    FindScreen(focusPeerID = findFocus, focusMeeting = findMeeting, lastView = findView,
+                                    FindScreen(focusPeerID = findFocus, focusMeeting = findMeeting, tabAgain = findAgain, lastView = findView,
                                         helpOn = ownHelpOn, onHelp = { showHelp = true },
                                         onAddFriend = addFriend,
                                         onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) },
@@ -286,15 +288,20 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 MoshHomeNav(tab, friendsDot = if (ownHelpOn) MoshColors.Red else if (asking > 0) MoshColors.Amber else null,
                     friendsNote = if (ownHelpOn) "Your alert is on" else if (asking == 1) "1 request" else if (asking > 1) "$asking requests" else null) { t ->
                         // Find again, with someone's compass open: back to Find's first page.
-                        if (t == HomeTab.FIND && tab == HomeTab.FIND) findRequest++
+                        if (t == HomeTab.FIND && tab == HomeTab.FIND) findAgain++
                         findMeeting = false; findFocus = null; tab = t
                     }
             }
         }
     }
     // What's new and the battery page never cover an alert, mine or a friend's: they wait, and are back once it is over.
-    val alerting = help.isNotEmpty() || showHelp || ownHelpOn
-    if (!alerting) whatsNew?.let { v -> WhatsNewDialog(v) { whatsNew = null } }
+    // A friend's alert not heard for half an hour (their phone died) no longer holds them back.
+    val alerting = showHelp || ownHelpOn || remember(help, clockNow) { com.bitchat.android.mosh.MoshUpdater.alertLive() }
+    if (!alerting) whatsNew?.let { v -> WhatsNewDialog(v) {
+        whatsNew = null
+        shellContext.getSharedPreferences("moshgrid_whats_new", android.content.Context.MODE_PRIVATE).edit()
+            .putString("seen", com.bitchat.android.mosh.Changes.plain(appVersion(shellContext))).apply()
+    } }
     if (turnOffAsk) TurnOffDialog { turnOffAsk = false }
     // Once, when there is a friend whose Alert could need to wake this phone.
     val invite by com.bitchat.android.mosh.MoshInvites.opened.collectAsState()

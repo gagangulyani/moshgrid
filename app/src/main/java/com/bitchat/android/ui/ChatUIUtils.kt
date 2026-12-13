@@ -247,10 +247,7 @@ fun formatPlainBody(content: String, palette: BitchatPalette, contentColor: Colo
 }
 
 /**
- * Build a system / background-action line, e.g. `// Tor started. Routing all chats… 11:09:56`.
- *
- * The `//` prefix reads as machine narration in a monospace context and is far quieter than
- * the previous `* italic asterisk *` treatment, which competed with real messages.
+ * Build a system / background-action line, e.g. `Tor started. Routing all chats… 11:09:56`, small and grey.
  */
 fun formatSystemMessage(
     message: BitchatMessage,

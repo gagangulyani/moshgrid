@@ -805,7 +805,7 @@ private fun SpamVerdict.debugLabel(): String = when (this) {
     }
 
     if (message.sender == "system") {
-        // Background narration: `// Tor started. Routing all chats…`
+        // Background narration: `Tor started. Routing all chats…`
         val annotatedText = remember(message, colorScheme.onSurface) {
             formatSystemMessage(
                 message = message,

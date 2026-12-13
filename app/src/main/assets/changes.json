@@ -2,7 +2,7 @@
  "versions": [
   {
    "version": "1.8.1",
-   "date": "2026-12-12",
+   "date": "2026-12-13",
    "highlights": [
     "Five tabs with Find in the middle, and simpler pages everywhere",
     "Alerts tell you whose phone has them and who is on the way",
@@ -40,7 +40,10 @@
     "When more than one friend needs help, one page lists them, each with the way to them, Find, or Message when no place came. Help is on a group's compass too, and Alert your friends is in the chat menu.",
     "Fixes a friend's Alert or a request staying hidden behind a chat that was open, and setup starting over when you switched Location or Bluetooth on or off.",
     "Bluetooth also needs the precise location on Android. MoshGrid now says so, instead of showing Bluetooth as ready.",
-    "Fixes Stop finding being hard to read on a friend's bright colour."
+    "Fixes Stop finding being hard to read on a friend's bright colour.",
+    "An alert, yours or a friend's, always shows first: What's new and the battery page wait until it is over.",
+    "Find uses less battery: it no longer redraws while your phone lies still.",
+    "A friend has the same colour on every page, and pages fit better on small phones with large text."
    ]
   },
   {

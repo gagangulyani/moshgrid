@@ -165,6 +165,8 @@ internal fun FindScreen(
     onOfflineMaps: () -> Unit = {},
     helpOn: Boolean = false,
     onHelp: (() -> Unit)? = null,
+    /** Goes up when the Find tab is tapped while Find is open: closes someone's compass, keeps the map and the list as they are. */
+    tabAgain: Int = 0,
     /** The view Find was left on: coming back from a chat must not turn the map into the compass. */
     lastView: androidx.compose.runtime.MutableState<FindView> = remember { mutableStateOf(FindView.COMPASS) },
 ) {
@@ -180,6 +182,8 @@ internal fun FindScreen(
     val lastHeard by MoshRuntime.store.lastHeardMs.collectAsState()
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     var selected by remember { mutableStateOf(if (focusMeeting) MEETING else focusPeerID) }
+    val openedAt = remember { tabAgain }
+    LaunchedEffect(tabAgain) { if (tabAgain != openedAt) selected = null }
     var view by lastView
     // Who is picked on the map. Kept here, so opening the compass and going back returns to them on the map.
     var mapPick by remember { mutableStateOf<String?>(null) }
