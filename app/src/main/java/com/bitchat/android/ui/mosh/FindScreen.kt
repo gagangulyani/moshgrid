@@ -1599,7 +1599,8 @@ internal fun rememberHeadingState(): androidx.compose.runtime.State<Compass> {
             if (h == null) { compass = compass.copy(headingDeg = null); return }
             val x = Math.cos(Math.toRadians(h)); val y = Math.sin(Math.toRadians(h))
             if (!smoothed) { sx = x; sy = y; smoothed = true } else { sx += 0.25 * (x - sx); sy += 0.25 * (y - sy) }
-            compass = Compass((Math.toDegrees(Math.atan2(sy, sx)) + 360) % 360, available, calibrate, unreliable)
+            val next = Compass((Math.toDegrees(Math.atan2(sy, sx)) + 360) % 360, available, calibrate, unreliable)
+            if (worthShowing(compass, next)) compass = next
         }
         val listener = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
@@ -1636,6 +1637,13 @@ internal fun rememberHeadingState(): androidx.compose.runtime.State<Compass> {
     // Debug only (emulator tests): an emulator's compass can't be turned, so a test hook may sweep the heading.
     val demo = com.bitchat.android.mosh.CompassDemo.heading.collectAsState()
     return remember { androidx.compose.runtime.derivedStateOf { demo.value?.let { Compass(it, available = true, needsCalibration = false) } ?: sensed.value } }
+}
+
+/** A phone lying still wobbles by fractions of a degree: redrawing for that only costs battery. */
+internal fun worthShowing(shown: Compass, next: Compass): Boolean {
+    val a = shown.headingDeg; val b = next.headingDeg
+    if (a == null || b == null || shown.copy(headingDeg = b) != next) return shown != next
+    return Math.abs((b - a + 540) % 360 - 180) >= 1.0
 }
 
 /** The id of the dot nearest to a tap at ([x], [y]) (dp), if one is within [maxDp]. */

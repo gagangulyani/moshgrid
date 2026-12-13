@@ -746,7 +746,8 @@ class MessageHandler(private val myPeerID: String, private val appContext: andro
                     runCatching { com.bitchat.android.mosh.MoshInvites.sendAdded(appContext, fromPeerID) }
                         .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("friend_name_send_failed", it) }
                 }
-                val notice = com.bitchat.android.mosh.MoshNotices.friendChange(peerInfo.nickname, control.isFavorite, rel?.isFavorite == true) ?: return
+                val notice = com.bitchat.android.mosh.MoshNotices.friendChange(
+                    peerInfo.nickname.ifBlank { rel?.peerNickname?.takeUnless { it.equals("Unknown", ignoreCase = true) }.orEmpty() }, control.isFavorite, rel?.isFavorite == true) ?: return
                 val sys = com.bitchat.android.model.BitchatMessage(
                     sender = "system",
                     content = notice,

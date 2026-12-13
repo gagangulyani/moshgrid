@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -311,14 +312,15 @@ fun ChatsHome(
             }
             if (rows.isNotEmpty()) {
                 item {
-                    Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Slides sideways when larger text makes the four wider than the phone.
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("All", "Unread", "Close by", "Groups").forEachIndexed { i, label ->
                             val on = chip == i
                             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
                                 .background(if (on) cs.primary.copy(alpha = 0.16f) else cs.surface)
                                 .selectable(selected = on, role = Role.RadioButton) { chip = i }.padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center) {
-                                Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) cs.primary else cs.onSurfaceVariant)
+                                Text(label, fontSize = 14.sp, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold, color = if (on) cs.primary else cs.onSurfaceVariant)
                             }
                         }
                     }
