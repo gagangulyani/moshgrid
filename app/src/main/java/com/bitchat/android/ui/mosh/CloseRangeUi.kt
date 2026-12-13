@@ -87,8 +87,8 @@ internal fun rememberCloseRangeReading(peerID: String?): CloseRangeReading? {
     return reading
 }
 
-/** Text colour on the friend's colour (the "Next to you" screen). */
-internal fun onFriendColour(c: Color): Color = if (c.luminance() > 0.4f) Color(0xFF111111) else Color.White
+/** Text colour on the friend's colour (the "Next to you" screen): above 0.18 black reads better than white. */
+internal fun onFriendColour(c: Color): Color = if (c.luminance() > 0.18f) Color(0xFF111111) else Color.White
 
 /**
  * Close-range guidance for a friend inside GPS error, driven by their Bluetooth signal (research:

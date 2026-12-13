@@ -224,7 +224,7 @@ internal fun FindScreen(
     val nextToYou = rememberNextToYou(friends.filter { it.status == FriendStatus.FRIEND }.map { it.peerID })
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         MoshTitle("Find") {
-            if (onHelp != null) HelpButton(helpOn, Modifier.padding(end = 4.dp), onHelp)
+            if (onHelp != null) HelpButton(helpOn, Modifier.padding(end = 4.dp), onClick = onHelp)
             if (onMenu.isNotEmpty()) Box {
                 var open by remember { mutableStateOf(false) }
                 IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
@@ -1405,7 +1405,7 @@ private fun FindingView(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
-            if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
+            if (onHelp != null) HelpButton(helpOn, onColour = flood, onClick = onHelp)
         }
         val ringScope = androidx.compose.runtime.rememberCoroutineScope()
         val headInk = if (flood) androidx.compose.material3.LocalContentColor.current else soft

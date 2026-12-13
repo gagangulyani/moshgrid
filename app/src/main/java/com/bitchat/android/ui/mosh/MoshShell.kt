@@ -306,8 +306,10 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // Once, when there is a friend whose Alert could need to wake this phone.
     val invite by com.bitchat.android.mosh.MoshInvites.opened.collectAsState()
     var ready by remember { mutableStateOf(false) }
+    // Never over something someone is doing: typing in a chat, making a group, a friend's page.
+    val onATab = page == null && !newGroup && groupOpen == null && profileOpen == null && safetyFor == null && chatPeer == null
     LaunchedEffect(clockNow / 30_000, showHelp, invite) {
-        if (!prefs.readyAsked && !ready && !alerting && invite == null && whatsNew == null && MoshRuntime.mutualFriends().isNotEmpty()) {
+        if (!prefs.readyAsked && !ready && !alerting && onATab && invite == null && whatsNew == null && MoshRuntime.mutualFriends().isNotEmpty()) {
             if (com.bitchat.android.mosh.KeepRunning.unrestricted(context) && ringsOnSilent(context)) prefs.readyAsked = true else ready = true
         }
     }

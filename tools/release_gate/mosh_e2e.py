@@ -312,6 +312,15 @@ def prepare(r: Run):
     befriend(r)
 
 
+READY_PAGE = "So friends' Alerts reach your pocket"
+
+
+def close_ready_page(p: Phone):
+    p.launch(); p.tab("Chats")
+    if wait(lambda: READY_PAGE in p.texts(), 45, 3):
+        p.tap("Later"); time.sleep(1)
+
+
 def befriend(r: Run):
     r.a.hook("handshake", peer=r.b.peer_id)
     r.b.hook("handshake", peer=r.a.peer_id)
@@ -320,6 +329,8 @@ def befriend(r: Run):
     fb = r.b.hook("mosh_befriend", peer=r.a.peer_id, name=r.a.name, exchange_key="true").get("is_friend")
     r.check("friends both ways", fa and fb)
     time.sleep(10)
+    # The one-time battery page opens within half a minute of the first friend: close it here, not in a scenario's way.
+    both(r, close_ready_page)
 
 
 def both(r: Run, fn):
@@ -521,7 +532,7 @@ def sc_own_help_banner(r: Run):
 def sc_alert_over_ready_page(r: Run):
     """1.8.1: B has the one-time battery page open when A's alert comes in: the page steps aside, and is back after."""
     a, b = r.a, r.b
-    page = "So friends' Alerts reach your pocket"
+    page = READY_PAGE
     b.sh(f"am force-stop {PKG}")
     b.sh(f"run-as {PKG} sh -c \"sed -i '/ready_asked/d' shared_prefs/*.xml\"")
     b.launch()

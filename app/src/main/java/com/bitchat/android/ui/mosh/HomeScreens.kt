@@ -159,13 +159,14 @@ private fun RowScope.NavTab(label: String, on: ImageVector, off: ImageVector, se
 /**
  * Ask for help, in the top bar of Friends and Find (owner's pick B, 2026-12-12: a raised hand with the word, not "!",
  * which reads as an error). Opens the Alert page, where the 3 second hold sends it. Solid red while my alert is on.
+ * [onColour]: the page is painted in a friend's colour, where a red tint disappears: dark behind it instead.
  */
 @Composable
-fun HelpButton(helpOn: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val ink = if (helpOn) Color.White else MaterialTheme.colorScheme.error
+fun HelpButton(helpOn: Boolean, modifier: Modifier = Modifier, onColour: Boolean = false, onClick: () -> Unit) {
+    val ink = if (helpOn) Color.White else if (onColour) Color(0xFFFF8A80) else MaterialTheme.colorScheme.error
     Row(
         modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-            .background(if (helpOn) MoshColors.Red else MoshColors.Red.copy(alpha = 0.14f))
+            .background(if (helpOn) MoshColors.Red else if (onColour) Color(0xFF111111) else MoshColors.Red.copy(alpha = 0.14f))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = if (helpOn) "Help. Your alert to friends is on. Open it." else "Help. Alert your friends" }
             .padding(start = 13.dp, end = 16.dp),

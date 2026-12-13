@@ -60,15 +60,6 @@ def expect(p: Phone, text: str, retry=None):
     raise RuntimeError(f"expected '{text}' on screen: {p.texts()[:25]}")
 
 
-def tap_row_button(p: Phone, row: str, button: str):
-    """Tap [button] on the list row whose title is [row] (e.g. Find next to Ben)."""
-    nodes = p.nodes()
-    y = next((b[1] + b[3]) // 2 for t, b, _ in nodes if t == row or t.startswith(row + " "))
-    hit = min((b for t, b, _ in nodes if t == button), key=lambda b: abs((b[1] + b[3]) // 2 - y))
-    p.sh(f"input tap {(hit[0] + hit[2]) // 2} {(hit[1] + hit[3]) // 2}")
-    time.sleep(3)
-
-
 def prepare(a: Phone, b: Phone):
     subprocess.run([sys.executable, str(ROOT / "tools" / "release_gate" / "mosh_e2e.py"),
                     "--serial-a", a.serial, "--serial-b", b.serial, "--out", tempfile.mkdtemp(), "none"], check=True)
@@ -116,7 +107,7 @@ def hold(a, b): fresh(a, "Find"); a.tap("Help. Alert your friends"); expect(a, "
 def add_code(a, b): fresh(a, "Friends"); a.tap("Add a friend"); expect(a, "Share invite link")
 def chat_reply(a, b): fresh(a, "Chats"); a.tap("Ben"); expect(a, "On my way now")
 def close_range(a, b):
-    fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); tap_row_button(a, "Priya", "Find")
+    fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); a.tap("Priya")
     a.hook("close_demo", name="Priya", seconds="40"); expect(a, "Light up Priya's phone"); time.sleep(3)
 def flash(a, b):
     fresh(a, "Chats"); a.hook("flash_demo", name="Ben"); expect(a, "Hold it up high")
@@ -207,7 +198,7 @@ def run(a: Phone, b: Phone, only=None):
             a.hook("mosh_demo", lat=LAT, lon=LON, help="true", meeting="Big tree by the bar")
             for theme in ("dark", "light"):
                 a.hook("theme", value=theme); time.sleep(2)
-                fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); tap_row_button(a, "Priya", "Find")
+                fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); a.tap("Priya")
                 expect(a, "needs help")
                 record(a, "help_alert", theme, lambda: time.sleep(4), 5, Path(t))
     a.hook("theme", value="dark")
