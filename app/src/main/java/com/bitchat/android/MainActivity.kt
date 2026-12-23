@@ -98,6 +98,10 @@ class MainActivity : OrientationAwareActivity() {
         if (intent?.getBooleanExtra(com.bitchat.android.mosh.MoshInvites.EXTRA_OPEN_REQUESTS, false) == true) {
             openFriendsRequest.value = System.nanoTime()
         }
+        if (intent?.getBooleanExtra(com.bitchat.android.mosh.StopAlert.EXTRA_KEEP_ON, false) == true) {
+            intent.removeExtra(com.bitchat.android.mosh.StopAlert.EXTRA_KEEP_ON)
+            com.bitchat.android.mosh.StopAlert.openRequest.value = System.nanoTime()
+        }
         if (intent?.getBooleanExtra(com.bitchat.android.mosh.TurnOff.EXTRA_ASK_TURN_OFF, false) == true) {
             intent.removeExtra(com.bitchat.android.mosh.TurnOff.EXTRA_ASK_TURN_OFF)
             askTurnOffRequest.value = System.nanoTime()

@@ -37,6 +37,9 @@ object KeepOn {
 
     fun left(f: Facts): Int = rows(f).count { !done(it, f) }
 
+    /** People who set up before this step: asked once, at the next launch, if anything is left. */
+    fun askExisting(asked: Boolean, left: Int): Boolean = !asked && left > 0
+
     fun leftLine(n: Int): String = "$n left before you can go on"
 
     fun read(context: Context, confirmed: Set<Row>) = Facts(

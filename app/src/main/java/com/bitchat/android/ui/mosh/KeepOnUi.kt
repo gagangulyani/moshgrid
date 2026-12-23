@@ -99,11 +99,12 @@ private fun KeepOnCard(icon: ImageVector, title: String, why: String, done: Bool
                 IconBubble(if (done) Icons.Filled.Check else icon, if (done) cs.primary else cs.secondary)
                 Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 if (done) Text("Done", color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                else Button(onClick = onFix, modifier = Modifier.heightIn(min = 48.dp)) { Text("Fix", fontWeight = FontWeight.Bold) }
             }
             if (!done) {
                 Text(why, fontSize = 15.sp, color = cs.onSurfaceVariant)
-                if (tried) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Buttons under the text, so the title keeps the full width in a narrow dialog.
+                Button(onClick = onFix, modifier = Modifier.heightIn(min = 48.dp)) { Text("Fix", fontWeight = FontWeight.Bold) }
+                if (tried) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onDone != null) OutlinedButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) { Text(doneLabel, fontWeight = FontWeight.Bold) }
                     TextButton(onClick = onPass, modifier = Modifier.heightIn(min = 48.dp)) { Text(notHere) }
                 }
@@ -112,16 +113,17 @@ private fun KeepOnCard(icon: ImageVector, title: String, why: String, done: Bool
     }
 }
 
-/** From "MoshGrid was off": the same rows, in a dialog. */
+/** From "MoshGrid was off" ([stopped]), or once for people who set up before the step: the same rows, in a dialog. */
 @Composable
-internal fun KeepOnDialog(onClose: () -> Unit) {
+internal fun KeepOnDialog(stopped: Boolean = true, onClose: () -> Unit) {
     val (facts, confirm) = rememberKeepOn()
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Keep MoshGrid on in your pocket") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (KeepOn.left(facts) == 0) "Your phone stopped MoshGrid, so friends couldn't find you. Everything here is set; if it keeps happening, send a report from You."
+                if (!stopped) Text("Phones stop apps to save battery. If yours stops MoshGrid, friends can't find you and your Alerts don't go out.", fontSize = 15.sp)
+                else Text(if (KeepOn.left(facts) == 0) "Your phone stopped MoshGrid, so friends couldn't find you. Everything here is set; if it keeps happening, send a report from You."
                     else "Your phone stopped MoshGrid, so friends couldn't find you. These settings stop that.", fontSize = 15.sp)
                 KeepOnRows(facts, confirm)
             }

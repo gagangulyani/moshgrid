@@ -91,6 +91,16 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getLong("stop_seen", 0L)
         set(v) = prefs.edit().putLong("stop_seen", v).apply()
 
+    /** 1.8.2: the last stop (its last beat) told with a phone notification. */
+    var stopTold: Long
+        get() = prefs.getLong("stop_told", 0L)
+        set(v) = prefs.edit().putLong("stop_told", v).apply()
+
+    /** 1.8.2: the keep-running rows were shown once (in set-up, or at the first launch after updating). */
+    var keepOnAsked: Boolean
+        get() = prefs.getBoolean("keep_on_asked", false)
+        set(v) = prefs.edit().putBoolean("keep_on_asked", v).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()

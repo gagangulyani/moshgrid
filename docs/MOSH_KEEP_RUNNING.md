@@ -16,7 +16,8 @@ battery software can all stop it. MoshGrid makes stopping rare, restarts where A
    - Android's "Pause app activity if unused" is off.
    Android can read the first and the last. The maker switches it can't, so the person says when they're done. After
    tapping Fix, a row the phone doesn't offer can be passed ("My phone doesn't allow this", "I can't find it"),
-   which is logged as `keep_on_passed_<row>`. People who set up before 1.8.2 aren't sent back; they get the notices.
+   which is logged as `keep_on_passed_<row>`. People who set up before 1.8.2 see the same rows once, in a dialog at their
+   first launch after updating, if any row is left (`prefs.keepOnAsked`); "Later" closes it for good.
 3. **Restart check** (`mosh/Watchdog.kt`). An alarm every 15 minutes, also while the phone sleeps
    (`setAndAllowWhileIdle`; in Doze Android may space it out). It is armed at app start, boot and service start, and
    re-arms itself. It starts the service when set-up is done, MoshGrid isn't turned off, battery is Unrestricted and
@@ -31,6 +32,14 @@ battery software can all stop it. MoshGrid makes stopping rare, restarts where A
    or install after the last beat counts as a restart or update. Each stop is saved once
    (`diagnostics/last_stop`) so the 15-minute wake-ups don't report it again. Stops caused by battery saving, force
    stop or an unknown reason of 15 minutes or more show in the bell for a day. Tapping opens the same rows as set-up.
+5. **Phone notification about a stop** (`mosh/StopAlert.kt`), once per stop and only while MoshGrid isn't on screen,
+   so the person knows without opening the app:
+   - "MoshGrid was off for 2 h" when the service comes back by itself (posted from the service start). Tapping opens
+     the same rows.
+   - "MoshGrid is off" when the restart check finds the service down and can't start it (battery not Unrestricted).
+     Tapping starts the service from the notification, which Android allows from the background, location included.
+   Only right after the stop (within 10 minutes of it ending, or while it lasts), never hours later. Opening MoshGrid
+   clears it; the bell has the same stop.
 
 ### Not done yet
 - **Waking a phone from far away** with Google's push service (Firebase), so a friend's "Looking for you", Ring or

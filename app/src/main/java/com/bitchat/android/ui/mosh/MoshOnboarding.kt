@@ -110,6 +110,10 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
     val finish: () -> Unit = {
         onName(name.trim())
         prefs.onboardingDone = true
+        // They just went through the keep-running step: no second ask after set-up.
+        prefs.keepOnAsked = true
+        // The service may already run from a set-up step, before set-up counted as done: arm the 15-minute check now.
+        com.bitchat.android.mosh.Watchdog.arm(context.applicationContext)
         // Someone who just set up has nothing "new" to see: only people coming from an older version get What's new.
         context.getSharedPreferences("moshgrid_whats_new", Context.MODE_PRIVATE).edit()
             .putString("seen", com.bitchat.android.mosh.Changes.plain(com.bitchat.android.BuildConfig.VERSION_NAME)).apply()

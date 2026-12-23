@@ -139,6 +139,8 @@ class MeshForegroundService : Service() {
         super.onCreate()
         running = true
         com.bitchat.android.mosh.Watchdog.arm(applicationContext)
+        // Back after a stop, with nobody looking: say so once.
+        com.bitchat.android.mosh.StopAlert.maybeTell(applicationContext, com.bitchat.android.mosh.StopAlert.Kind.WAS_OFF)
         notificationManager = NotificationManagerCompat.from(this)
         peerAvailabilityNotifier = PeerAvailabilityNotifier(
             context = applicationContext,

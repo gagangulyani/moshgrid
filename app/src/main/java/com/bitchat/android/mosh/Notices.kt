@@ -88,7 +88,6 @@ object Notices {
 
     /** Long enough that friends will have looked for this phone. */
     const val STOP_MINUTES = 15L
-    private const val STOP_DAY_MS = 24 * 3_600_000L
 
     /**
      * 1.8.2: "MoshGrid was off for 2 h", once per stop, for a day. Only stops the phone's settings can prevent (battery,
@@ -96,11 +95,8 @@ object Notices {
      */
     private fun stopped(f: Facts): Notice? {
         val s = f.stop ?: return null
-        val worth = s.cause in setOf(com.bitchat.android.mosh.monitor.StopCause.BATTERY,
-            com.bitchat.android.mosh.monitor.StopCause.FORCE_STOPPED, com.bitchat.android.mosh.monitor.StopCause.UNKNOWN)
-        if (!worth || s.minutes < STOP_MINUTES || f.nowMs - s.lastBeatMs > STOP_DAY_MS) return null
-        val time = if (s.minutes < 60) "${s.minutes} min" else "${s.minutes / 60} h"
-        return Notice(Id.STOPPED, "MoshGrid was off for $time", "Friends couldn't find you then. Keep it on in your pocket.",
+        if (!StopAlert.worth(s, f.nowMs)) return null
+        return Notice(Id.STOPPED, "MoshGrid was off for ${StopAlert.duration(s.minutes)}", "Friends couldn't find you then. Keep it on in your pocket.",
             Level.WARN, "Fix", hideKeys = setOf("stop:${s.lastBeatMs}"))
     }
 

@@ -315,8 +315,23 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             if (com.bitchat.android.mosh.KeepRunning.unrestricted(context) && ringsOnSilent(context)) prefs.readyAsked = true else ready = true
         }
     }
+    // From the phone notice "MoshGrid was off": the same rows the bell opens.
+    val keepOnAsk by com.bitchat.android.mosh.StopAlert.openRequest.collectAsState()
+    LaunchedEffect(keepOnAsk) { if (keepOnAsk != null) { MoshRuntime.stopSeen(); showKeepOn = true; com.bitchat.android.mosh.StopAlert.openRequest.value = null } }
+    // Open: the bell says it, so the phone notice goes.
+    LaunchedEffect(Unit) { com.bitchat.android.mosh.StopAlert.clear(context) }
+    // People who set up before 1.8.2 never saw the keep-running step: once, when nothing else is in the way.
+    var keepOnOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(clockNow / 30_000, showHelp, invite) {
+        if (!prefs.keepOnAsked && !keepOnOnce && !alerting && onATab && invite == null && whatsNew == null) {
+            val left = com.bitchat.android.mosh.KeepOn.left(com.bitchat.android.mosh.KeepOn.read(context,
+                prefs.keepOnConfirmed.mapNotNull { n -> com.bitchat.android.mosh.KeepOn.Row.entries.find { it.name == n } }.toSet()))
+            if (com.bitchat.android.mosh.KeepOn.askExisting(prefs.keepOnAsked, left)) keepOnOnce = true else prefs.keepOnAsked = true
+        }
+    }
+    if (keepOnOnce && !alerting) KeepOnDialog(stopped = false) { keepOnOnce = false; prefs.keepOnAsked = true }
     if (showKeepOn) KeepOnDialog { showKeepOn = false }
-    if (ready && !alerting) ReadyDialog { ready = false; prefs.readyAsked = true }
+    if (ready && !alerting && !keepOnOnce) ReadyDialog { ready = false; prefs.readyAsked = true }
     // Anything asking for the old "Add a friend" sheet (bitchat's VerificationSheet) opens the one Add a friend page on Scan.
     LaunchedEffect(showVerification) {
         if (showVerification) { chatViewModel.hideVerificationSheet(); codeScan = true; page = Page.FRIEND_CODE }

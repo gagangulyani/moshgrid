@@ -1072,7 +1072,21 @@ def sc_watchdog_restart(r: Run):
     p.sh(fire)
     time.sleep(8)
     r.check("without Unrestricted it doesn't try", not mesh_service_up(p))
+    # A 30-minute battery stop that is still going: the check can't restart it, so it tells the person, once.
+    beat = (int(p.sh("date +%s").strip()) - 30 * 60) * 1000
+    p.sh(f"echo '{beat} 30 BATTERY' > /data/data/{PKG}/files/diagnostics/last_stop")
+    p.sh(fire)
+    notes = lambda: p.sh("dumpsys notification --noredact")
+    r.check("phone says MoshGrid is off", wait(lambda: "MoshGrid is off" in notes(), 15, 2))
+    p.sh("cmd statusbar expand-notifications"); time.sleep(2)
+    p.tap("MoshGrid is off")
+    r.check("tapping it turns MoshGrid back on", wait(lambda: mesh_service_up(p), 20, 2))
+    p.sh("cmd statusbar collapse"); time.sleep(1)
+    p.sh(stop); wait(lambda: not mesh_service_up(p), 15, 1)
+    p.sh(fire); time.sleep(6)
+    r.check("the same stop isn't told twice", "MoshGrid is off" not in notes())
     keep_on(p)
+    p.sh("input keyevent 3"); time.sleep(1)
     p.launch(6)
     r.check("service back after opening", wait(lambda: mesh_service_up(p), 30, 2))
 
@@ -2998,7 +3012,7 @@ AREAS = [
     (("Wipe", "Erase"), ["wipe"]),
     (("TurnOff", "BootCompleted", "MeshForegroundService", "BitchatApplication", "AppShutdown", "MainActivity"),
      ["turn_off_stays_off", "clean_stop_no_report", "watchdog_restart"]),
-    (("Watchdog", "KeepOn", "KeepRunning", "Heartbeat", "MoshTicker", "MoshOnboarding"), ["watchdog_restart", "clean_stop_no_report", "notices"]),
+    (("Watchdog", "KeepOn", "KeepRunning", "Heartbeat", "MoshTicker", "MoshOnboarding", "StopAlert"), ["watchdog_restart", "clean_stop_no_report", "notices"]),
     (("MoshUpdater", "Notices", "MoshMenu", "MoshShell"), ["notices"]),
     (("MoshShell", "HomeScreens", "Theme", "Safety", "About", "Report"), ["back_navigation", "safety_and_about", "share_and_report_ui"]),
     (("PeopleScreen", "MoshShell", "ShareUi", "VerificationSheet"), ["add_friend_one_screen", "add_friend_invite"]),

@@ -14,9 +14,14 @@ class WatchdogReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         Watchdog.arm(app)
         val setUp = MoshRuntime.isInitialised && MoshRuntime.prefs.onboardingDone
-        if (Watchdog.shouldStart(setUp, TurnOff.isOff(app), KeepRunning.unrestricted(app), MeshForegroundService.running)) {
+        val off = TurnOff.isOff(app)
+        val unrestricted = KeepRunning.unrestricted(app)
+        if (Watchdog.shouldStart(setUp, off, unrestricted, MeshForegroundService.running)) {
             com.bitchat.android.mosh.MoshMonitor.event(app, "watchdog_restart")
             MeshForegroundService.start(app)
+        } else if (setUp && !off && !unrestricted && !MeshForegroundService.running) {
+            // Android won't let this check restart it: the person can, with one tap on the notice.
+            com.bitchat.android.mosh.StopAlert.maybeTell(app, com.bitchat.android.mosh.StopAlert.Kind.IS_OFF)
         }
     }
 }
