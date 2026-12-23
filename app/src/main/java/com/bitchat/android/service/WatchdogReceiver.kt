@@ -3,7 +3,6 @@ package com.bitchat.android.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.bitchat.android.mosh.KeepRunning
 import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.mosh.TurnOff
 import com.bitchat.android.mosh.Watchdog
@@ -14,16 +13,20 @@ class WatchdogReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         Watchdog.arm(app)
         val setUp = MoshRuntime.isInitialised && MoshRuntime.prefs.onboardingDone
-        val off = TurnOff.isOff(app)
-        val unrestricted = KeepRunning.unrestricted(app)
-        if (Watchdog.shouldStart(setUp, off, unrestricted, MeshForegroundService.running)) {
+        if (!Watchdog.shouldStart(setUp, TurnOff.isOff(app), MeshForegroundService.running)) return
+        // Always tried: allowed on Android 8-11 and with battery Unrestricted. Only a refused start means "is off"
+        // (app start may already have started it in this process; a second start is harmless).
+        val started = MeshForegroundService.start(app)
+        if (started) {
             com.bitchat.android.mosh.MoshMonitor.event(app, "watchdog_restart")
-            MeshForegroundService.start(app)
-        } else if (setUp && !off && !unrestricted && !MeshForegroundService.running) {
-            // Android won't let this check restart it: the person can, with one tap on the notice. The process may have
-            // stayed alive since the stop, so bring its length up to date first.
-            com.bitchat.android.mosh.MoshStartup.noteGap(app)
-            com.bitchat.android.mosh.StopAlert.maybeTell(app, com.bitchat.android.mosh.StopAlert.Kind.IS_OFF)
+            return
         }
+        // The process may have stayed alive since the stop: bring its length up to date, then tell the person.
+        com.bitchat.android.mosh.MoshStartup.noteGap(app)
+        com.bitchat.android.mosh.StopAlert.maybeTell(app, com.bitchat.android.mosh.StopAlert.Kind.IS_OFF)
+        // Only this stop (the one since the last beat) counts, never an older saved one.
+        val lastBeat = com.bitchat.android.mosh.MoshStartup.heartbeat(app).lastBeatMs()
+        val stop = com.bitchat.android.mosh.MoshStartup.stops(app).last()?.takeIf { it.lastBeatMs == lastBeat }
+        if (!Watchdog.keepChecking(false, stop?.minutes)) Watchdog.cancel(app)
     }
 }

@@ -1048,7 +1048,15 @@ def sc_clean_stop_no_report(r: Run):
 
 
 def mesh_service_up(p: Phone) -> bool:
-    return "MeshForegroundService" in p.sh(f"dumpsys activity services {PKG}")
+    # Running in the foreground: a start Android refused still leaves a record (startRequested, code:DENIED).
+    out = p.sh(f"dumpsys activity services {PKG}")
+    return "MeshForegroundService" in out and "isForeground=true" in out
+
+
+def watchdog_armed(p: Phone) -> bool:
+    """The 15-minute check is pending (the alarm list's own line, not its history or stats)."""
+    return re.search(r"^\s+tag=\*walarm\*:" + re.escape(PKG) + r"/com\.bitchat\.android\.service\.WatchdogReceiver\s*$",
+                     p.sh("dumpsys alarm"), re.M) is not None
 
 
 def sc_watchdog_restart(r: Run):
@@ -1058,7 +1066,7 @@ def sc_watchdog_restart(r: Run):
     keep_on(p)
     p.launch()
     r.check("service running", wait(lambda: mesh_service_up(p), 30, 2))
-    r.check("15-minute check armed", "WatchdogReceiver" in p.sh("dumpsys alarm"))
+    r.check("15-minute check armed", watchdog_armed(p))
     fire = f"am broadcast -n {PKG}/com.bitchat.android.service.WatchdogReceiver"
     stop = f"am stopservice -n {PKG}/com.bitchat.android.service.MeshForegroundService"
     p.sh("input keyevent 3")
@@ -1069,18 +1077,25 @@ def sc_watchdog_restart(r: Run):
     keep_on(p, on=False)
     p.sh(stop)
     wait(lambda: not mesh_service_up(p), 15, 1)
+    # Android lets an app start a service for a few seconds after it was on screen: wait that out, like a real check.
+    time.sleep(20)
     p.sh(fire)
     time.sleep(8)
-    r.check("without Unrestricted it doesn't try", not mesh_service_up(p))
-    # A 30-minute battery stop that is still going: the check can't restart it, so it tells the person, once.
+    r.check("without Unrestricted Android refuses the start", not mesh_service_up(p))
+    # A battery stop saved at 5 minutes by the first wake, still going after 30 (the process stayed alive): the check
+    # can't restart it, brings its length up to date and tells the person, once, then stops checking.
     beat = (int(p.sh("date +%s").strip()) - 30 * 60) * 1000
-    p.sh(f"echo '{beat} 30 BATTERY' > /data/data/{PKG}/files/diagnostics/last_stop")
+    diag = f"/data/data/{PKG}/files/diagnostics"
+    p.sh(f"echo {beat} > {diag}/heartbeat; echo '{beat} 5 BATTERY' > {diag}/last_stop")
     p.sh(fire)
     notes = lambda: p.sh("dumpsys notification --noredact")
     r.check("phone says MoshGrid is off", wait(lambda: "MoshGrid is off" in notes(), 15, 2))
+    r.check("the stop's length is brought up to date", p.sh(f"cat {diag}/last_stop").split()[1:2] == ["30"], p.sh(f"cat {diag}/last_stop"))
+    r.check("checks stop once told (no waking for nothing)", not watchdog_armed(p))
     p.sh("cmd statusbar expand-notifications"); time.sleep(2)
     p.tap("MoshGrid is off")
     r.check("tapping it turns MoshGrid back on", wait(lambda: mesh_service_up(p), 20, 2))
+    r.check("checks start again once it runs", wait(lambda: watchdog_armed(p), 10, 2))
     p.sh("cmd statusbar collapse"); time.sleep(1)
     p.sh(stop); wait(lambda: not mesh_service_up(p), 15, 1)
     p.sh(fire); time.sleep(6)
@@ -1089,6 +1104,52 @@ def sc_watchdog_restart(r: Run):
     p.sh("input keyevent 3"); time.sleep(1)
     p.launch(6)
     r.check("service back after opening", wait(lambda: mesh_service_up(p), 30, 2))
+
+
+def sc_keep_on_setup(r: Run):
+    """1.8.2, destructive (clears A; run last, then prepare again): set-up's keep-running step blocks Continue until
+    every row is done or passed, and a phone without the settings can still finish."""
+    p = r.a
+    keep_on(p, on=False)
+    p.sh(f"pm clear {PKG}")
+    p.launch(6)
+    typed = False
+    for _ in range(20):
+        tx = p.texts()
+        if any(t.startswith("Keep MoshGrid on") for t in tx):
+            break
+        if "Set it up" in tx:
+            p.tap("Set it up"); continue
+        if "Your name" in tx and not typed:
+            p.tap("Your name"); p.type_text(p.name); time.sleep(1); p.sh("input keyevent 4"); time.sleep(1)
+            typed = True; continue
+        if any(t.startswith("Allow ") for t in tx):
+            p.tap("Allow ", starts=True); time.sleep(1.5)
+            for label in ("While using the app", "Allow"):
+                if label in p.texts():
+                    p.tap(label); break
+            continue
+        for label in ("Next", "Continue", "While using the app", "Allow"):
+            if label in tx:
+                p.tap(label); break
+        time.sleep(1)
+    tx = p.texts()
+    r.check("set-up reaches the keep-running step", any(t.startswith("Keep MoshGrid on") for t in tx), tx[:12])
+    r.check("it says what's left", "2 left before you can go on" in tx, tx[:16])
+    p.tap("Continue"); time.sleep(1.5)
+    r.check("Continue does nothing while rows are left", any(t.startswith("Keep MoshGrid on") for t in p.texts()))
+    for row in range(2):
+        p.tap("Fix"); time.sleep(3)
+        p.sh("input keyevent 4"); time.sleep(2)  # Android's dialog or page, left without changing anything
+        r.check(f"row {row + 1}: a way out after Fix", p.tap("My phone doesn't allow this"), p.texts()[:16])
+        time.sleep(1)
+    r.check("nothing left", "2 left before you can go on" not in p.texts() and "1 left before you can go on" not in p.texts())
+    p.tap("Continue")
+    r.check("set-up goes on to the last step", wait(lambda: "Start MoshGrid" in p.texts(), 10), p.texts()[:12])
+    p.tap("Start MoshGrid")
+    r.check("set-up finishes", wait(lambda: "Chats" in p.texts(), 15), p.texts()[:12])
+    r.check("the 15-minute check is armed after set-up", wait(lambda: watchdog_armed(p), 15, 2))
+    keep_on(p)
 
 
 def confirm_bluetooth_add_back(r: Run, p: Phone):
@@ -2878,6 +2939,7 @@ SCENARIOS = {
     "message_friends": sc_message_friends,  # adds synthetic demo friends, so it runs late
     "broadcast_to_two": sc_broadcast_to_two,  # adds synthetic demo friends too
     "wipe": sc_wipe,                     # destructive, needs mesh_lab setup afterwards
+    "keep_on_setup": sc_keep_on_setup,   # destructive (clears A), run last
 }
 
 

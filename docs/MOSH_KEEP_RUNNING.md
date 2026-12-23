@@ -20,9 +20,11 @@ battery software can all stop it. MoshGrid makes stopping rare, restarts where A
    first launch after updating, if any row is left (`prefs.keepOnAsked`); "Later" closes it for good.
 3. **Restart check** (`mosh/Watchdog.kt`). An alarm every 15 minutes, also while the phone sleeps
    (`setAndAllowWhileIdle`; in Doze Android may space it out). It is armed at app start, boot and service start, and
-   re-arms itself. It starts the service when set-up is done, MoshGrid isn't turned off, battery is Unrestricted and
-   the service isn't running. Android 12+ only lets an app start a foreground service from the background with an
-   exemption; battery Unrestricted is that exemption, so without it the check does nothing.
+   re-arms itself. It tries to start the service when set-up is done, MoshGrid isn't turned off and the service isn't
+   running. Android 12+ only lets an app start a foreground service from the background with an exemption; battery
+   Unrestricted is that exemption (Android 8-11 need none). When Android refuses, the person gets "MoshGrid is off"
+   (below), and once the stop is 15 minutes or longer the checks stop until MoshGrid starts again, so a phone that
+   can't be helped isn't woken every 15 minutes.
    - A start from the background never gets location (a while-in-use permission). The service then posts
      "Tap to keep sharing your location"; tapping a notification is allowed to start it with location.
    - Force stop (and some makers' "clean up" or swipe-away) cancels the alarm too. Nothing can restart MoshGrid then
