@@ -71,6 +71,16 @@ object MoshStartup {
     fun stops(context: Context) = com.bitchat.android.mosh.monitor.StopLog(File(context.applicationContext.filesDir, "diagnostics/last_stop"))
 
     fun onAppStart(context: Context) {
+        val log = stops(context)
+        noteGap(context)
+        // A stop whose notice was tapped or closed stays quiet.
+        val seen = if (MoshRuntime.isInitialised) MoshRuntime.prefs.stopSeen else 0L
+        MoshRuntime.reportStop(log.last()?.takeIf { it.lastBeatMs != seen })
+    }
+
+    /** Saves the current gap since the last beat as a stop (or grows the saved one). From app start, and from the
+     *  15-minute check while the service is down in a process that stayed alive, so the length keeps up. */
+    fun noteGap(context: Context) {
         val hb = heartbeat(context)
         val log = stops(context)
         val last = hb.lastBeatMs()
@@ -89,9 +99,6 @@ object MoshStartup {
                 }
             }
         }
-        // A stop whose notice was tapped or closed stays quiet.
-        val seen = if (MoshRuntime.isInitialised) MoshRuntime.prefs.stopSeen else 0L
-        MoshRuntime.reportStop(log.last()?.takeIf { it.lastBeatMs != seen })
     }
 
     private fun exitCode(context: Context, lastBeatMs: Long): Int? {

@@ -20,7 +20,9 @@ class WatchdogReceiver : BroadcastReceiver() {
             com.bitchat.android.mosh.MoshMonitor.event(app, "watchdog_restart")
             MeshForegroundService.start(app)
         } else if (setUp && !off && !unrestricted && !MeshForegroundService.running) {
-            // Android won't let this check restart it: the person can, with one tap on the notice.
+            // Android won't let this check restart it: the person can, with one tap on the notice. The process may have
+            // stayed alive since the stop, so bring its length up to date first.
+            com.bitchat.android.mosh.MoshStartup.noteGap(app)
             com.bitchat.android.mosh.StopAlert.maybeTell(app, com.bitchat.android.mosh.StopAlert.Kind.IS_OFF)
         }
     }

@@ -58,11 +58,13 @@ object StopAlert {
             val onScreen = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
                 .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
             if (!shouldTell(s, System.currentTimeMillis(), prefs.stopSeen, prefs.stopTold, onScreen) || s == null) return
-            if (!HelpNotifier.canAlert(context)) return
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(NotificationChannel(CHANNEL, "MoshGrid on or off", NotificationManager.IMPORTANCE_DEFAULT))
             }
+            // Its own channel, not Help's: muting Help alerts mustn't hide this, but muting this channel does.
+            if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return
             val tap = when (kind) {
                 Kind.WAS_OFF -> PendingIntent.getActivity(context, ID,
                     Intent(context, com.bitchat.android.MainActivity::class.java).putExtra(EXTRA_KEEP_ON, true)
