@@ -225,11 +225,19 @@ class Run:
         print(f"  SKIP {name}  [{reason[:160]}]", flush=True)
 
 
+def keep_on(p: Phone, on: bool = True):
+    """1.8.2: set-up waits for "keep MoshGrid on". The emulator has no maker switch; these are Android's two:
+    battery Unrestricted (the Doze allow-list) and the unused-apps switch (its app op)."""
+    p.sh(f"dumpsys deviceidle whitelist {'+' if on else '-'}{PKG}")
+    p.sh(f"appops set {PKG} AUTO_REVOKE_PERMISSIONS_IF_UNUSED {'ignore' if on else 'default'}")
+
+
 def onboard(p: Phone):
     """Walk first-run screens, entering the name once, until the MoshGrid tabs show."""
+    keep_on(p)
     p.launch(6)
     typed = False
-    for _ in range(18):
+    for _ in range(22):
         tx = p.texts()
         if "Chats" in tx and "Find" in tx:
             return True

@@ -77,4 +77,24 @@ class NoticesTest {
         assertEquals(listOf(UpdateCopy.Do.START, null, UpdateCopy.Do.START, null, UpdateCopy.Do.CONFIRM, UpdateCopy.Do.START), states.map { b(it) })
         assertEquals(UpdateCopy.Do.START_ANYWAY, b(states[2], alert = true))
     }
+
+    private val day = 24 * 3_600_000L
+    private fun stopped(minutes: Long, cause: com.bitchat.android.mosh.monitor.StopCause, agoMs: Long = 60_000) =
+        Notices.of(Facts(stop = com.bitchat.android.mosh.monitor.StopLog.Stop(10 * day - agoMs, minutes, cause), nowMs = 10 * day))
+
+    @Test fun `after the phone stopped MoshGrid for a while, the bell says so once`() {
+        val n = stopped(120, com.bitchat.android.mosh.monitor.StopCause.BATTERY).single()
+        assertEquals(Id.STOPPED, n.id); assertEquals("MoshGrid was off for 2 h", n.title); assertEquals("Fix", n.action)
+        assertEquals(setOf("stop:${10 * day - 60_000}"), n.hideKeys)
+        assertEquals("MoshGrid was off for 40 min", stopped(40, com.bitchat.android.mosh.monitor.StopCause.FORCE_STOPPED).single().title)
+        assertTrue(Notices.dot(stopped(40, com.bitchat.android.mosh.monitor.StopCause.UNKNOWN), seen = false).isNotEmpty())
+    }
+
+    @Test fun `short stops, restarts, updates, our own crashes and old stops say nothing`() {
+        assertTrue(stopped(10, com.bitchat.android.mosh.monitor.StopCause.BATTERY).isEmpty())
+        for (c in listOf(com.bitchat.android.mosh.monitor.StopCause.PHONE_RESTARTED, com.bitchat.android.mosh.monitor.StopCause.UPDATED,
+                com.bitchat.android.mosh.monitor.StopCause.CRASHED, com.bitchat.android.mosh.monitor.StopCause.PERMISSION_CHANGED))
+            assertTrue(c.name, stopped(120, c).isEmpty())
+        assertTrue(stopped(120, com.bitchat.android.mosh.monitor.StopCause.BATTERY, agoMs = day + 1).isEmpty())
+    }
 }

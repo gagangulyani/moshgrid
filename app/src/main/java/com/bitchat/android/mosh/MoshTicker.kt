@@ -65,38 +65,36 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
     private fun sharerBattery(): Int = MoshRuntime.myLocation.value?.batteryPct ?: 0
 }
 
-data class StopNotice(val stoppedAtMs: Long, val unreachableMinutes: Long, val reason: String,
-                      val cause: com.bitchat.android.mosh.monitor.StopCause = com.bitchat.android.mosh.monitor.StopCause.UNKNOWN)
-
 /** On app start: work out whether MoshGrid was stopped or frozen while the user thought it was on. */
 object MoshStartup {
     fun heartbeat(context: Context) = Heartbeat(File(context.applicationContext.filesDir, "diagnostics/heartbeat"))
+    fun stops(context: Context) = com.bitchat.android.mosh.monitor.StopLog(File(context.applicationContext.filesDir, "diagnostics/last_stop"))
 
     fun onAppStart(context: Context) {
         val hb = heartbeat(context)
+        val log = stops(context)
         val last = hb.lastBeatMs()
-        val gap = hb.gapOnStartMs() ?: return
-        val reason = lastExitReason(context)
-        val minutes = gap / 60_000
-        val bootedAt = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
-        val cause = com.bitchat.android.mosh.monitor.stopCause(lastExitCode(context), last, bootedAt)
-        MoshRuntime.reportStop(StopNotice(last ?: 0L, minutes, reason, cause))
-        MoshMonitor.event(context, "app_stopped", minutes.toInt())
-        if (MoshRuntime.isInitialised && sentryAllowed(MoshRuntime.prefs) && com.bitchat.android.mosh.monitor.shouldReportStop(cause)) {
-            com.bitchat.android.mosh.monitor.Monitoring.stopped(cause, minutes.toInt())
+        val gap = hb.gapOnStartMs()
+        if (gap != null && last != null && log.isNew(last)) {
+            val minutes = gap / 60_000
+            val bootedAt = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+            val updatedAt = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrNull()
+            val cause = com.bitchat.android.mosh.monitor.stopCause(exitCode(context, last), last, bootedAt, updatedAt)
+            log.save(com.bitchat.android.mosh.monitor.StopLog.Stop(last, minutes, cause))
+            MoshMonitor.event(context, "app_stopped", minutes.toInt())
+            if (MoshRuntime.isInitialised && sentryAllowed(MoshRuntime.prefs) && com.bitchat.android.mosh.monitor.shouldReportStop(cause)) {
+                com.bitchat.android.mosh.monitor.Monitoring.stopped(cause, minutes.toInt())
+            }
         }
+        // A stop whose notice was tapped or closed stays quiet.
+        val seen = if (MoshRuntime.isInitialised) MoshRuntime.prefs.stopSeen else 0L
+        MoshRuntime.reportStop(log.last()?.takeIf { it.lastBeatMs != seen })
     }
 
-    private fun lastExitCode(context: Context): Int? {
+    private fun exitCode(context: Context, lastBeatMs: Long): Int? {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return null
-        return runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull()?.reason }.getOrNull()
-    }
-
-    private fun lastExitReason(context: Context): String {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return "unknown"
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return "unknown"
-        val info = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() }.getOrNull()
-        return info?.let { com.bitchat.android.mosh.monitor.describeExit(it.reason) } ?: "unknown"
+        val exits = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 0) }.getOrNull() ?: return null
+        return com.bitchat.android.mosh.monitor.exitAfter(exits.map { it.timestamp to it.reason }, lastBeatMs)
     }
 }

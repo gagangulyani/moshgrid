@@ -4,6 +4,7 @@ import android.app.ApplicationExitInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -27,16 +28,6 @@ class HeartbeatAndExitTest {
         now = 1_000 + 179_000
         assertNull(Heartbeat(f) { now }.gapOnStartMs())
         assertNull(Heartbeat(File(tmp.root, "none")) { now }.gapOnStartMs())
-    }
-
-    @Test
-    fun exit_reasons_are_described() {
-        assertEquals("low memory", describeExit(ApplicationExitInfo.REASON_LOW_MEMORY))
-        assertEquals("crash", describeExit(ApplicationExitInfo.REASON_CRASH))
-        assertEquals("app not responding", describeExit(ApplicationExitInfo.REASON_ANR))
-        assertEquals("stopped by user", describeExit(ApplicationExitInfo.REASON_USER_REQUESTED))
-        assertEquals("killed by system", describeExit(ApplicationExitInfo.REASON_OTHER))
-        assertEquals("other", describeExit(9999))
     }
 
     @Test
@@ -79,5 +70,29 @@ class HeartbeatAndExitTest {
         val text = stopReportText(StopCause.BATTERY, 714)
         assertEquals("app_stopped_battery 714", text)
         assertEquals(true, Regex("^[a-z_]+( \\d+)?$").matches(text))
+    }
+
+    @Test fun `an update after the last beat is an update, even when Android calls it user requested`() {
+        assertEquals(StopCause.UPDATED, stopCause(ApplicationExitInfo.REASON_USER_REQUESTED, 5_000, 2_000, updatedAtMs = 6_000))
+        assertEquals(StopCause.FORCE_STOPPED, stopCause(ApplicationExitInfo.REASON_USER_REQUESTED, 5_000, 2_000, updatedAtMs = 4_000))
+    }
+
+    @Test fun `the exit that ended the gap is the first one after the last beat, not the newest`() {
+        val exits = listOf(9_000L to ApplicationExitInfo.REASON_OTHER, 6_000L to ApplicationExitInfo.REASON_USER_REQUESTED, 1_000L to ApplicationExitInfo.REASON_CRASH)
+        assertEquals(ApplicationExitInfo.REASON_USER_REQUESTED, exitAfter(exits, lastBeatMs = 5_000))
+        assertEquals(null, exitAfter(exits, lastBeatMs = 10_000))
+        assertEquals(null, exitAfter(exits, lastBeatMs = null))
+    }
+
+    @Test fun `each stop is reported once, however often the app is woken after it`() {
+        val dir = java.nio.file.Files.createTempDirectory("stops").toFile()
+        val log = StopLog(java.io.File(dir, "stop"))
+        assertEquals(null, log.last())
+        assertTrue(log.isNew(5_000))
+        log.save(StopLog.Stop(5_000, 120, StopCause.BATTERY))
+        assertEquals(false, log.isNew(5_000))
+        assertTrue(log.isNew(9_000))
+        assertEquals(StopLog.Stop(5_000, 120, StopCause.BATTERY), log.last())
+        dir.deleteRecursively()
     }
 }

@@ -173,10 +173,12 @@ object MoshRuntime {
         )
     }
 
-    private val _lastStop = MutableStateFlow<StopNotice?>(null)
-    /** Set on start when MoshGrid was stopped or frozen; drives the "you were unreachable" banner. */
-    val lastStop: StateFlow<StopNotice?> = _lastStop.asStateFlow()
-    fun reportStop(n: StopNotice?) { _lastStop.value = n }
+    private val _lastStop = MutableStateFlow<com.bitchat.android.mosh.monitor.StopLog.Stop?>(null)
+    /** The last time MoshGrid was stopped or frozen (kept on disk): drives "MoshGrid was off" in the bell. */
+    val lastStop: StateFlow<com.bitchat.android.mosh.monitor.StopLog.Stop?> = _lastStop.asStateFlow()
+    fun reportStop(n: com.bitchat.android.mosh.monitor.StopLog.Stop?) { _lastStop.value = n }
+    /** The person saw "MoshGrid was off": it doesn't come back for this stop. */
+    fun stopSeen() { _lastStop.value?.let { prefs.stopSeen = it.lastBeatMs }; _lastStop.value = null }
 
     /** Send to every friend; location skips friends the user paused. */
     /**

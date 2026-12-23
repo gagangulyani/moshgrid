@@ -9,6 +9,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
         // Ensure preferences are initialized on cold boot before reading values
         try { MeshServicePreferences.init(context.applicationContext) } catch (_: Exception) { }
 
+        com.bitchat.android.mosh.Watchdog.arm(context.applicationContext)
         if (MeshServicePreferences.isAutoStartEnabled(true)) {
             MeshForegroundService.start(context.applicationContext)
         }

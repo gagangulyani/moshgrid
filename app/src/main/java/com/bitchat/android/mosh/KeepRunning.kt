@@ -38,6 +38,11 @@ object KeepRunning {
         open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
     }
 
+    /** The phone's battery page (Samsung keeps its sleeping-apps lists there); MoshGrid's page when there is none. */
+    fun openBatterySettings(context: Context) {
+        if (!open(context, Intent(Intent.ACTION_POWER_USAGE_SUMMARY))) openAppSettings(context)
+    }
+
     private fun open(context: Context, intent: Intent): Boolean =
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { MoshMonitor.failed("settings_open_failed", it) }.isSuccess

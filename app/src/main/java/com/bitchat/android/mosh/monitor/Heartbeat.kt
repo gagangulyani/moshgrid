@@ -29,17 +29,6 @@ class Heartbeat(private val file: File, private val clock: () -> Long = System::
     }
 }
 
-/** Plain words for why Android last stopped the app (ApplicationExitInfo, Android 11+). */
-fun describeExit(reason: Int): String = when (reason) {
-    ApplicationExitInfo.REASON_LOW_MEMORY -> "low memory"
-    ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
-    ApplicationExitInfo.REASON_ANR -> "app not responding"
-    ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED -> "stopped by user"
-    ApplicationExitInfo.REASON_OTHER, ApplicationExitInfo.REASON_SIGNALED,
-    ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE, ApplicationExitInfo.REASON_FREEZER -> "killed by system"
-    else -> "other"
-}
-
 /** Why MoshGrid was not running, as the app explains it. [ours] means it is our bug: offer to report it. */
 enum class StopCause(val ours: Boolean) {
     PHONE_RESTARTED(false), UPDATED(false), BATTERY(false), FORCE_STOPPED(false), PERMISSION_CHANGED(false),
@@ -51,8 +40,10 @@ enum class StopCause(val ours: Boolean) {
  * detected from the boot time: the phone booted after our last beat. [exitReason] is the latest
  * ApplicationExitInfo reason (Android 11+), null when Android gives none.
  */
-fun stopCause(exitReason: Int?, lastBeatMs: Long?, bootedAtMs: Long): StopCause = when {
+fun stopCause(exitReason: Int?, lastBeatMs: Long?, bootedAtMs: Long, updatedAtMs: Long? = null): StopCause = when {
     lastBeatMs != null && bootedAtMs > lastBeatMs -> StopCause.PHONE_RESTARTED
+    // Before Android 14 an update was reported as "user requested", like a force stop: the install time says which.
+    lastBeatMs != null && updatedAtMs != null && updatedAtMs > lastBeatMs -> StopCause.UPDATED
     exitReason == null -> StopCause.UNKNOWN
     else -> when (exitReason) {
         ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE,
@@ -72,3 +63,29 @@ fun shouldReportStop(cause: StopCause): Boolean = cause.ours || cause == StopCau
 
 /** Report text: an event name per cause plus the minutes, in the form [Scrubber] lets through. */
 fun stopReportText(cause: StopCause, minutes: Int): String = "app_stopped_${cause.name.lowercase()} $minutes"
+
+/**
+ * The exit that ended a gap: the first one after the last beat. The newest record can be a later one, for example a
+ * process the 15-minute check woke and Android cleared again. [exits]: time to reason, in any order.
+ */
+fun exitAfter(exits: List<Pair<Long, Int>>, lastBeatMs: Long?): Int? =
+    lastBeatMs?.let { last -> exits.filter { it.first >= last }.minByOrNull { it.first }?.second }
+
+/**
+ * 1.8.2: the last stop, kept on disk. The app is now woken every 15 minutes, and each wake starts the app again: without
+ * this, one stop would be reported once per wake. It also keeps "MoshGrid was off" in the bell after a restart.
+ */
+class StopLog(private val file: File) {
+    data class Stop(val lastBeatMs: Long, val minutes: Long, val cause: StopCause)
+
+    fun isNew(lastBeatMs: Long): Boolean = last()?.lastBeatMs != lastBeatMs
+
+    fun save(s: Stop) {
+        runCatching { file.parentFile?.mkdirs(); file.writeText("${s.lastBeatMs} ${s.minutes} ${s.cause.name}") }
+    }
+
+    fun last(): Stop? = runCatching {
+        val p = file.readText().trim().split(' ')
+        Stop(p[0].toLong(), p[1].toLong(), StopCause.valueOf(p[2]))
+    }.getOrNull()
+}

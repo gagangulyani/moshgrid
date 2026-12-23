@@ -38,6 +38,10 @@ class MeshForegroundService : Service() {
         const val ACTION_QUIT = "com.bitchat.android.service.QUIT"
         const val ACTION_UPDATE_NOTIFICATION = "com.bitchat.android.service.UPDATE_NOTIFICATION"
 
+        /** True from onCreate to onDestroy. Same process as the app, so a freshly woken process reads false. */
+        @Volatile var running = false
+            private set
+
         /** Returns true when the service start request was accepted. */
         fun start(context: Context): Boolean {
             // Turned off by the person: nothing starts it again until they tap "Turn on" (boot, update, replies).
@@ -133,6 +137,8 @@ class MeshForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
+        com.bitchat.android.mosh.Watchdog.arm(applicationContext)
         notificationManager = NotificationManagerCompat.from(this)
         peerAvailabilityNotifier = PeerAvailabilityNotifier(
             context = applicationContext,
@@ -436,7 +442,7 @@ class MeshForegroundService : Service() {
             NotificationManagerCompat.from(this).notify(RESUME_NOTIFICATION_ID, NotificationCompat.Builder(this, RESUME_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Tap to keep sharing your location")
-                .setContentText("Your phone restarted, so friends can't see you until you tap.")
+                .setContentText("MoshGrid restarted, so friends can't see you until you tap.")
                 .setContentIntent(resume).setAutoCancel(true).build())
         }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("notify_failed", it) }
     }
@@ -448,6 +454,7 @@ class MeshForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         moshTicker.stop()
         updateJob?.cancel()
         updateJob = null

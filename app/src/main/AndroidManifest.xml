@@ -235,6 +235,11 @@
             tools:ignore="DataExtractionRules">
         </service>
 
+        <!-- 1.8.2: the 15-minute check that restarts the mesh service (mosh/Watchdog.kt). Only its own alarm sends it. -->
+        <receiver
+            android:name=".service.WatchdogReceiver"
+            android:exported="false" />
+
         <receiver android:name=".mosh.UpdateStatusReceiver" android:exported="false" />
         <receiver android:name=".mosh.RingActionReceiver" android:exported="false" />
         <receiver android:name=".mosh.AlertActionReceiver" android:exported="false" />

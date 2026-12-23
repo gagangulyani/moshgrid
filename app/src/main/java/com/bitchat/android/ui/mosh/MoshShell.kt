@@ -71,6 +71,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(groupOpen) { groupCompass = false }
     var newGroup by remember { mutableStateOf(false) }
     var showHelp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showKeepOn by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // "Turn off MoshGrid?" (You page, Chats ⋮ menu, or the service notification's Turn off).
     var turnOffAsk by remember { mutableStateOf(false) }
     LaunchedEffect(askTurnOff) { if (askTurnOff != null) turnOffAsk = true }
@@ -174,6 +175,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             com.bitchat.android.mosh.Notices.Id.REQUESTS -> goPeople()
             com.bitchat.android.mosh.Notices.Id.UPDATE -> { pageFrom = page; page = Page.UPDATE }
             com.bitchat.android.mosh.Notices.Id.NOT_ALLOWED -> page = Page.FIX
+            com.bitchat.android.mosh.Notices.Id.STOPPED -> { MoshRuntime.stopSeen(); showKeepOn = true }
             else -> openSettingFor(context, n.id)
         }
     }
@@ -313,6 +315,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             if (com.bitchat.android.mosh.KeepRunning.unrestricted(context) && ringsOnSilent(context)) prefs.readyAsked = true else ready = true
         }
     }
+    if (showKeepOn) KeepOnDialog { showKeepOn = false }
     if (ready && !alerting) ReadyDialog { ready = false; prefs.readyAsked = true }
     // Anything asking for the old "Add a friend" sheet (bitchat's VerificationSheet) opens the one Add a friend page on Scan.
     LaunchedEffect(showVerification) {

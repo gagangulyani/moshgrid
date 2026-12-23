@@ -89,11 +89,12 @@ import androidx.compose.runtime.collectAsState
 import com.bitchat.android.mosh.Allowed
 import com.bitchat.android.mosh.MoshPrefs
 
-private const val STEPS = 3
+private const val STEPS = 4
 
 /**
- * First-run setup (1.8.1, three steps): name, what Android must allow, first friends. Nothing here has to be allowed to
- * get in. Everything else has a sensible default and its own page under You; battery is asked after the first friend.
+ * First-run setup (1.8.2, four steps): name, what Android must allow, keeping MoshGrid on, first friends. Permissions can
+ * be refused; keeping MoshGrid on can't be skipped (owner, 2026-12-23), only passed row by row where the phone lacks the
+ * switch. Everything else has a sensible default and its own page under You.
  */
 @Composable
 fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) -> Unit = {}, onDone: () -> Unit) {
@@ -104,6 +105,8 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
     var name by rememberSaveable { mutableStateOf(currentName.takeUnless { it.isBlank() || it.startsWith("anon") }.orEmpty()) }
 
     BackHandler(enabled = step > 0) { step-- }
+    val (keepOn, confirmKeepOn) = rememberKeepOn()
+    val keepOnLeft = com.bitchat.android.mosh.KeepOn.left(keepOn)
     val finish: () -> Unit = {
         onName(name.trim())
         prefs.onboardingDone = true
@@ -119,7 +122,7 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
         onDone()
     }
     val next: () -> Unit = {
-        if (step != 1 || name.isNotBlank()) {
+        if ((step != 1 || name.isNotBlank()) && (step != 3 || keepOnLeft == 0)) {
             // Saved now: an invite sent from the last step carries it.
             if (step == 1) onName(name.trim())
             step++
@@ -149,6 +152,7 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
                 when (s) {
                     1 -> NameStep(name, onName = { name = it.take(24) }, onDone = next)
                     2 -> AllowStep()
+                    3 -> KeepOnStep(keepOn, confirmKeepOn)
                     // The one Add a friend page, on its Scan tab (no separate scan screen).
                     else -> CrewStep(onScan = { PeopleRequests.openAddFriend(scan = true); finish() })
                 }
@@ -156,9 +160,12 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
         }
         Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 20.dp, top = 8.dp)) {
             if (step < STEPS) Button(
-                enabled = step != 1 || name.isNotBlank(), onClick = next,
+                enabled = (step != 1 || name.isNotBlank()) && (step != 3 || keepOnLeft == 0), onClick = next,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             ) { Text(if (step == 1) "Next" else "Continue", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
+            if (step == 3 && keepOnLeft > 0) Text(com.bitchat.android.mosh.KeepOn.leftLine(keepOnLeft), fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
             else OutlinedButton(onClick = finish, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text("Start MoshGrid", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
             }
@@ -284,6 +291,14 @@ private fun AllowStep() {
         else "Friends you add see where you are, even when MoshGrid is closed. An Alert shares it even if sharing is off.", location) { allow(Allowed.LOCATION) }
     AllowCard(Icons.Outlined.NotificationsActive, "Notifications", "Messages, rings and Alerts from friends.", notifications) { allow(Allowed.NOTIFICATIONS) }
     Text("You can say no and change it later. MoshGrid still opens.", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Keeping MoshGrid on in a pocket: without it friends can't find you, so set-up waits for it. */
+@Composable
+private fun KeepOnStep(facts: com.bitchat.android.mosh.KeepOn.Facts, onConfirm: (com.bitchat.android.mosh.KeepOn.Row) -> Unit) {
+    StepTitle("Keep MoshGrid on in your pocket",
+        "Phones stop apps to save battery. If yours stops MoshGrid, friends can't find you and your Alerts don't go out.")
+    KeepOnRows(facts, onConfirm)
 }
 
 /** The phone maker's own battery switches, as steps: Android gives apps no way to ask for those. */

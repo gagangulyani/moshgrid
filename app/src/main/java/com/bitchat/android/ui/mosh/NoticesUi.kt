@@ -106,7 +106,9 @@ internal fun rememberNoticeFacts(myAlertOn: Boolean): Notices.Facts {
     val alerts by MoshRuntime.store.activeHelp.collectAsState()
     val requests by MoshInvites.requests.collectAsState()
     val update by MoshUpdater.state.collectAsState()
+    val stop by MoshRuntime.lastStop.collectAsState()
     return facts.copy(
+        stop = stop,
         myAlertOn = myAlertOn,
         alerts = alerts.map { (peer, h) -> Notices.FriendAlert(peer, MoshRuntime.friends.displayName(peer) ?: "A friend", h.raisedAtMs, h.note, h.alertId) },
         requests = requests.map { it.noiseKeyHex to it.name },
@@ -142,7 +144,7 @@ private fun iconOf(id: Notices.Id): ImageVector = when (id) {
     Notices.Id.BLUETOOTH_OFF -> Icons.Outlined.BluetoothDisabled
     Notices.Id.NOT_ALLOWED, Notices.Id.LOCATION_OFF -> Icons.Outlined.LocationOff
     Notices.Id.FULL_SCREEN_OFF -> Icons.Outlined.Fullscreen
-    Notices.Id.BACKGROUND_OFF, Notices.Id.BATTERY, Notices.Id.UNUSED_APP -> Icons.Outlined.BatteryAlert
+    Notices.Id.BACKGROUND_OFF, Notices.Id.BATTERY, Notices.Id.UNUSED_APP, Notices.Id.STOPPED -> Icons.Outlined.BatteryAlert
 }
 
 /** One notice as a rounded tile: icon, bold title, at most one short line, and one pill action that does something. */

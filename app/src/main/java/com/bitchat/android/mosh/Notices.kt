@@ -5,7 +5,7 @@ package com.bitchat.android.mosh
  * can't disagree. Pure, so it can be tested.
  */
 object Notices {
-    enum class Id { MY_ALERT, FRIENDS_ALERT, REQUESTS, UPDATE, NOT_ALLOWED, NOTIFICATIONS_OFF, BLUETOOTH_OFF, LOCATION_OFF, FULL_SCREEN_OFF, BACKGROUND_OFF, BATTERY, UNUSED_APP }
+    enum class Id { MY_ALERT, FRIENDS_ALERT, REQUESTS, UPDATE, NOT_ALLOWED, NOTIFICATIONS_OFF, BLUETOOTH_OFF, LOCATION_OFF, FULL_SCREEN_OFF, BACKGROUND_OFF, BATTERY, UNUSED_APP, STOPPED }
     enum class Level { HELP, WARN, INFO }
 
     /**
@@ -40,6 +40,8 @@ object Notices {
         val batteryLimited: Boolean = false,
         /** Android takes the permissions back if MoshGrid isn't opened for a few months. */
         val losesPermissions: Boolean = false,
+        /** The last time MoshGrid was stopped or frozen, if any. */
+        val stop: com.bitchat.android.mosh.monitor.StopLog.Stop? = null,
         val nowMs: Long = 0L,
     )
 
@@ -68,6 +70,7 @@ object Notices {
         if (!f.locationOn && f.locationAllowed) add(Notice(Id.LOCATION_OFF, "Location is off", "Friends can't see you, and an Alert has no position.", Level.WARN, "Turn on"))
         if (f.backgroundOff) add(Notice(Id.BACKGROUND_OFF, "MoshGrid stops when you close it",
             "Your phone's battery setting blocks it. Set it to Unrestricted, or friends' Alerts won't reach you.", Level.WARN, "Fix"))
+        stopped(f)?.let(::add)
         if (f.requests.isNotEmpty()) add(Notice(Id.REQUESTS,
             if (f.requests.size == 1) "${f.requests[0].second} wants to add you" else "${f.requests.size} friend requests",
             f.requests.joinToString { it.second }.takeIf { f.requests.size > 1 }, Level.INFO, "View",
@@ -81,6 +84,24 @@ object Notices {
             "Let it keep running, so Alerts and rings reach you in your pocket.", Level.WARN, "Allow"))
         if (f.losesPermissions) add(Notice(Id.UNUSED_APP, "Keep MoshGrid ready between gigs",
             "Android takes permissions away from apps you don't open for months. Turn off the switch about unused apps.", Level.INFO, "Fix"))
+    }
+
+    /** Long enough that friends will have looked for this phone. */
+    const val STOP_MINUTES = 15L
+    private const val STOP_DAY_MS = 24 * 3_600_000L
+
+    /**
+     * 1.8.2: "MoshGrid was off for 2 h", once per stop, for a day. Only stops the phone's settings can prevent (battery,
+     * force stop, unknown); restarts and updates aren't, and our own crashes are reported to us instead.
+     */
+    private fun stopped(f: Facts): Notice? {
+        val s = f.stop ?: return null
+        val worth = s.cause in setOf(com.bitchat.android.mosh.monitor.StopCause.BATTERY,
+            com.bitchat.android.mosh.monitor.StopCause.FORCE_STOPPED, com.bitchat.android.mosh.monitor.StopCause.UNKNOWN)
+        if (!worth || s.minutes < STOP_MINUTES || f.nowMs - s.lastBeatMs > STOP_DAY_MS) return null
+        val time = if (s.minutes < 60) "${s.minutes} min" else "${s.minutes / 60} h"
+        return Notice(Id.STOPPED, "MoshGrid was off for $time", "Friends couldn't find you then. Keep it on in your pocket.",
+            Level.WARN, "Fix", hideKeys = setOf("stop:${s.lastBeatMs}"))
     }
 
     private fun friendsAlert(alerts: List<FriendAlert>, nowMs: Long): Notice {

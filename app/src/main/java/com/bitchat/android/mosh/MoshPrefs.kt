@@ -81,6 +81,16 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("ready_asked", false)
         set(v) = prefs.edit().putBoolean("ready_asked", v).apply()
 
+    /** 1.8.2: keep-running rows the person marked done or "my phone doesn't have this" (KeepOn.Row names). */
+    var keepOnConfirmed: Set<String>
+        get() = prefs.getStringSet("keep_on_confirmed", emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet("keep_on_confirmed", v).apply()
+
+    /** 1.8.2: the stop (its last beat) whose "MoshGrid was off" notice was tapped or closed. */
+    var stopSeen: Long
+        get() = prefs.getLong("stop_seen", 0L)
+        set(v) = prefs.edit().putLong("stop_seen", v).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()
