@@ -1,6 +1,22 @@
 {
  "versions": [
   {
+   "version": "1.8.2",
+   "date": "2026-12-23",
+   "highlights": [
+    "MoshGrid keeps running in your pocket: setup now sets your phone up for it",
+    "If your phone stops MoshGrid, it starts again by itself",
+    "You're told when MoshGrid was off, so you know friends couldn't find you"
+   ],
+   "details": [
+    "Setup has a new step, Keep MoshGrid on in your pocket: battery set to Unrestricted, your phone maker's Autostart or Sleeping apps switch, and Pause app activity if unused turned off. If your phone doesn't have one of these, you can tell MoshGrid and go on.",
+    "Already set up? MoshGrid shows the same settings once, if any is left.",
+    "Every 15 minutes MoshGrid checks it's still running and starts again if your phone stopped it. This needs battery set to Unrestricted. Location comes back when you tap the notification.",
+    "MoshGrid was off for 2 h, in the bell and as a notification, when your phone stopped it. MoshGrid is off, when it can't start again by itself: tap it to turn MoshGrid back on.",
+    "Stops after an update or a phone restart are no longer reported as your phone stopping MoshGrid."
+   ]
+  },
+  {
    "version": "1.8.1",
    "date": "2026-12-13",
    "highlights": [
