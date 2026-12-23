@@ -163,12 +163,12 @@ fun MoshOnboarding(prefs: MoshPrefs, currentName: String = "", onName: (String) 
                 enabled = (step != 1 || name.isNotBlank()) && (step != 3 || keepOnLeft == 0), onClick = next,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             ) { Text(if (step == 1) "Next" else "Continue", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
-            if (step == 3 && keepOnLeft > 0) Text(com.bitchat.android.mosh.KeepOn.leftLine(keepOnLeft), fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
             else OutlinedButton(onClick = finish, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text("Start MoshGrid", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
             }
+            if (step == 3 && keepOnLeft > 0) Text(com.bitchat.android.mosh.KeepOn.leftLine(keepOnLeft), fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
         }
     }
 }

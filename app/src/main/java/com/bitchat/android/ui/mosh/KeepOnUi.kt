@@ -121,7 +121,8 @@ internal fun KeepOnDialog(onClose: () -> Unit) {
         title = { Text("Keep MoshGrid on in your pocket") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Your phone stopped MoshGrid, so friends couldn't find you. These settings stop that.", fontSize = 15.sp)
+                Text(if (KeepOn.left(facts) == 0) "Your phone stopped MoshGrid, so friends couldn't find you. Everything here is set; if it keeps happening, send a report from You."
+                    else "Your phone stopped MoshGrid, so friends couldn't find you. These settings stop that.", fontSize = 15.sp)
                 KeepOnRows(facts, confirm)
             }
         },
