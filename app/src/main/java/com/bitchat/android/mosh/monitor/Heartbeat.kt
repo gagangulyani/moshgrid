@@ -78,10 +78,22 @@ fun exitAfter(exits: List<Pair<Long, Int>>, lastBeatMs: Long?): Int? =
 class StopLog(private val file: File) {
     data class Stop(val lastBeatMs: Long, val minutes: Long, val cause: StopCause)
 
-    fun isNew(lastBeatMs: Long): Boolean = last()?.lastBeatMs != lastBeatMs
-
     fun save(s: Stop) {
         runCatching { file.parentFile?.mkdirs(); file.writeText("${s.lastBeatMs} ${s.minutes} ${s.cause.name}") }
+    }
+
+    /**
+     * Saves a stop. True when it is a new one (report it). The same stop seen again later (the app was woken while
+     * MoshGrid stayed off) only grows its length: the first wake can come minutes into a stop that lasts hours.
+     */
+    fun record(lastBeatMs: Long, minutes: Long, cause: () -> StopCause): Boolean {
+        val saved = last()
+        if (saved != null && saved.lastBeatMs == lastBeatMs) {
+            if (minutes > saved.minutes) save(saved.copy(minutes = minutes))
+            return false
+        }
+        save(Stop(lastBeatMs, minutes, cause()))
+        return true
     }
 
     fun last(): Stop? = runCatching {

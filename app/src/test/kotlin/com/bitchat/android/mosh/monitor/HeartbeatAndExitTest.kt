@@ -88,11 +88,20 @@ class HeartbeatAndExitTest {
         val dir = java.nio.file.Files.createTempDirectory("stops").toFile()
         val log = StopLog(java.io.File(dir, "stop"))
         assertEquals(null, log.last())
-        assertTrue(log.isNew(5_000))
-        log.save(StopLog.Stop(5_000, 120, StopCause.BATTERY))
-        assertEquals(false, log.isNew(5_000))
-        assertTrue(log.isNew(9_000))
+        assertTrue(log.record(5_000, 120) { StopCause.BATTERY })
+        assertEquals(false, log.record(5_000, 120) { StopCause.BATTERY })
         assertEquals(StopLog.Stop(5_000, 120, StopCause.BATTERY), log.last())
+        dir.deleteRecursively()
+    }
+
+    @Test fun `a stop that goes on after the first wake grows, without a second report`() {
+        val dir = java.nio.file.Files.createTempDirectory("stops2").toFile()
+        val log = StopLog(java.io.File(dir, "stop"))
+        assertTrue(log.record(5_000, 7) { StopCause.BATTERY })
+        assertEquals(false, log.record(5_000, 180) { StopCause.CRASHED })
+        assertEquals(StopLog.Stop(5_000, 180, StopCause.BATTERY), log.last())
+        assertEquals(false, log.record(5_000, 30) { StopCause.BATTERY })
+        assertEquals(180L, log.last()?.minutes)
         dir.deleteRecursively()
     }
 }

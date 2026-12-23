@@ -20,8 +20,12 @@ object Watchdog {
     fun shouldStart(setUp: Boolean, turnedOff: Boolean, unrestricted: Boolean, running: Boolean): Boolean =
         setUp && !turnedOff && unrestricted && !running
 
-    /** Sets the next check. Called at app start, boot, service start and by each check. */
+    /**
+     * Sets the next check. Called at app start, boot, service start and by each check. Not before set-up or while
+     * turned off: it would wake the phone for nothing. Finishing set-up and Turn on start the service, which arms it.
+     */
     fun arm(context: Context) {
+        if (!(MoshRuntime.isInitialised && MoshRuntime.prefs.onboardingDone) || TurnOff.isOff(context)) return
         runCatching {
             val am = context.getSystemService(AlarmManager::class.java) ?: return
             val pi = PendingIntent.getBroadcast(context, REQUEST,

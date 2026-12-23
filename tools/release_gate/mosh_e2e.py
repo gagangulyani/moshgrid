@@ -1047,6 +1047,36 @@ def sc_clean_stop_no_report(r: Run):
     p.launch(6)
 
 
+def mesh_service_up(p: Phone) -> bool:
+    return "MeshForegroundService" in p.sh(f"dumpsys activity services {PKG}")
+
+
+def sc_watchdog_restart(r: Run):
+    """1.8.2: the 15-minute check. Armed after start; it restarts a stopped service when battery is Unrestricted, and
+    leaves it alone when it isn't (Android would refuse). Sends the alarm's broadcast directly (adb root)."""
+    p = r.a
+    keep_on(p)
+    p.launch()
+    r.check("service running", wait(lambda: mesh_service_up(p), 30, 2))
+    r.check("15-minute check armed", "WatchdogReceiver" in p.sh("dumpsys alarm"))
+    fire = f"am broadcast -n {PKG}/com.bitchat.android.service.WatchdogReceiver"
+    stop = f"am stopservice -n {PKG}/com.bitchat.android.service.MeshForegroundService"
+    p.sh("input keyevent 3")
+    p.sh(stop)
+    r.check("service stopped", wait(lambda: not mesh_service_up(p), 15, 1))
+    p.sh(fire)
+    r.check("the check restarts it", wait(lambda: mesh_service_up(p), 20, 2))
+    keep_on(p, on=False)
+    p.sh(stop)
+    wait(lambda: not mesh_service_up(p), 15, 1)
+    p.sh(fire)
+    time.sleep(8)
+    r.check("without Unrestricted it doesn't try", not mesh_service_up(p))
+    keep_on(p)
+    p.launch(6)
+    r.check("service back after opening", wait(lambda: mesh_service_up(p), 30, 2))
+
+
 def confirm_bluetooth_add_back(r: Run, p: Phone):
     """1.7: a Bluetooth "added you" carries no proof they saw my code, so Add back asks first."""
     time.sleep(1)
@@ -2774,6 +2804,7 @@ SCENARIOS = {
     "add_friend_invite": sc_add_friend_invite,
     "add_friend_one_screen": sc_add_friend_one_screen,
     "clean_stop_no_report": sc_clean_stop_no_report,
+    "watchdog_restart": sc_watchdog_restart,
     "added_in_person": sc_added_in_person,
     "added_back_before_name": sc_added_back_before_name,
     "chat_long_press": sc_chat_long_press,
@@ -2966,7 +2997,8 @@ AREAS = [
     (("BlockedNames", "ProfilePage", "PrivateChatManager", "DataManager"), ["block_and_unblock"]),
     (("Wipe", "Erase"), ["wipe"]),
     (("TurnOff", "BootCompleted", "MeshForegroundService", "BitchatApplication", "AppShutdown", "MainActivity"),
-     ["turn_off_stays_off", "clean_stop_no_report"]),
+     ["turn_off_stays_off", "clean_stop_no_report", "watchdog_restart"]),
+    (("Watchdog", "KeepOn", "KeepRunning", "Heartbeat", "MoshTicker", "MoshOnboarding"), ["watchdog_restart", "clean_stop_no_report", "notices"]),
     (("MoshUpdater", "Notices", "MoshMenu", "MoshShell"), ["notices"]),
     (("MoshShell", "HomeScreens", "Theme", "Safety", "About", "Report"), ["back_navigation", "safety_and_about", "share_and_report_ui"]),
     (("PeopleScreen", "MoshShell", "ShareUi", "VerificationSheet"), ["add_friend_one_screen", "add_friend_invite"]),

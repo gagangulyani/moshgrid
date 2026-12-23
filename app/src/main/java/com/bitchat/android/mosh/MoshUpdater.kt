@@ -156,7 +156,12 @@ object MoshUpdater {
     }
 
     /** Debug builds and tests only: put the update screens into a state. */
-    internal fun showForTest(s: State) { if (BuildConfig.DEBUG) _state.value = s }
+    internal fun showForTest(s: State) {
+        if (!BuildConfig.DEBUG) return
+        // Like a real install: without the start time the next minute tick calls it timed out at once.
+        if (s is State.Installing) installingSinceMs = System.currentTimeMillis()
+        _state.value = s
+    }
 
     /** Every minute: install a [State.Ready] update at a good moment, and don't say "Installing" for ever. */
     private fun settle(app: Context) {

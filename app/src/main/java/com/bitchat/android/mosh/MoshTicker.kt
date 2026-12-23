@@ -75,15 +75,18 @@ object MoshStartup {
         val log = stops(context)
         val last = hb.lastBeatMs()
         val gap = hb.gapOnStartMs()
-        if (gap != null && last != null && log.isNew(last)) {
+        if (gap != null && last != null) {
             val minutes = gap / 60_000
-            val bootedAt = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
-            val updatedAt = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrNull()
-            val cause = com.bitchat.android.mosh.monitor.stopCause(exitCode(context, last), last, bootedAt, updatedAt)
-            log.save(com.bitchat.android.mosh.monitor.StopLog.Stop(last, minutes, cause))
-            MoshMonitor.event(context, "app_stopped", minutes.toInt())
-            if (MoshRuntime.isInitialised && sentryAllowed(MoshRuntime.prefs) && com.bitchat.android.mosh.monitor.shouldReportStop(cause)) {
-                com.bitchat.android.mosh.monitor.Monitoring.stopped(cause, minutes.toInt())
+            val cause = lazy {
+                val bootedAt = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+                val updatedAt = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrNull()
+                com.bitchat.android.mosh.monitor.stopCause(exitCode(context, last), last, bootedAt, updatedAt)
+            }
+            if (log.record(last, minutes) { cause.value }) {
+                MoshMonitor.event(context, "app_stopped", minutes.toInt())
+                if (MoshRuntime.isInitialised && sentryAllowed(MoshRuntime.prefs) && com.bitchat.android.mosh.monitor.shouldReportStop(cause.value)) {
+                    com.bitchat.android.mosh.monitor.Monitoring.stopped(cause.value, minutes.toInt())
+                }
             }
         }
         // A stop whose notice was tapped or closed stays quiet.
