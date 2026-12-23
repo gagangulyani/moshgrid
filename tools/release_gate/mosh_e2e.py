@@ -931,7 +931,17 @@ def sc_share_and_report_ui(r: Run):
         p.sh("input keyevent 4")
     set_switch(r.a, "Network", "Internet", False, "internet", r.b)
     open_you_page(r.a, "Help improve"); r.a.tap("Report a problem"); time.sleep(1)
-    r.check("Report says Internet is off", any("Internet is off for MoshGrid" in t for t in r.a.texts()))
+    # The line sits under "Send report": wait for the page to settle, and scroll only if it is below the fold.
+    tries = [0]
+    def says_off():
+        tx = r.a.texts()
+        if any("Internet is off for MoshGrid" in t for t in tx):
+            return True
+        tries[0] += 1
+        if tries[0] > 2 and "Send report" in tx:
+            r.a.sh("input swipe 540 1600 540 900 300")
+        return False
+    r.check("Report says Internet is off", wait(says_off, 12), r.a.texts())
     r.a.sh("input keyevent 4")
     set_switch(r.a, "Network", "Internet", True, "internet", r.b)
 
