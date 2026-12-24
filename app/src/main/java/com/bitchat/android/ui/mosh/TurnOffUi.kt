@@ -35,7 +35,7 @@ import com.bitchat.android.mosh.TurnOff
 import kotlinx.coroutines.launch
 
 /**
- * "Turn off MoshGrid?" (You page, the notification's Turn off). With my Help on it asks
+ * "Turn MoshGrid off?" (boards TurnOff, TurnOffHelp; You page, the notification's Turn off). With my Help on it asks
  * to end Help first, so turning off never silently stops a Help that friends are counting on.
  */
 @Composable
@@ -46,10 +46,10 @@ fun TurnOffDialog(onDismiss: () -> Unit) {
     var going by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!going) onDismiss() },
         icon = { Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null) },
-        title = { Text(if (helpOn) "Help is on" else "Turn off MoshGrid?") },
+        title = { Text(if (helpOn) "Your call for help is on" else "Turn MoshGrid off?") },
         text = {
-            Text(if (helpOn) "Turning off MoshGrid ends your call for help. Friends are told it ended, not that you're OK."
-                else "Friends can't find you, and you won't get their messages or calls for help until you turn it on again.")
+            Text(if (helpOn) "Turning off ends it. Friends are told it ended, not that you're OK."
+                else "Friends can't find, message or ring you until you turn it on again.")
         },
         confirmButton = {
             TextButton(enabled = !going, onClick = {
@@ -62,9 +62,9 @@ fun TurnOffDialog(onDismiss: () -> Unit) {
                     }
                     TurnOff.turnOff(context)
                 }
-            }) { Text(if (helpOn) "End Help and turn off" else "Turn off") }
+            }) { Text(if (helpOn) "End it and turn off" else "Turn off") }
         },
-        dismissButton = { TextButton(enabled = !going, onClick = onDismiss) { Text(if (helpOn) "Keep on" else "Cancel") } })
+        dismissButton = { TextButton(enabled = !going, onClick = onDismiss) { Text(if (helpOn) "Keep it on" else "Cancel") } })
 }
 
 /** Opened while turned off: nothing has started, and nothing does until "Turn on". */
@@ -76,7 +76,7 @@ fun TurnedOffScreen(turningOff: Boolean, onTurnOn: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(56.dp))
         Text("MoshGrid is off", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
-        Text("Friends can't find you. You won't get messages or calls for help. Your chats and friends are kept.",
+        Text("Nobody can find or reach you.",
             fontSize = 16.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         if (turningOff) {
             Text("Turning off…", fontSize = 16.sp, color = cs.onSurfaceVariant)
