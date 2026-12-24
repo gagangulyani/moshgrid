@@ -18,9 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -99,77 +100,116 @@ fun RequestsPage(onWhatShared: () -> Unit) {
 }
 
 /**
- * Add a friend (1.8, plan W6.1): the one page every "Add a friend", scan icon and "my code" opens. Two tabs:
- * My code (to scan when together, then my link to send) and Scan (any MoshGrid code, or
- * paste a link). Replaces 1.6's "Not together yet?" / "Standing together?" page.
+ * Add a friend and Swap socials, one page (1.9, boards AddFriend, SendLink, SwapSocials): a Friend / Socials switch,
+ * each with my code, what it gives away, and "Scan their code". One scanner takes every MoshGrid code (board Scan).
+ * Back from the scanner returns here; Back from here closes the page.
  */
 @Composable
-fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatShared: () -> Unit, onSocials: () -> Unit) {
+fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, startSocials: Boolean, onBack: () -> Unit,
+                   onWhatShared: () -> Unit, onMyLinks: () -> Unit, onPeopleMet: () -> Unit) {
     val context = LocalContext.current
-    val cs = MaterialTheme.colorScheme
     var scanning by rememberSaveable { mutableStateOf(startWithScan) }
+    var socials by rememberSaveable { mutableStateOf(startSocials) }
     val name = chatViewModel.nickname.collectAsState().value
-    var code by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(name) {
-        // A code works for 5 minutes, so one left on screen is made again.
-        while (true) {
-            code = withContext(Dispatchers.IO) { runCatching { chatViewModel.buildMyQRString(name, chatViewModel.getCurrentNpub()) }.getOrNull() }
-            delay(120_000)
+    if (scanning) {
+        MoshPage("Scan", { scanning = false }) {
+            ScanAnyCode(chatViewModel, onShowMine = { scanning = false }) {
+                PillButton("Paste a link", primary = false, icon = Icons.Outlined.ContentPaste) { pasteInvite(context) }
+            }
         }
+        return
     }
-    val invite = rememberInviteActions()
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.padding(horizontal = 16.dp)) { TwoWayTabs("My code", "Scan", scanning) { scanning = it } }
-        Spacer(Modifier.height(12.dp))
-        if (scanning) ScanAnyCode(chatViewModel, onShowMine = { scanning = false }) {
-            PillButton("Paste a link", primary = false, icon = Icons.Outlined.ContentPaste) { pasteInvite(context) }
+    MoshPage(if (socials) "Swap socials" else "Add a friend", onBack, action = {
+        if (socials) androidx.compose.material3.TextButton(onClick = onPeopleMet, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("People I met", fontWeight = FontWeight.Bold)
         }
-        else MyCodeTab(code, name, MoshRuntime.prefs.internet, invite, onWhatShared, onSocials)
+    }) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.padding(horizontal = 16.dp)) { TwoWayTabs("Friend", "Socials", socials) { socials = it } }
+            Spacer(Modifier.height(12.dp))
+            if (socials) SocialsTab(name, onMyLinks = onMyLinks, onScan = { scanning = true })
+            else {
+                var code by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(name) {
+                    // A code works for 5 minutes, so one left on screen is made again.
+                    while (true) {
+                        code = withContext(Dispatchers.IO) { runCatching { chatViewModel.buildMyQRString(name, chatViewModel.getCurrentNpub()) }.getOrNull() }
+                        delay(120_000)
+                    }
+                }
+                MyCodeTab(code, name, MoshRuntime.prefs.internet, rememberInviteActions(), onWhatShared, onScan = { scanning = true })
+            }
+        }
     }
 }
 
-/** Add a friend's My code tab: my code for a friend next to me, then my link for one who isn't. */
+/** The Friend side: my code for a friend next to me, what friends get, Scan their code, or my link for one who isn't. */
 @Composable
-internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite: InviteActions, onWhatShared: () -> Unit, onSocials: () -> Unit) {
+internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite: InviteActions, onWhatShared: () -> Unit, onScan: () -> Unit) {
+    var sendLink by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         FullBrightness()
         CodeCard(code, name, emptyList(), codeSize = 196.dp, what = "Your friend code")
-        Text("Together? Scan each other's code.", fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        PillButton("Share invite link", primary = true, icon = Icons.Outlined.Share, onClick = invite.share)
-        PillButton("Copy link", primary = false, icon = Icons.Outlined.ContentCopy, onClick = invite.copy)
-        InviteLinkNote(internetOn, invite.renew)
-        InfoLink("What can friends see?", onWhatShared)
-        // Until the Friend / Socials switch (6.2): the way to Swap socials, which had its own tab before 1.9.
-        PillButton("Swap socials with someone new", primary = false, icon = Icons.Outlined.QrCode, onClick = onSocials)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Friends can see where you are", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("What exactly?", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.clickable(role = Role.Button, onClick = onWhatShared).heightIn(min = 48.dp).padding(vertical = 14.dp))
+        }
+        PillButton("Scan their code", primary = true, icon = Icons.Outlined.QrCodeScanner, onClick = onScan)
+        PillButton("Send a link instead", primary = false, icon = Icons.Outlined.Link) { sendLink = true }
+    }
+    if (sendLink) SendLinkSheet(internetOn, invite, onDismiss = { sendLink = false })
+}
+
+/** Board SendLink: what a link does, then Send it or Make a new link. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun SendLinkSheet(internetOn: Boolean, invite: InviteActions, onDismiss: () -> Unit) {
+    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
+        SendLinkBody(internetOn, invite, onDismiss)
     }
 }
 
-/** More info: what friends get, what they never get, and what you control. */
+@Composable
+internal fun SendLinkBody(internetOn: Boolean, invite: InviteActions, onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Your link", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Whoever opens it can ask to be friends. A new link stops the old one.", fontSize = 16.sp, color = cs.onSurfaceVariant)
+            if (!internetOn) Text("Invites need Internet on, for both of you.", fontSize = 13.sp, color = amberText())
+            PillButton("Send it", primary = true, icon = Icons.Outlined.Share) { onDismiss(); invite.share() }
+            PillButton("Make a new link", primary = false, icon = Icons.Outlined.Refresh) { onDismiss(); invite.renew() }
+            Spacer(Modifier.height(8.dp))
+        }
+}
+
+/** Board WhatTheySee: what friends see, and what they never see. */
 @Composable
 fun WhatFriendsSeePage(onDone: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SeeCard("Friends get", cs.primary, true, listOf("Where you are, on Find", "Your calls for help, always with your place", "Meeting points you set", "Your name, photo, messages and rings"))
-        SeeCard("Never", cs.onSurfaceVariant, false, listOf("Your phone number or contacts", "Your chats with anyone else", "Anything once you remove them"))
-        Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("You're in control", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-            listOf("Pause your location for one friend, any time.", "Remove a friend from their profile.",
-                "Make a new link and the old ones stop working.").forEach { Text(it, fontSize = 16.sp, color = cs.onSurfaceVariant) }
-        }
+        SeeCard("They see", cs.primary, true, listOf(
+            "Where you are" to "You can switch it off. Calling for help always shows it",
+            "Your name and photo" to null,
+            "Your battery" to "So they know why you went quiet"))
+        SeeCard("They never see", cs.onSurfaceVariant, false, listOf("Your phone number or contacts" to null, "Your other chats" to null))
         PillButton("Got it", primary = true, onClick = onDone)
     }
 }
 
 @Composable
-private fun SeeCard(title: String, color: Color, yes: Boolean, lines: List<String>) {
+private fun SeeCard(title: String, color: Color, yes: Boolean, lines: List<Pair<String, String?>>) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-        lines.forEach { l ->
+        lines.forEach { (l, sub) ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(if (yes) Icons.Filled.Check else Icons.Filled.Close, null, tint = color, modifier = Modifier.size(20.dp))
-                Text(l, fontSize = 16.sp)
+                Column {
+                    Text(l, fontSize = 16.sp)
+                    if (sub != null) Text(sub, fontSize = 14.sp, color = cs.onSurfaceVariant)
+                }
             }
         }
     }
