@@ -26,13 +26,13 @@ class QuietAskTest {
 
     private fun rows() = QuietAsk.rows("pJo", joLast, friends, places, me, now)
 
-    @Test fun `who's listed: mutual friends with a recent place, not Jo, nearest to Jo first`() {
+    @Test fun `who's listed, mutual friends with a recent place, not Jo, nearest to Jo first`() {
         assertEquals(listOf("Priya", "Sam", "Ben", "Kai"), rows().map { it.name })
         val old = places + ("pSam" to north(300.0, now - 3 * 3_600_000L))
         assertFalse("an old place isn't listed", QuietAsk.rows("pJo", joLast, friends, old, me, now).any { it.name == "Sam" })
     }
 
-    @Test fun `who's ticked: within 200 m of Jo, not someone with me`() {
+    @Test fun `who's ticked, within 200 m of Jo, not someone with me`() {
         val r = rows().associateBy { it.name }
         assertTrue(r.getValue("Priya").ticked); assertTrue(r.getValue("Sam").ticked)
         assertFalse(r.getValue("Ben").ticked); assertFalse(r.getValue("Kai").ticked)

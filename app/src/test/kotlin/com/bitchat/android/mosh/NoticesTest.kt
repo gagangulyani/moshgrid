@@ -122,7 +122,7 @@ class NoticesTest {
     // 1.9 Phase 4: the Notifications page (boards Notifications, NotesMany, NotesEmpty, StayReady).
     private val seven = listOf("Maya", "Ravi", "Tess", "Omar", "Lina", "Dev", "Noor").mapIndexed { i, n -> "k$i" to n }
 
-    @Test fun `nothing at all: All good`() {
+    @Test fun `nothing at all says All good`() {
         val s = Notices.sections(Facts())
         assertTrue(s.empty)
         assertEquals("All good" to "Friends can reach you.", Notices.EMPTY)

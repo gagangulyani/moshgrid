@@ -19,7 +19,7 @@ class FoundCopyTest {
         assertEquals("Heard again", FoundCopy.page("Jo", LookingFor.Route.HEARD, null, false).sub)
     }
 
-    @Test fun `locked: only who`() {
+    @Test fun `locked, only who`() {
         for (r in LookingFor.Route.entries) {
             val p = FoundCopy.page("Jo", r, "30 m", locked = true)
             assertEquals(FoundCopy.Page("Jo is found", "Unlock to see where"), p)

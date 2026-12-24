@@ -8,7 +8,7 @@ import org.junit.Test
 /** Board Shade: every phone notification has a title of at most 30 letters and a text of at most 40. */
 class NoteCopyTest {
     /** 40 letters, synthetic. */
-    private val long = "Maximiliana-Alexandrina van den Heuvel-Oo"
+    private val long = "Maximiliana-Alexandrina van den Heuvel-O"
     private fun len(s: String) = s.codePointCount(0, s.length)
 
     /** Every copy function, with a long name and long words where it takes them. */
