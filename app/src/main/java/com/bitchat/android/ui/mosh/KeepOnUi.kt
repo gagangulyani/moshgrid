@@ -38,16 +38,20 @@ import com.bitchat.android.mosh.KeepRunning
 import com.bitchat.android.mosh.MoshMonitor
 import com.bitchat.android.mosh.MoshRuntime
 
-/** The keep-running rows, read again each time the person comes back from the phone's settings. */
+/** Bumped by every "My phone doesn't allow this", so every page that shows the rows (Phone check under its dialog too) sees it at once. */
+private val keepOnChanges = androidx.compose.runtime.mutableIntStateOf(0)
+
+/** The keep-running rows, read again each time the person comes back from the phone's settings or a row is confirmed. */
 @Composable
 internal fun rememberKeepOn(): Pair<KeepOn.Facts, (KRow) -> Unit> {
     val context = LocalContext.current
     val returns = rememberReturns()
-    var confirmed by remember { mutableStateOf(MoshRuntime.prefs.keepOnConfirmed.mapNotNull { n -> KRow.entries.find { it.name == n } }.toSet()) }
+    val changes = keepOnChanges.intValue
+    val confirmed = remember(changes) { MoshRuntime.prefs.keepOnConfirmed.mapNotNull { n -> KRow.entries.find { it.name == n } }.toSet() }
     val facts = remember(returns, confirmed) { KeepOn.read(context, confirmed) }
     return facts to { row ->
-        confirmed = confirmed + row
-        MoshRuntime.prefs.keepOnConfirmed = confirmed.map { it.name }.toSet()
+        MoshRuntime.prefs.keepOnConfirmed = (confirmed + row).map { it.name }.toSet()
+        keepOnChanges.intValue++
     }
 }
 
