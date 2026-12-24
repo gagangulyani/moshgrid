@@ -156,7 +156,6 @@ class MeshForegroundServiceStartupTest {
             Manifest.permission.BLUETOOTH_SCAN)
         return spy(Robolectric.buildService(MeshForegroundService::class.java).get()).apply {
             doReturn("Bitchat").whenever(this).getString(R.string.app_name)
-            doReturn("Mesh running").whenever(this).getString(R.string.mesh_service_notification_content, 0)
             doReturn("Turn off").whenever(this).getString(R.string.notification_action_turn_off)
         }
     }
