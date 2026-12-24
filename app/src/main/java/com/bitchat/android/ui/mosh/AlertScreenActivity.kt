@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.FlashlightOn
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -111,6 +111,20 @@ class AlertScreenActivity : ComponentActivity() {
         }
     }
 
+    /** Unlock, then [go]; nothing happens if the unlock is cancelled (R8). */
+    private fun afterUnlock(go: () -> Unit) {
+        val km = getSystemService(KeyguardManager::class.java)
+        val locked = km != null && km.isKeyguardLocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        com.bitchat.android.mosh.RingAnswer.whenUnlocked(locked, unlock = { done ->
+            km?.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() { done(true) }
+                override fun onDismissCancelled() { done(false) }
+                override fun onDismissError() { done(false) }
+            })
+        }, go = go)
+    }
+
+    /** Board InRing: who rings and why, then the answers. "Send where I am" only for a mutual friend I haven't paused (R8). */
     @Composable
     private fun RingScreen() {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -118,15 +132,39 @@ class AlertScreenActivity : ComponentActivity() {
         val inc = remember(now) { MoshRings.incoming() }
         val ends = remember(now) { MoshRings.ringEndsAt() }
         if (inc == null || (ends != null && now > ends)) { LaunchedEffect(Unit) { finish() }; return }
-        AskPage(inc.title, inc.groupName?.let { inc.line }, picture = { RingPicture(inc.names[0], inc.peer, it) }) {
-            AskButton("On my way", Icons.AutoMirrored.Filled.DirectionsWalk) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_ON_MY_WAY); finish() }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AskTile("I'm OK", Icons.Outlined.Check) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_OK); finish() }
-                AskTile(if (inc.groupName != null) "Open group" else "Open chat", Icons.Outlined.ChatBubbleOutline) {
-                    MoshRings.openIntent(this@AlertScreenActivity)?.let { openApp(it) } ?: finish()
+        val locked by lockedState
+        val copy = com.bitchat.android.mosh.CallCopy.inRing(inc.title, inc.why, locked)
+        val ringer = inc.peer
+        val mutual = MoshRuntime.mutualFriends().any { it.peerID == ringer }
+        val place = inc.onlyOne && com.bitchat.android.mosh.RingAnswer.placeButton(mutual, ringer in MoshRuntime.prefs.pausedFriends)
+        AskPage(copy.title, copy.sub, note = copy.note, picture = { RingPicture(inc.names[0], inc.peer, it) }) {
+            if (place) AskButton("Send where I am", Icons.Outlined.LocationOn) {
+                afterUnlock {
+                    MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_OK)
+                    // Checked again now: they may have been removed or paused while it rang.
+                    com.bitchat.android.mosh.RingAnswer.sendWhereIAm(ringer, MoshRuntime.mutualFriends().map { it.peerID }.toSet(),
+                        MoshRuntime.prefs.pausedFriends, MoshRuntime.myLocation.value) { p, to -> MoshRuntime.sender.send(p, to) }
+                    finish()
                 }
-                AskTile("Silence 1 h", Icons.Outlined.NotificationsOff) { MoshRings.silenceForAnHour(this@AlertScreenActivity); finish() }
             }
+            if (place) AskTile2("On my way", Icons.AutoMirrored.Filled.DirectionsWalk, "I'm OK", Icons.Outlined.Check)
+            else {
+                AskButton("On my way", Icons.AutoMirrored.Filled.DirectionsWalk) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_ON_MY_WAY); finish() }
+                AskNo("I'm OK") { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_OK); finish() }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AskTile("Not now", Icons.Outlined.Close) { MoshRings.silence(this@AlertScreenActivity); finish() }
+                AskTile("Silence for 1 h", Icons.Outlined.NotificationsOff) { MoshRings.silenceForAnHour(this@AlertScreenActivity); finish() }
+            }
+        }
+    }
+
+    /** On my way and I'm OK side by side, under "Send where I am". */
+    @Composable
+    private fun AskTile2(a: String, aIcon: androidx.compose.ui.graphics.vector.ImageVector, b: String, bIcon: androidx.compose.ui.graphics.vector.ImageVector) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AskTile(a, aIcon) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_ON_MY_WAY); finish() }
+            AskTile(b, bIcon) { MoshRings.answer(this@AlertScreenActivity, Ring.REPLY_OK); finish() }
         }
     }
 
@@ -138,8 +176,8 @@ class AlertScreenActivity : ComponentActivity() {
         val ask = remember(now) { com.bitchat.android.mosh.MoshFlash.pendingAsk(peer) }
         if (ask == null) { LaunchedEffect(Unit) { finish() }; return }
         val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
-        AskPage("$name is close but can't see you", "Hold up your phone, lit up bright", picture = { LightPicture(avatarColor(peer), it) }) {
-            AskButton("Light up my screen", Icons.Filled.FlashlightOn) {
+        AskPage("$name can't spot you", "Light up your screen and hold it high?", picture = { LightPicture(avatarColor(peer), it) }) {
+            AskButton("Light up", Icons.Filled.FlashlightOn) {
                 com.bitchat.android.mosh.MoshFlash.accept(this@AlertScreenActivity, peer, ask)
                 openApp(Intent(this@AlertScreenActivity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -165,10 +203,10 @@ class AlertScreenActivity : ComponentActivity() {
         val heading = rememberHeadingState()
         // An old place would point the wrong way: they are walking.
         val them = places[peer]?.takeIf { now - it.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS }
-        AskPage("$name is coming to find you", "Can you stay where you are?",
-            note = if (locked) null else "If you stay, $name gets your location every few seconds until they find you, for up to 15 minutes.",
+        val copy = com.bitchat.android.mosh.CallCopy.inComing(name, locked)
+        AskPage(copy.title, copy.sub, note = copy.note,
             picture = { ComingPicture(name, peer, me, them, locked, heading, it) }) {
-            AskButton("Stay here", Icons.Outlined.LocationOn) {
+            AskButton("OK, I'll wait", Icons.Outlined.LocationOn) {
                 com.bitchat.android.mosh.MoshFindSession.accept(this@AlertScreenActivity, peer)
                 openApp(Intent(this@AlertScreenActivity, MainActivity::class.java)
                     .putExtra(com.bitchat.android.mosh.HelpNotifier.EXTRA_OPEN_FIND, peer)

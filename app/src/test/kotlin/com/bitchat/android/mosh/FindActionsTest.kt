@@ -108,4 +108,14 @@ class FindActionsTest {
     @Test fun `their Help with no place yet has no map button`() {
         assertEquals(listOf("Call 112", "Message"), row(st("Priya", ageMs = null).copy(theirHelp = true)))
     }
+
+    // Board Waiting: Jo is coming to me and I'm staying put.
+    @Test fun `staying put for them, I had to move, then ring, message, light up`() {
+        val s = st().copy(findingMe = true)
+        assertEquals(Do.MOVED, FindActions.of(s).main?.action)
+        assertEquals("I had to move", main(s))
+        assertEquals(listOf("Ring", "Message", "Light up"), row(s))
+        assertEquals("On the way to you", FindActions.headLine(s, null, now))
+        assertEquals("I had to move", FindActions.MOVED_TEXT)
+    }
 }

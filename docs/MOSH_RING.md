@@ -9,7 +9,8 @@ Alert ladder: Message (quiet) < Ring (amber bell, 30 s, can be silenced or switc
 ```
 RING = u8 version(1) | str ringId | u8 kind | u8 reason | u8 reply | str groupId | u64 atMs
 kind:   0 ring, 1 answered, 2 stop, 3 received (1.6: "it is ringing on this phone")
-reason: 0 none, 1 regroup, 2 check the chat, 3 meeting point   (group rings, UI later)
+reason: 0 none, 1 come to me, 2 check the chat, 3 go to the meeting spot, 4 where are you?, 5 we're leaving
+        (1.9.0 decodes 0..5 and sends only 0..3; 6 and up are rejected. See "more ring reasons" below.)
 reply:  kind 1: 0 picked up, 1 I'm OK, 2 On my way
         kind 3: 0 ringing out loud, 1 arrived quietly (rings from you silenced or switched off)
 groupId: empty for one friend
@@ -53,16 +54,17 @@ A friend's Alert is answered with the same RING message. `ringId` is the Alert's
 Only a current friend's answer to the Alert that is on now counts. "On my way" is never taken back by a later
 "received". Phones from 1.5 to 1.8.0 ignore all three: they match no ring.
 
-## Planned (1.9.0 and 1.9.1): more ring reasons
+## More ring reasons (1.9.0 done, 1.9.1 planned)
 
 Board words: "Where are you?", "Come to me", "We're leaving", and a reason on a one-to-one ring too.
 Plan: `docs/superpowers/plans/2026-12-24-redesign-1.9.md`, task 6.6 and ruling R7.
 
 - reason codes: 4 where are you, 5 we're leaving. "Come to me" is today's 1 (regroup). Words for 2 and 3 become
   "Check the chat" and "Go to the meeting spot".
-- **1.9.0 decodes** reasons 0..5 (today `p.reason in 0..3`, `MoshPayloads.kt:340`) and a reason with an empty groupId,
+- **1.9.0 decodes** (done) reasons 0..5 (`p.reason in 0..5` in `MoshPayloads.kt`) and a reason with an empty groupId,
   and shows it on the ring page. 6 and up are still rejected (fail closed). **1.9.0 sends only 0..3**: "Where are you?"
   and "We're leaving" go as a plain ring (0) plus a chat line with the words; one-to-one rings still send 0.
 - **1.9.1 sends** 4, 5 and one-to-one reasons. 1.8 phones drop a ring with reason 4 or 5 (fail closed); how 1.9.1 tells a
   1.9 phone from a 1.8 one (or keeps the 1.9.0 fallback for everyone) is decided in 1.9.1's plan, not yet designed.
-- Golden vectors: `RingTest` adds reason 4, reason 5 and a one-to-one reason; reason 6 is rejected.
+- Golden vectors (done): `RingTest` has reason 4, reason 5 and a one-to-one reason; reasons 6 and 255 are rejected;
+  `RingBook.groupSend` never puts 4 or 5 on the wire in 1.9.0.

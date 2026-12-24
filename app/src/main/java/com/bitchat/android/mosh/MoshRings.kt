@@ -59,7 +59,7 @@ object MoshRings {
         if (MoshRuntime.store.activeHelp.value.containsKey(peerID)) return RingResult.TheirAlert
         book.nextAllowedAt(peerID)?.let { return RingResult.TooSoon(it) }
         val now = System.currentTimeMillis()
-        val r = Ring(UUID.randomUUID().toString(), Ring.RING, Ring.REASON_NONE, Ring.REPLY_NONE, "", now)
+        val r = Ring(UUID.randomUUID().toString(), Ring.RING, RingBook.ONE_TO_ONE_REASON, Ring.REPLY_NONE, "", now)
         val route = MoshRuntime.sender.send(r, peerID)
         if (route == MoshRoute.NONE || route == MoshRoute.RATE_LIMITED) return RingResult.NotReachable
         book.noteSent(peerID)
@@ -68,7 +68,10 @@ object MoshRings {
         return RingResult.Sent
     }
 
-    /** Ring everyone in [groupId] who allows rings (1.6), with a [reason]. One ring id for all of them. */
+    /**
+     * Ring everyone in [groupId] who allows rings (1.6), for [reason] (one of [RingBook.GROUP_CHOICES]). One ring id for
+     * all of them. 1.9.0 (R7): what goes on the wire is [RingBook.groupSend], never 4 or 5; their words go as a chat line.
+     */
     @Synchronized
     fun ringGroup(context: Context, groupId: String, reason: Int): RingResult {
         if (!MoshRuntime.isInitialised) return RingResult.NotReachable
@@ -76,9 +79,11 @@ object MoshRings {
         val key = "g:$groupId"
         book.nextAllowedAt(key)?.let { return RingResult.TooSoon(it) }
         val now = System.currentTimeMillis()
-        val r = Ring(UUID.randomUUID().toString(), Ring.RING, reason, Ring.REPLY_NONE, groupId, now)
+        val send = RingBook.groupSend(reason)
+        val r = Ring(UUID.randomUUID().toString(), Ring.RING, send.reason, Ring.REPLY_NONE, groupId, now)
         val reached = MoshGroups.sendToMembers(groupId, r)
         if (reached.isEmpty()) return RingResult.NotReachable
+        send.chatLine?.let { MoshGroups.sendText(groupId, it) }
         book.noteSent(key)
         _outgoing.value = _outgoing.value + reached.associateWith { Outgoing(r.ringId, now) }
         _groupRings.value = _groupRings.value + (groupId to GroupRing(r.ringId, now, reason, reached))
@@ -89,7 +94,7 @@ object MoshRings {
     @Synchronized
     fun stopGroup(groupId: String) {
         val g = _groupRings.value[groupId] ?: return
-        val stop = Ring(g.ringId, Ring.STOP, g.reason, Ring.REPLY_NONE, groupId, System.currentTimeMillis())
+        val stop = Ring(g.ringId, Ring.STOP, RingBook.groupSend(g.reason).reason, Ring.REPLY_NONE, groupId, System.currentTimeMillis())
         MoshGroups.sendToMembers(groupId, stop)
         _outgoing.value = _outgoing.value + g.members.mapNotNull { p -> _outgoing.value[p]?.takeIf { it.ringId == g.ringId }?.let { p to it.copy(stopped = true) } }
     }
@@ -196,19 +201,24 @@ object MoshRings {
         }
     }
 
-    /** Who is ringing me now: title, line and names; null when nobody is. */
-    data class Incoming(val title: String, val line: String, val names: List<String>, val groupName: String?, val peer: String)
+    /**
+     * Who is ringing me now: title, line and names; null when nobody is. [why]: the group and the reason (board InRing),
+     * null for a plain one-to-one ring. [peer]: the newest ringer; [onlyOne]: nobody else rings at the same time.
+     */
+    data class Incoming(val title: String, val line: String, val names: List<String>, val groupName: String?, val peer: String,
+                        val why: String? = null, val onlyOne: Boolean = true)
 
     @Synchronized fun incoming(): Incoming? {
         dropOld()
         if (ringers.isEmpty()) return null
         val names = ringers.keys.map { MoshRuntime.friends.displayName(it) ?: MoshGroups.memberByPeer(it)?.name ?: "A friend" }
-        val title = when (names.size) { 1 -> "${names[0]} is ringing you"; 2 -> "${names[0]} and ${names[1]} are ringing you"; else -> "${names[0]} and ${names.size - 1} others are ringing you" }
-        val newest = ringers.values.maxBy { it.atMs }
-        // A group ring says which group and why ("Camp crew: Meet up now") and opens the group.
-        val groupName = newest.groupId.takeIf { it.isNotEmpty() }?.let { id -> MoshGroups.store.groups.value.firstOrNull { it.id == id }?.roster?.name }
-        val line = if (groupName != null) "$groupName: " + (RingBook.reasonText(newest.reason) ?: "pick up") else "Tap to open the chat."
-        return Incoming(title, line, names, groupName, ringers.keys.first())
+        val title = RingBook.ringTitle(names)
+        val newest = ringers.entries.maxBy { it.value.atMs }
+        // A group ring says which group and why ("Camp crew · “Come to me”") and opens the group. From 1.9.0 a one-to-one
+        // ring may carry a reason too (decoded only; 1.9.1 sends it).
+        val groupName = newest.value.groupId.takeIf { it.isNotEmpty() }?.let { id -> MoshGroups.store.groups.value.firstOrNull { it.id == id }?.roster?.name }
+        val why = RingBook.ringLine(groupName, newest.value.reason)
+        return Incoming(title, why ?: "Tap to open the chat.", names, groupName, newest.key, why, ringers.size == 1)
     }
 
     /** A ring nobody answered is over when its sound stops (with a few seconds for a late tap). */

@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -31,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,10 +52,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +65,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -96,85 +90,36 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 
 /**
- * The Share tab: my socials code (any phone camera opens it) and a scanner for other people's codes.
- * Made for strangers: the code holds only the links I tick, never my location or a way to message me.
+ * The Socials side of the code page (board SwapSocials): my socials code (any phone camera opens it), what it holds,
+ * My links, and Scan their code. Made for strangers: only the links I leave on, never where I am or a way to message me.
  * See docs/MOSH_SOCIALS.md.
  */
 @Composable
-fun ShareTab(chatViewModel: ChatViewModel, onEditLinks: () -> Unit, onPeopleMet: () -> Unit, banners: @Composable () -> Unit = {}, showTitle: Boolean = true) {
-    val context = LocalContext.current
-    val book = remember { MoshSocials.of(context) }
-    val links by book.links.collectAsState()
-    var scanning by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
-        if (showTitle) MoshTitle("Swap socials")
-        banners()
-        if (links.isEmpty() && !scanning) {
-            ShareEmpty(onAdd = onEditLinks, onScan = { scanning = true })
-            return@Column
-        }
-        TwoWay("My code", "Scan", scanning) { scanning = it }
-        Spacer(Modifier.height(12.dp))
-        if (scanning) ScanAnyCode(chatViewModel, onShowMine = { scanning = false })
-        else MyCode(chatViewModel.nickname.collectAsState().value, onEditLinks, onPeopleMet)
-    }
-}
-
-@Composable
-private fun ShareEmpty(onAdd: () -> Unit, onScan: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Spacer(Modifier.height(24.dp))
-        Text("Give people you meet your links", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 30.sp)
-        Text("Paste links to your Instagram, Spotify or anything else. People you meet scan your code with any phone camera. " +
-            "They don't need MoshGrid.", fontSize = 16.sp, color = cs.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        BigButton("Add my links", Icons.Filled.Add, primary = true, onClick = onAdd)
-        BigButton("Scan someone's code", Icons.Outlined.QrCodeScanner, primary = false, onClick = onScan)
-    }
-}
-
-/** My code, the links it holds (tap to leave one out), and the two socials pages. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun MyCode(name: String, onEditLinks: () -> Unit, onPeopleMet: () -> Unit) {
+internal fun SocialsTab(name: String, onMyLinks: () -> Unit, onScan: () -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val book = remember { MoshSocials.of(context) }
     val links by book.links.collectAsState()
     val hidden by book.hidden.collectAsState()
-    val met by book.met.collectAsState()
     val shared = links.filter { it !in hidden }
-    val code = remember(name, shared) { SocialsCode.encode(name, shared) }
-    FullBrightness()
+    val code = remember(name, shared) { if (shared.isEmpty()) null else SocialsCode.encode(name, shared) }
+    if (links.isNotEmpty()) FullBrightness()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        CodeCard(code, name, shared)
-        Text("This code shares", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val labels = links.map(SocialsCode::label)
-            links.forEachIndexed { i, link ->
-                val on = link !in hidden
-                // Two links on the same site show their addresses, so the chips can be told apart.
-                val text = if (labels.count { it == labels[i] } > 1) SocialsCode.shown(link) else labels[i]
-                Row(Modifier.heightIn(min = 48.dp).clip(MoshShapes.Pill)
-                    .background(if (on) cs.primary else Color.Transparent)
-                    .border(1.5.dp, if (on) cs.primary else cs.outline, MoshShapes.Pill)
-                    .clickable(role = Role.Checkbox) { book.setShown(link, !on) }
-                    .semantics { selected = on; contentDescription = "$text, ${if (on) "in your code" else "left out"}" }
-                    .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (on) Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = cs.onPrimary)
-                    Text(text, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (on) cs.onPrimary else cs.onSurface, maxLines = 1)
-                }
+        verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (links.isEmpty()) {
+            Text("Give people you meet your links", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 28.sp)
+            Text("Paste links to your Instagram, Spotify or anything else. People you meet scan your code with any phone camera. " +
+                "They don't need MoshGrid.", fontSize = 16.sp, color = cs.onSurfaceVariant)
+            BigButton("Add my links", Icons.Filled.Add, primary = true, onClick = onMyLinks)
+        } else {
+            CodeCard(code, name, shared, codeSize = 196.dp)
+            Text("Only your links. Never where you are.", fontSize = 15.sp, color = cs.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+                MoshActionRow("My links", shared.map(SocialsCode::label).distinct().joinToString(", ").ifEmpty { "All switched off" }, null, onMyLinks)
             }
         }
-        Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
-            MoshActionRow("Edit my links", "${links.size} of ${SocialsCode.MAX_LINKS} links", null, onEditLinks)
-            MoshActionRow("People I met", if (met.isEmpty()) "Nobody saved yet" else "${met.size} saved", null, onPeopleMet)
-        }
-        LockNote("Any phone camera opens this code. It holds only the links ticked here, never your location or a way to message you. Nothing is uploaded.")
+        PillButton(if (links.isEmpty()) "Scan someone's code" else "Scan their code", primary = links.isNotEmpty(),
+            icon = Icons.Outlined.QrCodeScanner, onClick = onScan)
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -280,22 +225,22 @@ internal fun ScanAnyCode(chatViewModel: ChatViewModel, onShowMine: () -> Unit, f
                 key(round) { ScannerView(onScan = onScan) }
                 Box(Modifier.fillMaxSize(0.68f).border(3.dp, cs.primary, RoundedCornerShape(18.dp)))
             }
-            Text("Point at any MoshGrid code", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
-            Text("Friend codes, socials codes and invite links all work. We tell you which one it is before anything happens.",
-                fontSize = 15.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+            // Board Scan.
+            Text("Any MoshGrid code", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
         } else {
             Spacer(Modifier.height(16.dp))
-            Text("Camera not allowed", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            Text("MoshGrid needs the camera to scan codes. Nothing it sees is saved or sent.", fontSize = 16.sp,
+            // Board ScanOff.
+            Text("MoshGrid can't use the camera", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+            Text("Allow it, or let them scan your code.", fontSize = 16.sp,
                 color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
             BigButton("Allow camera", null, primary = true) { camera.launchPermissionRequest() }
             TextButton(onClick = {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }) { Text("Open phone settings", fontWeight = FontWeight.Bold) }
-            TextButton(onClick = onShowMine) { Text("Show my code instead", fontWeight = FontWeight.Bold) }
         }
         footer()
+        PillButton("Show my code", primary = false, onClick = onShowMine)
     }
     val done: () -> Unit = { result = null; round += 1 }
     when (val r = result) {
@@ -321,7 +266,7 @@ internal fun AddScannedFriend(chatViewModel: ChatViewModel, qr: VerificationServ
     }, onCancel = done)
 }
 
-/** Scanned a friend code (board 5): who, what adding them means, Add / Cancel. */
+/** Board ScannedFriend: who, what adding them means, Add. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ScannedFriendSheet(qr: VerificationService.VerificationQR, onAdd: () -> Unit, onCancel: () -> Unit) {
@@ -330,21 +275,15 @@ private fun ScannedFriendSheet(qr: VerificationService.VerificationQR, onAdd: ()
     com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onCancel) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            MoshAvatar(who, qr.noiseKeyHex, 84.dp)
-            Text("FRIEND CODE", color = Color(0xFF2C3A0E), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFE6FFB0)).padding(horizontal = 12.dp, vertical = 4.dp))
-            Text("Add $who as a friend?", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
-            Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surfaceVariant).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("You can find each other on the map", "You can call each other for help", "Chat over Bluetooth with no signal").forEach { l ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Filled.Check, null, tint = cs.primary, modifier = Modifier.size(20.dp))
-                        Text(l, fontSize = 15.sp)
-                    }
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Add $who?", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, contentDescription = "Close") }
             }
+            MoshAvatar(who, qr.noiseKeyHex, 84.dp)
+            Text("You'll see each other on Find and can call each other for help.", fontSize = 16.sp, color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center)
             PillButton("Add $who", primary = true, icon = Icons.Outlined.PersonAdd, onClick = onAdd)
-            TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Cancel", fontWeight = FontWeight.Bold) }
-            Text("They'll see a request to add you back.", fontSize = 13.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
@@ -368,9 +307,9 @@ fun SocialsCardSheet(card: SocialsCard, savedAt: MetPerson?, onDismiss: () -> Un
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 MoshAvatar(who, card.name + card.links.firstOrNull().orEmpty(), 60.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(who, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(if (savedAt != null) "Saved ${com.bitchat.android.mosh.DayLabels.label(savedAt.atMs)}. Not a friend." else "Scanned just now. Not a friend.",
-                        fontSize = 14.sp, color = cs.onSurfaceVariant)
+                    Text("$who's links", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                    Text((if (savedAt != null) "Saved ${com.bitchat.android.mosh.DayLabels.label(savedAt.atMs)}. " else "") +
+                        "Not a friend. $who can't see where you are.", fontSize = 14.sp, color = cs.onSurfaceVariant)
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close") }
             }
@@ -389,8 +328,7 @@ fun SocialsCardSheet(card: SocialsCard, savedAt: MetPerson?, onDismiss: () -> Un
                     }
                 }
             }
-            Text("Links from someone you just met: check the address before you open one. $who can't see your location or message you in MoshGrid.",
-                fontSize = 13.sp, color = cs.onSurfaceVariant)
+            Text("Check the address before you open one.", fontSize = 13.sp, color = cs.onSurfaceVariant)
             if (savedAt != null) {
                 BigButton("Forget $who", null, primary = false) { book.forget(savedAt); onDismiss() }
             } else {
@@ -410,54 +348,63 @@ private fun openLink(context: Context, link: String) {
     }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("open_link_failed", it); Toast.makeText(context, "No browser found to open this link.", Toast.LENGTH_SHORT).show() }
 }
 
-/** Edit my links: paste profile links; the name of each comes from its site. Saved as you type. */
+/**
+ * My links (board MyLinks): one switch per link to leave it out of my code tonight, and a box to paste a new one.
+ * Saved at once; the name of each comes from its site.
+ */
 @Composable
 fun EditLinksPage() {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val book = remember { MoshSocials.of(context) }
-    val drafts = remember { mutableStateListOf<String>().apply { addAll(book.links.value); if (size < SocialsCode.MAX_LINKS) add("") } }
-    fun save() { book.setLinks(drafts.toList()) }
+    val links by book.links.collectAsState()
+    val hidden by book.hidden.collectAsState()
+    var draft by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Paste links to the profiles you're happy to give people you meet. Copy each one from the app's Share profile button.",
-            fontSize = 16.sp, color = cs.onSurfaceVariant)
-        Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 6.dp)) {
-            drafts.forEachIndexed { i, value ->
-                val clean = SocialsCode.cleanLink(value)
-                val (label, bad) = when {
-                    value.isBlank() -> "New link" to false
-                    clean != null && drafts.take(i).any { SocialsCode.cleanLink(it) == clean } -> "Already added above" to true
-                    clean != null -> SocialsCode.label(clean) to false
-                    "://" in value && !value.trim().startsWith("https://") -> "Needs to start with https://" to true
-                    else -> "That isn't a link MoshGrid can use" to true
-                }
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        Text("Switch off what you don't want to share tonight.", fontSize = 16.sp, color = cs.onSurfaceVariant)
+        if (links.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+            val labels = links.map(SocialsCode::label)
+            links.forEachIndexed { i, link ->
+                val on = link !in hidden
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (bad) cs.error else cs.onSurfaceVariant)
-                        BasicTextField(value = value, onValueChange = { drafts[i] = it.replace("\n", ""); save() }, singleLine = true,
-                            textStyle = TextStyle(color = cs.onSurface, fontSize = 16.sp), cursorBrush = SolidColor(cs.primary),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Link ${i + 1}" },
-                            decorationBox = { inner ->
-                                Box(contentAlignment = Alignment.CenterStart) {
-                                    if (value.isEmpty()) Text("https://", color = cs.onSurfaceVariant, fontSize = 16.sp)
-                                    inner()
-                                }
-                            })
+                    Column(Modifier.weight(1f)) {
+                        Text(labels[i], fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(SocialsCode.shown(link), fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1)
                     }
-                    IconButton(onClick = { drafts.removeAt(i); if (drafts.isEmpty()) drafts.add(""); save() },
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(cs.surfaceVariant)) {
-                        Icon(Icons.Filled.Close, contentDescription = "Remove link ${i + 1}", modifier = Modifier.size(18.dp))
+                    androidx.compose.material3.Switch(checked = on, onCheckedChange = { book.setShown(link, it) },
+                        modifier = Modifier.semantics { contentDescription = "Share ${labels[i]}" })
+                    IconButton(onClick = { book.setLinks(links - link) }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = "Remove ${labels[i]}", modifier = Modifier.size(18.dp))
                     }
                 }
             }
-            if (drafts.size < SocialsCode.MAX_LINKS) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { drafts.add("") },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.Add, null, tint = cs.primary)
-                    Text("Add a link", color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+        if (links.size < SocialsCode.MAX_LINKS) {
+            val clean = SocialsCode.cleanLink(draft)
+            val problem = when {
+                draft.isBlank() -> null
+                clean != null && clean in links -> "Already in your links"
+                clean != null -> null
+                "://" in draft && !draft.trim().startsWith("https://") -> "Needs to start with https://"
+                else -> "That isn't a link MoshGrid can use"
+            }
+            Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicTextField(value = draft, onValueChange = { draft = it.replace("\n", "") }, singleLine = true,
+                    textStyle = TextStyle(color = cs.onSurface, fontSize = 16.sp), cursorBrush = SolidColor(cs.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "Paste a link" },
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (draft.isEmpty()) Text("Paste a link", color = cs.onSurfaceVariant, fontSize = 16.sp)
+                            inner()
+                        }
+                    })
+                if (problem != null) Text(problem, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cs.error)
+                if (clean != null && problem == null) PillButton("Add ${SocialsCode.label(clean)}", primary = true, icon = Icons.Filled.Add) {
+                    book.setLinks(links + clean); draft = ""
                 }
             }
         }
@@ -478,7 +425,7 @@ fun PeopleMetPage() {
         if (met.isEmpty()) {
             Spacer(Modifier.height(24.dp))
             Text("Nobody saved yet", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Scan someone's socials code in Socials, then tap Save to People I met. Their links wait here for when you have signal.",
+            Text("Scan someone's socials code, then tap Save to People I met. Their links wait here for when you have signal.",
                 fontSize = 16.sp, color = cs.onSurfaceVariant)
         }
         met.groupBy { com.bitchat.android.mosh.DayLabels.label(it.atMs) }.forEach { (day, people) ->
@@ -499,25 +446,9 @@ fun PeopleMetPage() {
             }
         }
         Spacer(Modifier.height(4.dp))
-        LockNote("Only on this phone. Open someone and tap Forget to remove them; panic wipe clears the list.")
+        Text("Saved only on this phone.", fontSize = 14.sp, color = cs.onSurfaceVariant)
     }
     open?.let { p -> SocialsCardSheet(p.card, savedAt = p) { open = null } }
-}
-
-@Composable
-private fun TwoWay(left: String, right: String, rightOn: Boolean, onChange: (Boolean) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(52.dp).clip(MoshShapes.Pill).background(cs.surface).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(left to false, right to true).forEach { (label, isRight) ->
-            val on = rightOn == isRight
-            Box(Modifier.weight(1f).fillMaxSize().clip(MoshShapes.Pill).background(if (on) cs.onSurface else Color.Transparent)
-                .clickable(role = Role.Tab) { onChange(isRight) }.semantics { selected = on },
-                contentAlignment = Alignment.Center) {
-                Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = if (on) cs.surface else cs.onSurfaceVariant)
-            }
-        }
-    }
 }
 
 @Composable

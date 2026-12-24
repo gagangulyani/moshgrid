@@ -245,6 +245,7 @@
         <receiver android:name=".mosh.AlertActionReceiver" android:exported="false" />
         <receiver android:name=".mosh.FlashActionReceiver" android:exported="false" />
         <receiver android:name=".mosh.FindSessionReceiver" android:exported="false" />
+        <receiver android:name=".mosh.NearbyActionReceiver" android:exported="false" />
         <receiver
             android:name=".service.ConversationNotificationReceiver"
             android:enabled="true"

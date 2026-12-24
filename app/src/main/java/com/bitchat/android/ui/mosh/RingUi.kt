@@ -1,5 +1,7 @@
 package com.bitchat.android.ui.mosh
 
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.foundation.layout.Spacer
 import android.content.Context
 import android.widget.Toast
@@ -68,7 +70,7 @@ fun rememberRingAction(peerID: String?): (() -> Unit)? {
     if (asking) AlertDialog(
         onDismissRequest = { asking = false },
         title = { Text("Ring $name?") },
-        text = { Text("Rings $name's phone loudly for 30 seconds. Use it when a message isn't enough.") },
+        text = { Text("$name's phone rings loudly for 30 seconds. Use it when a message isn't enough.") },
         confirmButton = { TextButton(onClick = { asking = false; MoshRuntime.prefs.ringExplained = true; ringWithFeedback(context, peerID) }) { Text("Ring") } },
         dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
     )
@@ -100,20 +102,25 @@ fun RingStatusLine(peerID: String?) {
     }
 }
 
-/** The bell in a group chat (1.6): pick a reason, then everyone in the group who allows rings is rung. */
+/**
+ * Ring the group (board RingGroup): the board's three words. 1.9.0 sends "Come to me" as today's regroup and the other
+ * two as a plain ring plus a chat line with the words (R7, [RingBook.groupSend]).
+ */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun GroupRingSheet(groupId: String, groupName: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val phones = remember(groupId) { com.bitchat.android.mosh.MoshGroups.otherMembers(groupId) }
     com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
         androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Ring $groupName", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-            Text("Everyone's phone rings for 30 seconds. Pick why, so they know what to do.", fontSize = 15.sp, color = cs.onSurfaceVariant)
-            listOf(Ring.REASON_REGROUP, Ring.REASON_CHECK_CHAT, Ring.REASON_MEETING_POINT, Ring.REASON_NONE).forEach { reason ->
-                val label = RingBook.reasonText(reason) ?: "Just ring"
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(if (reason == Ring.REASON_REGROUP) RingAmber else cs.surfaceVariant, MoshShapes.Pill)
+            Text(if (phones == 1) "1 phone rings for 30 seconds." else "$phones phones ring for 30 seconds.", fontSize = 15.sp, color = cs.onSurfaceVariant)
+            RingBook.GROUP_CHOICES.forEach { reason ->
+                val label = RingBook.reasonText(reason) ?: return@forEach
+                val lead = reason == RingBook.GROUP_CHOICES.first()
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(if (lead) RingAmber else cs.surfaceVariant, MoshShapes.Pill)
                     .clickable(role = Role.Button) {
                         onDismiss()
                         when (val r = MoshRings.ringGroup(context, groupId, reason)) {
@@ -123,7 +130,7 @@ fun GroupRingSheet(groupId: String, groupName: String, onDismiss: () -> Unit) {
                             MoshRings.RingResult.TheirAlert, MoshRings.RingResult.NotReachable -> Toast.makeText(context, "Can't reach anyone in $groupName right now. Turn on Bluetooth or Internet.", Toast.LENGTH_LONG).show()
                         }
                     }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (reason == Ring.REASON_REGROUP) Color.Black else cs.onSurface)
+                    Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (lead) Color.Black else cs.onSurface)
                 }
             }
             Spacer(Modifier.heightIn(min = 8.dp))
@@ -155,6 +162,29 @@ fun GroupRingStatus(groupId: String) {
             val name = MoshRuntime.friends.displayName(p) ?: com.bitchat.android.mosh.MoshGroups.memberByPeer(p)?.name ?: "Someone"
             Text(RingBook.statusLine(name, o.startedMs, now, o.receivedMs, o.quiet, o.answeredReply, o.stopped, MoshRings.confirms(p)),
                 fontSize = 13.sp, color = cs.onSurfaceVariant)
+        }
+    }
+}
+
+/** Board ChatAttach: "Add a photo", then Camera or Gallery. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun AddPhotoSheet(onDismiss: () -> Unit, onCamera: () -> Unit, onGallery: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Add a photo", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            listOf(Triple("Camera", Icons.Filled.PhotoCamera, onCamera),
+                Triple("Gallery", Icons.Filled.Photo, onGallery)).forEach { (label, icon, go) ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(cs.surfaceVariant, MoshShapes.Pill)
+                    .clickable(role = Role.Button, onClick = go).padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(icon, contentDescription = null, tint = cs.onSurface)
+                    Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.heightIn(min = 8.dp))
         }
     }
 }

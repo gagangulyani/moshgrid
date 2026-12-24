@@ -267,10 +267,10 @@ internal suspend fun sendOpenedInvite(context: Context, l: InviteLink): MoshInvi
     val r = withContext(Dispatchers.IO) { MoshInvites.sendRequest(context, l) }
     if (r == MoshInvites.SendResult.Sent) com.bitchat.android.mosh.JustAdded.mark(l.noiseKeyHex, l.name)
     Toast.makeText(context, when (r) {
-        MoshInvites.SendResult.Sent -> "Request sent. ${l.name} shows as waiting until they accept."
+        MoshInvites.SendResult.Sent -> "Asked ${l.name}. They show as waiting until they accept."
         MoshInvites.SendResult.AlreadyFriends -> "You're already friends."
         MoshInvites.SendResult.Mine -> "That's your own invite link."
-        MoshInvites.SendResult.Expired -> "This invite has expired. Ask ${l.name} to share their link again."
+        MoshInvites.SendResult.Expired -> "This link has expired. Ask ${l.name} for a new one."
         MoshInvites.SendResult.NotReady -> "Couldn't send yet. Check your connection and try again."
     }, Toast.LENGTH_LONG).show()
     if (r != MoshInvites.SendResult.NotReady) MoshInvites.dismissOpened()
@@ -286,23 +286,25 @@ fun OpenedInviteDialog() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val expired = l.expiresAtSec * 1000 < System.currentTimeMillis()
+    // Boards InviteOpened and InviteExpired.
     AlertDialog(
         onDismissRequest = { MoshInvites.dismissOpened() },
-        title = { Text(if (expired) "This invite has expired" else if (pasted) "Invite from your clipboard: add ${l.name}?" else "Add ${l.name}?") },
+        title = { Text(if (expired) "This link has expired" else if (pasted) "Invite from your clipboard: add ${l.name}?" else "Add ${l.name}?") },
         text = {
             Text(when {
-                expired -> "Ask ${l.name} to share their link again. Their MoshGrid makes a new one."
-                !MoshRuntime.prefs.internet -> "Invites travel over the internet. Turn Internet on in Network, then open the link again."
-                else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and call each other for help. You can pause or remove ${l.name} any time."
+                expired -> "Ask ${l.name} for a new one, or scan ${l.name}'s code when you're together."
+                !MoshRuntime.prefs.internet -> "Invites travel over the internet. Turn on Use internet, then open the link again."
+                else -> "${l.name} sent you this link. You'll see each other on Find and can call each other for help."
             } + if (pasted && !expired) "\n\n${l.name}'s key starts ${com.bitchat.android.mosh.shortKey(l.noiseKeyHex)}. " +
                 "If you weren't expecting an invite from ${l.name}, check it with them first." else "")
         },
         confirmButton = {
-            if (!expired && MoshRuntime.prefs.internet) TextButton(onClick = {
+            if (expired) TextButton(onClick = { MoshInvites.dismissOpened(); PeopleRequests.openAddFriend(scan = true) }) { Text("Scan a code") }
+            else if (MoshRuntime.prefs.internet) TextButton(onClick = {
                 scope.launch { sendOpenedInvite(context, l) }
-            }) { Text("Send request") }
+            }) { Text("Ask ${l.name}") }
         },
-        dismissButton = { TextButton(onClick = { MoshInvites.dismissOpened() }) { Text(if (expired) "OK" else "Cancel") } },
+        dismissButton = { TextButton(onClick = { MoshInvites.dismissOpened() }) { Text(if (expired) "Close" else "Cancel") } },
     )
 }
 

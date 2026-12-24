@@ -48,7 +48,9 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
     var details by remember { mutableStateOf(false) }
     val name = f?.displayName ?: "your friend"
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Proves this really is $name's phone, so nobody can pretend to be them.", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        // Board Safety.
+        Text("Is it really $name?", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Stand together. Do both phones show the same words?", fontSize = 17.sp, color = cs.onSurfaceVariant)
         if (f == null || me == null) {
             Text("Not available yet. Try again in a moment.", color = cs.onSurfaceVariant)
             return@Column
@@ -62,8 +64,8 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
         }
         val words = remember(me, f.noiseKeyHex, mine, theirs) { SafetyWords.of(me, mine, f.noiseKeyHex, theirs) }
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Compare these 6 words", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            Text("Open $name's profile on their phone, tap Safety code, and read the words out, together or on a call. Both phones need MoshGrid 1.8.1 or newer.",
+            Text("Compare 6 words", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            Text("$name does the same on their phone, from your friend page. Both phones need MoshGrid 1.8.1 or newer.",
                 fontSize = 14.sp, color = cs.onSurfaceVariant)
             words.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -76,8 +78,8 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
         }
         when (answer) {
             null -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("They match", primary = true, modifier = Modifier.weight(1f)) { answer = true }
-                PillButton("They don't", primary = false, modifier = Modifier.weight(1f)) { answer = false }
+                PillButton("Same words", primary = true, modifier = Modifier.weight(1f)) { answer = true }
+                PillButton("Not the same", primary = false, modifier = Modifier.weight(1f)) { answer = false }
             }
             true -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Filled.Check, null, tint = cs.primary)
@@ -89,7 +91,7 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
                     Text("Someone may be pretending to be $name. Remove them, then add each other again by scanning codes in person.",
                         fontSize = 15.sp)
                 }
-                PillButton("Remove $name", primary = false, onClick = onRemove)
+                PillButton("Remove", primary = false, onClick = onRemove)
             }
         }
         Text(if (details) "Hide technical details" else "Show technical details", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold,

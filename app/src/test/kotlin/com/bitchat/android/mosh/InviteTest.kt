@@ -151,6 +151,16 @@ class InviteTest {
         assertNull(b.onAccept(priyaNostr, accept))                                       // used up
     }
 
+    // Task 6.1: "Cancel request" on the friend page runs removeFriend, which cancels what I sent; a late yes adds nobody.
+    @Test fun accept_after_cancel_adds_nobody() {
+        val b = book()
+        val link = InviteLink(priya, priyaNostr, token, (now + 60_000) / 1000, "Priya")
+        assertNotNull(b.send(link, me))
+        b.cancelSent(priya.uppercase())
+        assertNull(b.onAccept(priyaNostr, FriendInvite(FriendInvite.ACCEPT, token, priya, priyaNostr, "Priya", now)))
+        assertTrue(b.dueResends().isEmpty())
+    }
+
     @Test fun cannot_send_with_expired_or_own_link() {
         val b = book()
         assertNull(b.send(InviteLink(priya, priyaNostr, token, (now - 1) / 1000, "Priya"), me))

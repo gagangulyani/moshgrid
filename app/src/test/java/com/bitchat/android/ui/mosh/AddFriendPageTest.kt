@@ -23,8 +23,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 1.8 (plan W6.1, ask 9): Add a friend is one page. Its My code tab leads with "Share invite link", above the code,
- * with "Text a contact" on the same page; no "Not together yet?" / "Standing together?" chooser.
+ * 1.9 (task 6.2, boards AddFriend and SendLink): Add a friend shows my code, what friends see, "Scan their code", and
+ * "Send a link instead", which opens Your link with "Send it" and "Make a new link". No together / not together chooser.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -42,33 +42,48 @@ class AddFriendPageTest {
         .around(compose)
 
     private var shared = 0
-    private var copied = 0
     private var renewed = 0
+    private var scans = 0
+    private var whats = 0
 
     private fun show(internetOn: Boolean = true) = compose.setContent {
         MyCodeTab(code = "moshgrid://verify?n=Priya", name = "Priya", internetOn = internetOn,
-            invite = InviteActions(share = { shared++ }, renew = { renewed++ }, copy = { copied++ }),
-            onWhatShared = {}, onSocials = {})
+            invite = InviteActions(share = { shared++ }, renew = { renewed++ }, copy = {}),
+            onWhatShared = { whats++ }, onScan = { scans++ })
     }
 
-    @Test fun `my code comes first, then the link to send`() {
+    @Test fun `my code comes first, then scan, then the link`() {
         show()
-        val share = compose.onNodeWithText("Share invite link")
         val qr = compose.onNodeWithContentDescription("Your friend code").assertIsDisplayed()
-        assertTrue(qr.getUnclippedBoundsInRoot().bottom <= share.getUnclippedBoundsInRoot().top)
-        share.performScrollTo().performClick()
+        val scan = compose.onNodeWithText("Scan their code")
+        val link = compose.onNodeWithText("Send a link instead")
+        assertTrue(qr.getUnclippedBoundsInRoot().bottom <= scan.getUnclippedBoundsInRoot().top)
+        assertTrue(scan.getUnclippedBoundsInRoot().bottom <= link.getUnclippedBoundsInRoot().top)
+        scan.performScrollTo().performClick()
+        assertEquals(1, scans)
+    }
+
+    @Test fun `what friends see is one tap away`() {
+        show()
+        compose.onNodeWithText("Friends can see where you are").assertExists()
+        compose.onNodeWithText("What exactly?").performScrollTo().performClick()
+        assertEquals(1, whats)
+    }
+
+    private fun showLink(internetOn: Boolean = true) = compose.setContent {
+        SendLinkBody(internetOn, InviteActions(share = { shared++ }, renew = { renewed++ }, copy = {}), onDismiss = {})
+    }
+
+    @Test fun `your link says what a link does, and sends it`() {
+        showLink()
+        compose.onNodeWithText("Whoever opens it can ask to be friends. A new link stops the old one.").assertExists()
+        compose.onNodeWithText("Send it").performClick()
         assertEquals(1, shared)
     }
 
-    @Test fun `the link can be copied for pasting in a chat`() {
-        show()
-        compose.onNodeWithText("Copy link").performScrollTo().performClick()
-        assertEquals(1, copied)
-    }
-
-    @Test fun `a new link is one visible button away`() {
-        show()
-        compose.onNodeWithText("Make a new link").performScrollTo().performClick()
+    @Test fun `a new link is in the same sheet`() {
+        showLink()
+        compose.onNodeWithText("Make a new link").performClick()
         assertEquals(1, renewed)
     }
 
@@ -79,7 +94,7 @@ class AddFriendPageTest {
     }
 
     @Test fun `internet off says why the link won't work`() {
-        show(internetOn = false)
+        showLink(internetOn = false)
         compose.onNodeWithText("Invites need Internet on, for both of you.").assertExists()
     }
 }

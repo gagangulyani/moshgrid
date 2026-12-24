@@ -6,7 +6,6 @@ import androidx.compose.material.icons.outlined.Edit
 import com.bitchat.android.ui.swipeToReply
 import kotlinx.coroutines.launch
 
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -52,7 +51,6 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -152,11 +150,10 @@ private fun NameField(value: String, placeholder: String, onChange: (String) -> 
     }
 }
 
-/** Make a group: a name, then tick friends. Everyone in it must have added you back. */
+/** Make a group (board NewGroup): tick friends, no name field; the name is made from them and changed with Rename (R6). */
 @Composable
 fun NewGroupScreen(myName: String, onBack: () -> Unit, onAddFriend: () -> Unit, onCreated: (String) -> Unit) {
     val friends = remember { pickableFriends() }
-    var name by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(setOf<String>()) }
     var error by remember { mutableStateOf<String?>(null) }
     val max = MoshCodec.MAX_GROUP_MEMBERS - 1
@@ -173,11 +170,9 @@ fun NewGroupScreen(myName: String, onBack: () -> Unit, onAddFriend: () -> Unit, 
             return@Column
         }
         LazyColumn(Modifier.weight(1f)) {
-            item { NameField(name, "Group name", { name = it }, Modifier.padding(horizontal = 16.dp)) }
             item {
-                Text("Who's in it? ${picked.size} of up to $max picked.",
-                    fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp))
+                Text("Who's in it?", fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp))
             }
             items(friends, key = { it.peerID }) { f ->
                 val on = f.peerID in picked
@@ -185,8 +180,10 @@ fun NewGroupScreen(myName: String, onBack: () -> Unit, onAddFriend: () -> Unit, 
             }
             error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp)) } }
         }
-        BottomAction("Make group", enabled = name.isNotBlank() && picked.isNotEmpty()) {
-            val id = runCatching { MoshGroups.create(name, myName, friends.filter { it.peerID in picked }) }
+        BottomAction(if (picked.isEmpty()) "Make group" else "Make group with ${picked.size}", enabled = picked.isNotEmpty()) {
+            val chosen = friends.filter { it.peerID in picked }
+            val name = com.bitchat.android.mosh.GroupNames.fromMembers(chosen.map { it.displayName })
+            val id = runCatching { MoshGroups.create(name, myName, chosen) }
                 .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("group_create_failed", it) }.getOrNull()
             if (id != null) onCreated(id) else error = "Couldn't make the group yet. Try again in a moment."
         }
@@ -214,7 +211,6 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     val drafts = remember { com.bitchat.android.services.ConversationListPreferences.getInstance(context) }
     val draftKey = com.bitchat.android.mosh.GroupDraft.key(groupId)
     var menu by remember { mutableStateOf(false) }
-    var ringSheet by remember { mutableStateOf(false) }
     // Long-press on a message: its menu (1.8.1: beside the message), then who has it or the delete question.
     val messageMenu = remember(groupId) { com.bitchat.android.ui.MessageMenuState() }
     var deleteFor by remember(groupId) { mutableStateOf<StoredGroupMessage?>(null) }
@@ -234,9 +230,9 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
     deleteFor?.let { m ->
         com.bitchat.android.ui.DeleteMessageDialog(com.bitchat.android.mosh.DeletedMessage.groupConfirmBody(g.roster.name),
             onEveryone = if (m.fromKeyHex == me && m.kind == GroupMessage.TEXT && !g.closed) ({ MoshGroups.deleteForEveryone(groupId, m.id) }) else null,
-            onMe = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) }, onDismiss = { deleteFor = null })
+            onMe = { MoshGroups.store.deleteMessage(groupId, m.fromKeyHex, m.id) }, onDismiss = { deleteFor = null },
+            everyoneLabel = "Delete for everyone")
     }
-    if (ringSheet) GroupRingSheet(groupId, g.roster.name) { ringSheet = false }
     var confirm by remember { mutableStateOf<String?>(null) } // "clear" or "leave"
     val list = rememberLazyListState()
     // 1.8: deletes for everyone are kept with the messages but never shown themselves.
@@ -277,12 +273,10 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     Text(memberLine(g, me), fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            // 1.6: ring the whole group (not while my own Help is on: everyone is already alerted).
-            if (!g.closed && com.bitchat.android.mosh.MoshRuntime.help.activeAlertId == null) IconButton(onClick = { ringSheet = true }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.NotificationsActive, contentDescription = "Ring ${g.roster.name}")
-            }
-            if (!g.closed) IconButton(onClick = onCompass, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.Explore, contentDescription = "Find people in this group")
+            // Board GroupChat: Find, then More. Ringing the group is on its Find page ("Ring all", board RingGroup).
+            if (!g.closed) TextButton(onClick = onCompass, modifier = Modifier.heightIn(min = 48.dp)
+                .semantics { contentDescription = "Find people in this group" }) {
+                Text("Find", color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
@@ -326,7 +320,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                         Bubble(m, null, mine = true, onLong = { hold(m) },
                             quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) },
                             onTap = null)
-                        if (m.kind == GroupMessage.TEXT && !g.closed) GroupStatusLine(g, m)
+                        if (m.kind == GroupMessage.TEXT && !g.closed) GroupStatusLine(g, m) { info = m }
                     }
                     else -> Bubble(m, name to avatarColor(m.fromKeyHex), mine = false, onLong = { hold(m) },
                         quote = quotes[m.fromKeyHex + m.id], onJump = jumpTo, onReply = { replyTo = groupReplyLine(g, m) to groupReplyShown(g, m, me) }, onTap = null)
@@ -428,10 +422,8 @@ internal fun groupQuotes(g: Group, me: String?): Map<String, com.bitchat.android
     return out
 }
 
-private fun memberLine(g: Group, me: String?): String {
-    val others = g.roster.members.filter { it.noiseKeyHex != me && it.noiseKeyHex !in g.left }.map { it.name }
-    return (others + "You").joinToString(", ")
-}
+private fun memberLine(g: Group, me: String?): String =
+    com.bitchat.android.mosh.GroupLines.header(g.roster.members.filter { it.noiseKeyHex != me && it.noiseKeyHex !in g.left }.map { it.name })
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -497,24 +489,35 @@ private fun Bubble(m: StoredGroupMessage, from: Pair<String, Color>?, mine: Bool
  * Re-checked every few seconds, since time passes without the message changing.
  */
 @Composable
-private fun GroupStatusLine(g: Group, m: StoredGroupMessage) {
+private fun GroupStatusLine(g: Group, m: StoredGroupMessage, onInfo: () -> Unit) {
     var nowMs by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
     var tries by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(m.id, tries) {
         while (true) { nowMs = System.currentTimeMillis(); kotlinx.coroutines.delay(5_000) }
     }
     val line = com.bitchat.android.mosh.groupStatusLine(m.status, g.left, MoshGroups.triedFrom(g.id, m), nowMs)
-    val text = com.bitchat.android.mosh.statusLineText(line) ?: return
-    val notSent = line == com.bitchat.android.mosh.StatusLine.NOT_SENT
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
-    Text(text, fontSize = 12.sp, color = if (notSent) cs.error else cs.onSurfaceVariant,
-        modifier = Modifier.padding(top = 2.dp, end = 4.dp)
-            .then(if (notSent) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                scope.launch(kotlinx.coroutines.Dispatchers.IO) { MoshGroups.tryAgain(g.id, m.id) }
-                tries++
-            }.heightIn(min = 48.dp) else Modifier)
-            .padding(vertical = 4.dp))
+    when (line) {
+        // Board GroupUnsent: "Not sent", then Try again.
+        com.bitchat.android.mosh.StatusLine.NOT_SENT -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Not sent", fontSize = 12.sp, color = cs.error)
+            Text("Try again", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.primary,
+                modifier = Modifier.heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                    scope.launch(kotlinx.coroutines.Dispatchers.IO) { MoshGroups.tryAgain(g.id, m.id) }
+                    tries++
+                }.padding(horizontal = 6.dp, vertical = 14.dp))
+        }
+        com.bitchat.android.mosh.StatusLine.STILL_TRYING -> Text(com.bitchat.android.mosh.statusLineText(line) ?: return, fontSize = 12.sp,
+            color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 4.dp).padding(vertical = 4.dp))
+        // Board GroupChat: "Read by 2" under my message; tapping it shows who has it (board MessageInfo).
+        else -> {
+            val read = com.bitchat.android.mosh.GroupLines.readBy(m.status.filterKeys { it !in g.left }.values) ?: return
+            Text(read, fontSize = 12.sp, color = cs.onSurfaceVariant,
+                modifier = Modifier.heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onInfo)
+                    .padding(horizontal = 4.dp, vertical = 14.dp))
+        }
+    }
 }
 
 /**
@@ -564,7 +567,7 @@ private fun Ticks(d: GroupDelivery, size: Int = 16) {
     Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(size.dp))
 }
 
-/** Message info: who read it and when, who has it, and who it is still on its way to. */
+/** Board MessageInfo, "Who has it": one row per member with where my message is on their phone. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReceiptSheet(g: Group, m: StoredGroupMessage, onDismiss: () -> Unit) {
@@ -572,50 +575,29 @@ private fun ReceiptSheet(g: Group, m: StoredGroupMessage, onDismiss: () -> Unit)
     com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Message info", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Who has it", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(m.text, fontSize = 15.sp, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(bottom = 8.dp))
-            val byState = m.status.entries.groupBy { it.value.state }
-            listOf(
-                GroupDelivery.READ to "Read",
-                GroupDelivery.DELIVERED to "Delivered",
-                GroupDelivery.SENT to "Sent",
-                GroupDelivery.WAITING to "Waiting for signal",
-            ).forEach { (state, title) ->
-                val rows = byState[state].orEmpty()
-                if (rows.isEmpty()) return@forEach
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 10.dp)) {
-                    Ticks(state, 18)
-                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-                rows.sortedBy { it.value.atMs }.forEach { (key, st) ->
+            m.status.entries.sortedWith(compareByDescending<Map.Entry<String, com.bitchat.android.mosh.MemberStatus>> { it.value.state }.thenBy { it.value.atMs })
+                .forEach { (key, st) ->
                     val member = g.roster.members.firstOrNull { it.noiseKeyHex == key }
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MoshAvatar(member?.name ?: "?", key, 36.dp)
-                        Text(member?.name ?: "Someone", fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                        Text(
-                            when {
-                                key in g.left -> "Left"
-                                state >= GroupDelivery.DELIVERED -> hhmm(st.atMs)
-                                state == GroupDelivery.SENT -> if (st.sentOverInternet) "Over internet" else "Over Bluetooth"
-                                else -> "We keep trying"
-                            },
-                            fontSize = 14.sp, color = cs.onSurfaceVariant,
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(member?.name ?: "Someone", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(com.bitchat.android.mosh.GroupLines.whoHasIt(st.state, hhmm(st.atMs), key in g.left), fontSize = 14.sp, color = cs.onSurfaceVariant)
+                        }
+                        if (key !in g.left) Ticks(st.state, 18)
                     }
                 }
-            }
-            Text("Messages keep trying over Bluetooth for 12 hours until they arrive.", fontSize = 13.sp, color = cs.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp))
         }
     }
 }
 
 /** Group info: members (with Find for friends), and for the creator renaming and adding or removing people. */
 @Composable
-fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Unit, onDeleted: () -> Unit, onProfile: (String) -> Unit, startAdding: Boolean = false) {
+fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onDeleted: () -> Unit, onProfile: (String) -> Unit, startAdding: Boolean = false) {
     val groups by MoshGroups.store.groups.collectAsState()
     val g = groups.firstOrNull { it.id == groupId } ?: run { LaunchedEffect(Unit) { onDeleted() }; return }
     val me = MoshGroups.myKeyHex()
@@ -624,7 +606,6 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
     val friends = remember { MoshRuntime.friends.friends() }
     val places by MoshRuntime.store.locations.collectAsState()
     val here by MoshRuntime.myLocation.collectAsState()
-    val heading = rememberHeadingState()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
     var renaming by remember { mutableStateOf(false) }
@@ -659,6 +640,9 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
         return
     }
 
+    // Someone in the group who isn't my friend (board GroupStranger). "Ask to be friends" is 1.9.1 (owner's answer 5).
+    var stranger by remember { mutableStateOf<GroupMember?>(null) }
+    val heard by MoshRuntime.store.lastHeardMs.collectAsState()
     Column(Modifier.fillMaxSize().background(cs.background)) {
         GroupTopBar(onBack) { Text("Group info", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -667,27 +651,42 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     GroupAvatar(g.roster.name, g.id, 88.dp)
                     Text(g.roster.name, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
-                    Text("${g.roster.members.size} people · made by " +
-                        (if (g.roster.creatorKeyHex == me) "you" else g.roster.members.firstOrNull { it.noiseKeyHex == g.roster.creatorKeyHex }?.name ?: "a friend"),
-                        fontSize = 14.sp, color = cs.onSurfaceVariant)
-                    if (isCreator) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PillButton("Rename", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.Edit) { renaming = true }
-                        if (g.roster.members.size < MoshCodec.MAX_GROUP_MEMBERS)
-                            PillButton("Add people", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.PersonAdd) { adding = true }
+                    val acts = com.bitchat.android.mosh.GroupInfoActions.of(g.roster.creatorKeyHex == me, g.closed, g.roster.members.size)
+                    if (acts.isNotEmpty()) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        acts.forEach { act -> when (act) {
+                            com.bitchat.android.mosh.GroupInfoActions.Act.RENAME ->
+                                PillButton("Rename", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.Edit) { renaming = true }
+                            com.bitchat.android.mosh.GroupInfoActions.Act.ADD_PEOPLE ->
+                                PillButton("Add people", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.PersonAdd) { adding = true }
+                            com.bitchat.android.mosh.GroupInfoActions.Act.MUTE ->
+                                PillButton(if (g.muted) "Unmute" else "Mute", primary = false, modifier = Modifier.weight(1f),
+                                    icon = if (g.muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff) { MoshGroups.store.setMuted(groupId, !g.muted) }
+                        } }
                     }
                 }
             }
+            item {
+                Text("${g.roster.members.size} people", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            }
             items(g.roster.members.sortedBy { it.noiseKeyHex != me }, key = { it.noiseKeyHex }) { m ->
                 val friend = friends.firstOrNull { it.noiseKeyHex == m.noiseKeyHex }
-                val line = when {
-                    m.noiseKeyHex == me -> "You"
-                    m.noiseKeyHex in g.left -> "Left the group"
-                    friend != null -> if (m.noiseKeyHex == g.roster.creatorKeyHex) "Friend · made the group" else "Friend"
-                    else -> "Not your friend · added by " + (g.roster.members.firstOrNull { it.noiseKeyHex == g.roster.creatorKeyHex }?.name ?: "the creator")
-                }
+                val mutual = friend != null && friend.status == FriendStatus.FRIEND
+                val at = friend?.let { places[it.peerID] }?.takeIf { mutual && now - it.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS }
+                val mine = here
+                val away = if (at != null && mine != null) com.bitchat.android.mosh.distanceM(mine.lat, mine.lon, at.lat, at.lon).let { d ->
+                    if (d < NEARBY_M) "Nearby" else com.bitchat.android.mosh.distanceWords(d) + " away" } else null
+                val heardMin = friend?.let { heard[it.peerID] }?.let { ((now - it).coerceAtLeast(0) / 60_000).toInt() }
+                val line = com.bitchat.android.mosh.GroupLines.member(me = m.noiseKeyHex == me, made = m.noiseKeyHex == g.roster.creatorKeyHex,
+                    left = m.noiseKeyHex in g.left, friend = mutual, away = away, heardMinAgo = heardMin)
                 var menu by remember { mutableStateOf(false) }
                 val mayRemove = isCreator && m.noiseKeyHex != me
-                val tap: (() -> Unit)? = when { mayRemove -> ({ menu = true }); friend != null -> ({ onProfile(friend.peerID) }); else -> null }
+                val tap: (() -> Unit)? = when {
+                    m.noiseKeyHex == me -> null
+                    friend == null -> ({ stranger = m })
+                    mayRemove -> ({ menu = true })
+                    else -> ({ onProfile(friend.peerID) })
+                }
                 Box {
                     Row(Modifier.fillMaxWidth().then(if (tap != null) Modifier.clickable(role = Role.Button, onClick = tap) else Modifier)
                         .heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -695,25 +694,16 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
                         MoshAvatar(m.name, m.noiseKeyHex, 44.dp)
                         Column(Modifier.weight(1f)) {
                             Text(if (m.noiseKeyHex == me) "You" else m.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(line, fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val at = friend?.let { places[it.peerID] }
-                            val mine = here
-                            if (at != null && mine != null && now - at.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS) WayLine(mine, at, heading, cs.onSurface)
+                            if (m.noiseKeyHex != me) Text(line, fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            else if (m.noiseKeyHex == g.roster.creatorKeyHex) Text("Made this group", fontSize = 14.sp, color = cs.onSurfaceVariant)
                         }
-                        if (friend != null && friend.status == FriendStatus.FRIEND && m.noiseKeyHex !in g.left)
-                            TextButton(onClick = { onFind(friend.peerID) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Find ${m.name}" }) {
-                                Text("Find", color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            }
                     }
                     Box(Modifier.align(Alignment.BottomStart).padding(start = 76.dp)) {
                         MoshMenu(menu, { menu = false }, listOfNotNull(
                             friend?.let { f -> MenuEntry("See profile", Icons.Outlined.Person) { onProfile(f.peerID) } },
-                            MenuEntry("Remove from group", Icons.Outlined.PersonRemove, danger = true) { removing = m }))
+                            MenuEntry("Remove from the group", Icons.Outlined.PersonRemove, danger = true) { removing = m }))
                     }
                 }
-            }
-            if (isCreator) item {
-                Text("Tap someone for their profile, or to remove them.", fontSize = 14.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             }
             item {
                 Spacer(Modifier.height(16.dp))
@@ -726,6 +716,7 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onFind: (String) -> Uni
         }
     }
 
+    stranger?.let { m -> StrangerSheet(m, g.roster.name, onRemove = if (isCreator) ({ stranger = null; removing = m }) else null) { stranger = null } }
     if (renaming) {
         var name by remember { mutableStateOf(g.roster.name) }
         AlertDialog(
@@ -798,6 +789,27 @@ internal fun GroupComposer(draftKey: String, initial: String, quote: String?, sa
                 .semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = if (canSend) cs.onPrimary else cs.onSurfaceVariant,
                     modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+
+private const val NEARBY_M = 20.0
+
+/** Board GroupStranger: someone in the group who isn't my friend. Only the group's creator can remove them. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StrangerSheet(m: GroupMember, group: String, onRemove: (() -> Unit)?, onDismiss: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            MoshAvatar(m.name, m.noiseKeyHex, 72.dp)
+            Text(m.name, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Text(com.bitchat.android.mosh.GroupLines.stranger(group), fontSize = 15.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+            if (onRemove != null) TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("Remove from the group", color = cs.error, fontWeight = FontWeight.Bold)
             }
         }
     }

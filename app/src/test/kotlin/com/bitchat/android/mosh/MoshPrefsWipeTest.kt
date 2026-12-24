@@ -41,4 +41,15 @@ class MoshPrefsWipeTest {
         p.clear()
         assertEquals(0L, p.shareUntilMs)
     }
+
+    @Test fun `nearby_watch is wiped, and one friend can be taken out`() {
+        val p = prefs()
+        assertEquals(emptySet<String>(), p.nearbyWatch)
+        p.setNearbyWatch("aa11", true); p.setNearbyWatch("bb22", true)
+        assertEquals(setOf("aa11", "bb22"), p.nearbyWatch)
+        p.setNearbyWatch("AA11", false)                                // keys compare without case
+        assertEquals(setOf("bb22"), p.nearbyWatch)
+        p.clear()
+        assertEquals(emptySet<String>(), p.nearbyWatch)
+    }
 }

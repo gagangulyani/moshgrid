@@ -673,6 +673,7 @@ object TestHookDriver {
                 ok("mosh_prefs").put("meet_audience", p.meetAudience?.size ?: -1)
                     .put("auto_gig_day", p.autoGigDay).put("auto_gig_used_ms", p.autoGigUsedMs)
                     .put("share_until_ms", p.shareUntilMs)
+                    .put("nearby_watch", p.nearbyWatch.size)
             }
             "mosh_me" -> {
                 val lat0 = 0.5; val lon0 = 0.25  // synthetic test point

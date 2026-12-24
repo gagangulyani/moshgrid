@@ -214,6 +214,7 @@ object MoshRuntime {
             help.wipe()
             AlertProof.wipe()
             MoshGroups.wipe()
+            MoshNearby.wipe()
             broadcasts.wipe()
             ProfilePhotos.wipe()
             MoshInvites.wipe()
@@ -260,6 +261,7 @@ object MoshRuntime {
         store.forget(friend.peerID)
         MoshInvites.onRemoved(friend.noiseKeyHex)
         ProfilePhotos.forget(friend.noiseKeyHex)
+        MoshNearby.forget(context.applicationContext, friend)
     }
 
     /** Re-sends the latest meeting point over Bluetooth so friends who were away still get it. */

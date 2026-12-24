@@ -95,6 +95,8 @@ data class Ring(val ringId: String, val kind: Int, val reason: Int, val reply: I
         const val RING = 0; const val ANSWERED = 1; const val STOP = 2; const val RECEIVED = 3
         const val RECEIVED_LOUD = 0; const val RECEIVED_QUIET = 1
         const val REASON_NONE = 0; const val REASON_REGROUP = 1; const val REASON_CHECK_CHAT = 2; const val REASON_MEETING_POINT = 3
+        /** 1.9.0 decodes these; 1.9.1 sends them (R7, docs/MOSH_RING.md). */
+        const val REASON_WHERE_ARE_YOU = 4; const val REASON_LEAVING = 5
         const val REPLY_NONE = 0; const val REPLY_OK = 1; const val REPLY_ON_MY_WAY = 2
     }
 }
@@ -337,7 +339,7 @@ object MoshCodec {
             (p.kind == FriendInvite.ADDED_QR && !p.token.all { it == 0.toByte() })) &&
             p.token.size == FriendInvite.TOKEN_BYTES && HEX_KEY.matches(p.noiseKeyHex) && HEX_KEY.matches(p.nostrPubHex) &&
             p.name.isNotBlank() && fits(p.name, MAX_LABEL_BYTES) && p.atMs > 0
-        is Ring -> validId(p.ringId) && p.kind in Ring.RING..Ring.RECEIVED && p.reason in 0..3 && p.reply in 0..2 &&
+        is Ring -> validId(p.ringId) && p.kind in Ring.RING..Ring.RECEIVED && p.reason in 0..5 && p.reply in 0..2 &&
             (p.groupId.isEmpty() || validId(p.groupId)) && p.atMs > 0
         is FindFlash -> validId(p.flashId) && p.kind in FindFlash.ASK..FindFlash.NOT_NOW && p.atMs > 0 &&
             (p.color in FindFlash.PALETTE || (p.color == 0 && (p.kind == FindFlash.STOP || p.kind == FindFlash.NOT_NOW)))

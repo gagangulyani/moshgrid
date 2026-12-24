@@ -33,6 +33,12 @@ class ChatsListRulesTest {
         assertEquals("Waiting for Kai to accept", ChatsListRules.emptyLine("Kai", isGroup = false, mutual = false))
     }
 
+    // Board Added (task 6.3): the row of someone I just scanned or asked.
+    @Test fun `just added says so in the row`() {
+        assertEquals("Added. Waiting for Maya to accept", ChatsListRules.emptyLine("Maya", isGroup = false, mutual = false, justAdded = true))
+        assertEquals("Added. Say hi!", ChatsListRules.emptyLine("Maya", isGroup = false, mutual = true, justAdded = true))
+    }
+
     @Test fun `a group with no messages`() {
         assertEquals("Group made. Say hi.", ChatsListRules.emptyLine("Camp crew", isGroup = true, mutual = true))
         assertEquals("You're no longer in this group", ChatsListRules.emptyLine("Camp crew", isGroup = true, mutual = false))
