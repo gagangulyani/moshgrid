@@ -163,6 +163,9 @@ fun fitBox(points: List<Pair<Double, Double>>, minSpanM: Double = 250.0): GeoBox
 /** Inside the inner ring, where a close friend with a Bluetooth direction sits (in their wedge). */
 const val CLOSE_WITH_DIRECTION_FRACTION = 0.3
 
+/** No face sits nearer my dot than this (of the radius): 54 dp of 150, clear of my halo and with room for its name. */
+const val MIN_FACE_FRACTION = 0.36
+
 /**
  * [closeDirectionDeg]: for a friend inside GPS error, the compass bearing their Bluetooth signal says
  * they're probably at (see DirectionTracker); without it they share the inner ring with no direction.
@@ -172,7 +175,7 @@ fun radarPlacement(distanceM: Double, bearingDeg: Double, headingDeg: Double, cl
     closeSlot != null && closeDirectionDeg != null -> CLOSE_WITH_DIRECTION_FRACTION to closeDirectionDeg - headingDeg
     closeSlot != null -> radarFraction(0.0) to 360.0 * closeSlot / closeSlots.coerceAtLeast(1)
     else -> radarFraction(distanceM) to bearingDeg - headingDeg
-}
+}.let { (r, a) -> r.coerceAtLeast(MIN_FACE_FRACTION) to a }
 
 fun radarFraction(distanceM: Double): Double {
     val d = distanceM.coerceIn(0.0, 800.0)
