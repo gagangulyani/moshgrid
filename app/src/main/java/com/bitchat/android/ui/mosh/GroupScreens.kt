@@ -35,13 +35,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.GroupAdd
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Done
@@ -192,7 +188,7 @@ fun NewGroupScreen(myName: String, onBack: () -> Unit, onAddFriend: () -> Unit, 
 
 /** A group's chat. Your messages show WhatsApp-style ticks; tap one to see who has it and who read it. */
 @Composable
-fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, onCompass: () -> Unit = {}, onAddPeople: () -> Unit = onInfo) {
+fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, onCompass: () -> Unit = {}) {
     val groups by MoshGroups.store.groups.collectAsState()
     val g = groups.firstOrNull { it.id == groupId }
     DisposableEffect(groupId) {
@@ -282,16 +278,10 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "More options")
                 }
-                MoshMenu(menu, { menu = false }, listOfNotNull(
-                    MenuEntry("Group info", Icons.Outlined.Info, onClick = onInfo),
-                    if (!g.closed && g.roster.creatorKeyHex == me) MenuEntry("Add people", Icons.Outlined.GroupAdd, onClick = onAddPeople) else null,
-                    if (g.muted) MenuEntry("Unmute notifications", Icons.Outlined.Notifications) { MoshGroups.store.setMuted(groupId, false) }
-                    else MenuEntry("Mute notifications", Icons.Outlined.NotificationsOff) { MoshGroups.store.setMuted(groupId, true) },
-                ) + null + listOfNotNull(
+                // Board GroupChat: Group info (the header), Add people, Mute and Leave live on Group info only; the menu keeps
+                // what isn't there, as the one-to-one chat menu does.
+                MoshMenu(menu, { menu = false }, listOf(
                     MenuEntry("Clear chat", Icons.Outlined.CleaningServices) { confirm = "clear" },
-                    // 1.9 (R1): every chat shows on Chats, so Delete chat is only for a group I left (it goes from this phone).
-                    if (g.closed) MenuEntry("Delete chat", Icons.Outlined.Delete, danger = true) { confirm = "delete" } else null,
-                    if (!g.closed) MenuEntry("Leave group", Icons.AutoMirrored.Outlined.Logout, danger = true) { confirm = "leave" } else null,
                 ))
             }
         }
@@ -354,28 +344,17 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
         }
     }
     info?.let { m -> ReceiptSheet(g, g.messages.firstOrNull { it.id == m.id && it.fromKeyHex == m.fromKeyHex } ?: m) { info = null } }
-    confirm?.let { what ->
+    confirm?.let {
         val kind = if (g.closed) com.bitchat.android.mosh.ChatRemovalCopy.Kind.LEFT_GROUP else com.bitchat.android.mosh.ChatRemovalCopy.Kind.GROUP
-        val (title, body, ok) = when (what) {
-            "clear" -> com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.CLEAR, g.roster.name, kind)
-            "delete" -> com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.DELETE, g.roster.name, kind)
-            else -> Triple("Leave ${g.roster.name}?", "You stop getting its messages and can't send to it. The others are told you left.", "Leave group")
-        }
+        val (title, body, ok) = com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.CLEAR, g.roster.name, kind)
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(title) }, text = { Text(body) },
             confirmButton = {
                 TextButton(onClick = {
-                    when (what) {
-                        "clear" -> {
-                            MoshGroups.clearChat(groupId)
-                            com.bitchat.android.services.ConversationListPreferences.getInstance(context)
-                                .showChat(com.bitchat.android.mosh.HiddenChats.groupKey(groupId))
-                        }
-                        // Out of the group: it goes from this phone.
-                        "delete" -> { MoshGroups.store.delete(groupId); onBack() }
-                        else -> MoshGroups.leave(groupId)
-                    }
+                    MoshGroups.clearChat(groupId)
+                    com.bitchat.android.services.ConversationListPreferences.getInstance(context)
+                        .showChat(com.bitchat.android.mosh.HiddenChats.groupKey(groupId))
                     confirm = null
                 }) { Text(ok, color = cs.error) }
             },

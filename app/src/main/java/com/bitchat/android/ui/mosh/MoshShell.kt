@@ -65,7 +65,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     var safetyFor by remember { mutableStateOf<String?>(null) }
     // Groups: the open chat, its info page, and the new-group page.
     var groupOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    var groupAdding by remember { mutableStateOf(false) }
     var groupInfo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var groupCompass by remember { mutableStateOf(false) }
     LaunchedEffect(groupOpen) { groupCompass = false }
@@ -205,14 +204,13 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 newGroup = false; groupOpen = id
             }
             groupOpen != null && groupInfo -> GroupInfoScreen(groupOpen!!, onBack = { groupInfo = false },
-                onDeleted = { groupInfo = false; groupOpen = null }, onProfile = { profileOpen = it }, startAdding = groupAdding)
+                onDeleted = { groupInfo = false; groupOpen = null }, onProfile = { profileOpen = it })
             // The group's Find (board FindGroup): the Find page with only its members; Back returns to the group chat.
             groupOpen != null && groupCompass -> FindScreen(groupId = groupOpen!!, onBack = { groupCompass = false },
                 onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) }, helpOn = ownHelpOn, onHelp = { showHelp = true },
                 onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) }, onOfflineMaps = { groupCompass = false; groupOpen = null; page = Page.MAPS },
                 onAddFriend = { groupCompass = false; groupOpen = null; addFriend() }, onLookFor = { quietFor = it })
-            groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupAdding = false; groupInfo = true },
-                onAddPeople = { groupAdding = true; groupInfo = true },
+            groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupInfo = true },
                 onCompass = { groupCompass = true })
             // 1.9 (task 6.2): one code page with a Friend / Socials switch; Swap socials is the same page on Socials.
             page == Page.FRIEND_CODE -> FriendCodePage(chatViewModel, codeScan, startSocials = false, onBack = { page = null },
