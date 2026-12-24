@@ -391,8 +391,9 @@ def open_friend_page(p: Phone, friend: Phone) -> bool:
     if not hits:
         return False
     p.tap_bounds(min(hits, key=lambda b: b[1]))  # the header is the top one
-    return bool(wait(lambda: any(t.startswith(f"Remove {friend.name}") or t.startswith(f"Block {friend.name}") or
-                                 t.startswith(f"Share my location with {friend.name}") for t in p.texts()), 6, 1))
+    # 1.9 friend page (boards Profile, ProfileWaiting): "Remove" and "Block", or "Cancel request" while waiting.
+    return bool(wait(lambda: any(t in ("Remove", "Block", "Cancel request") or
+                                 t.startswith(f"{friend.name} can see where I am") for t in p.texts()), 6, 1))
 
 
 def on_chats(tx: list[str]) -> bool:
@@ -725,12 +726,12 @@ def sc_remove_friend(r: Run):
     """Destructive: A removes B. Friendship is restored afterwards for later scenarios."""
     a, b = r.a, r.b
     r.check("A opens B's page from Chats", open_friend_page(a, b), a.texts()[:12])
-    a.tap(f"Remove {b.name}")
+    a.tap("Remove")
     r.check("confirm dialog names the friend", any(t.startswith(f"Remove {b.name}?") for t in a.texts()))
     a.tap("Cancel")
     r.check("Cancel keeps the friend", a.state_of(b).get("is_friend"))
-    a.tap(f"Remove {b.name}")
-    a.tap("Remove", last=True)
+    a.tap("Remove")
+    a.tap(f"Remove {b.name}", last=True)
     r.check("removed on A", wait(lambda: not a.state_of(b).get("is_friend"), 15))
     b.hook("mosh_help", action="raise")
     time.sleep(20)
@@ -744,7 +745,7 @@ def sc_block_and_unblock(r: Run):
     a, b = r.a, r.b
     try:
         r.check("A opens B's page from Chats", open_friend_page(a, b), a.texts()[:12])
-        r.check("A blocks B", a.tap(f"Block {b.name}") and a.tap("Block", last=True))
+        r.check("A blocks B", a.tap("Block") and a.tap(f"Block {b.name}", last=True))
         r.check("B is no longer A's friend", wait(lambda: not a.state_of(b).get("is_friend"), 15))
         open_you_page(a, "Preferences")
         a.sh("input swipe 500 1500 500 300 300"); time.sleep(1)
@@ -755,6 +756,39 @@ def sc_block_and_unblock(r: Run):
     finally:
         a.sh("input keyevent 4")
         befriend(r)
+
+
+def sc_nearby_alert(r: Run):
+    """1.9 task 6.8 (boards ProfileNearby, NearbyShade, NearbyIn): A asks to hear when B is nearby; B's Bluetooth goes off
+    for over 10 minutes and comes back; A gets one quiet, private notification and a strip on Find. Emulators do link
+    over Bluetooth (netsim). Takes about 14 minutes. Mesh Lab on two physical phones is still needed before release."""
+    a, b = r.a, r.b
+    label = f"Tell me when {b.name} is nearby"
+    try:
+        r.check("A opens B's page from Chats", open_friend_page(a, b), a.texts()[:12])
+        if label not in a.texts():
+            a.sh("input swipe 540 1600 540 900 300"); time.sleep(1)
+        r.check("the page offers the switch", a.tap(label), a.texts()[:16])
+        time.sleep(70)  # one minute tick sees B in range: no news
+        r.check("no notification while B was in range all along", f"{b.name} is nearby" not in a.sh("dumpsys notification --noredact"))
+        b.bluetooth(False)
+        time.sleep(11 * 60 + 30)
+        b.bluetooth(True)
+        shade = lambda: (lambda d: d if f"{b.name} is nearby" in d else None)(a.sh("dumpsys notification --noredact"))
+        got = wait(shade, 240, 10)
+        r.check("A is told B is nearby", got is not None)
+        r.check("the notification is private with a name-free public version",
+                got is not None and "channel=mosh_nearby" in got and "vis=PRIVATE" in got and "A friend is nearby" in got)
+        a.launch(); a.tab("Find"); time.sleep(2)
+        r.check("Find shows the strip", f"{b.name} is nearby" in a.texts(), a.texts()[:12])
+    finally:
+        b.bluetooth(True)
+        open_friend_page(a, b)
+        if label in a.texts():
+            nodes = [n for t, _, n in a.nodes() if t == label]
+            if any('checked="true"' in n for n in nodes):
+                a.tap(label)
+        a.sh("input keyevent 4")
 
 
 def sc_wipe(r: Run):
@@ -775,10 +809,10 @@ def sc_wipe(r: Run):
     a.tap("Erase everything", last=True)
     r.check("setup shows again", wait(lambda: "Set it up" in a.texts(), 30))
     r.check("A's Help stopped", a.hook("mosh_help", action="status").get("alert_id") is None)
-    # 1.9 keys in MoshPrefs (meet_audience, auto_gig_day, auto_gig_used_ms) are back to their defaults.
+    # 1.9 keys in MoshPrefs (meet_audience, auto_gig_day, auto_gig_used_ms, nearby_watch) are back to their defaults.
     pr = a.hook("mosh_prefs")
     r.check("1.9 settings wiped", pr.get("meet_audience") == -1 and pr.get("auto_gig_used_ms") == 0
-            and (pr.get("auto_gig_day") or 0) < 0, pr)
+            and (pr.get("auto_gig_day") or 0) < 0 and not pr.get("nearby_watch"), pr)
     r.check("friend got the final cancel", wait(lambda: not help_seen(r, b, a), 150))
 
 # --- scenarios added for 1.4 (groups, sharing and internet switches, invites) ------------------
@@ -814,6 +848,30 @@ def group_of(p: Phone, other: Phone, name: str):
     return next((g for g in p.state_of(other).get("groups") or [] if g.get("name") == name), None)
 
 
+def make_group(a: Phone, b: Phone, name: str) -> bool:
+    """1.9 (board NewGroup): New > New group, tick B, "Make group with 1". There is no name field: the group is named
+    after its members, so the test renames it in Group info (Rename) to find it again by `name`."""
+    if not new_menu(a, "New group"):
+        return False
+    time.sleep(1.5)
+    a.tap(b.name); a.tap("Make group with 1")
+    if not wait(lambda: group_of(a, b, b.name), 15):
+        return False
+    time.sleep(1.5)
+    hits = [bd for t, bd, _ in a.nodes() if t == b.name]
+    if hits:
+        a.tap_bounds(min(hits, key=lambda bd: bd[1]))  # the header opens Group info
+    if not a.tap("Rename"):
+        return False
+    a.tap(b.name, last=True)
+    a.sh("input keyevent 123")  # end of the field
+    for _ in range(len(b.name) + 2):
+        a.sh("input keyevent 67")
+    a.type_text(name); a.tap("Save"); time.sleep(1)
+    a.sh("input keyevent 4"); time.sleep(1)  # back to the group chat
+    return bool(wait(lambda: group_of(a, b, name), 10))
+
+
 def sc_group_draft(r: Run):
     """1.8 (W5.4): text typed in a group chat and not sent is still there after leaving the chat and after a restart."""
     a, b = r.a, r.b
@@ -825,10 +883,7 @@ def sc_group_draft(r: Run):
         return a.tap(name, starts=True) and (time.sleep(2) or True)
 
     if not group_of(a, b, name):
-        new_menu(a, "New group"); time.sleep(1.5)
-        a.tap("Group name"); a.type_text(name); a.sh("input keyevent 4"); time.sleep(1)
-        a.tap(b.name); a.tap("Make group")
-        r.check("A has the group", wait(lambda: group_of(a, b, name), 15))
+        r.check("A has the group", make_group(a, b, name))
         a.sh("input keyevent 4"); time.sleep(1)
     r.check("A opens the group", open_group())
     a.tap("Message"); a.type_text(text); time.sleep(1)
@@ -868,7 +923,7 @@ def sc_location_sharing(r: Run):
 def sc_internet_switch(r: Run):
     """The app's Internet switch: off disconnects the relay and Help waits; on again delivers it."""
     a, b = r.a, r.b
-    a.bluetooth(False)  # emulators have no Bluetooth link anyway; make the route plain
+    a.bluetooth(False)  # emulators do link over Bluetooth (netsim): switch it off so the internet is the only route
     r.check("A switches Internet off in the app", set_switch(a, "Network", "Internet", False, "internet", b))
     r.check("A reports offline", wait(lambda: not a.online(), 90))
     routes = a.hook("mosh_help", action="raise").get("routes", {})
@@ -887,15 +942,7 @@ def sc_group_both_ways(r: Run):
     """Group made in the UI: the friend gets it, messages go both ways, ticks reach delivered/read."""
     a, b = r.a, r.b
     name = "E2Egang"
-    r.check("New offers New group", new_menu(a, "New group"))
-    time.sleep(1.5)
-    a.tap("Group name")
-    a.type_text(f"{name}")
-    a.sh("input keyevent 4")
-    time.sleep(1)
-    a.tap(b.name)
-    a.tap("Make group")
-    r.check("A has the group", wait(lambda: group_of(a, b, name), 15))
+    r.check("A has the group (New > New group, no name field, Make group with 1)", make_group(a, b, name))
     r.check("B gets the group", wait(lambda: group_of(b, a, name), 150, 10))
     a.tap("Message")
     a.type_text("e2e_group_hello")
@@ -929,12 +976,12 @@ def sc_invite_link(r: Run):
     if not r.check("A has an invite link", link and "/add#" in link, link):
         return
     open_friend_page(a, b)
-    a.tap(f"Remove {b.name}")
-    a.tap("Remove", last=True)
+    a.tap("Remove")
+    a.tap(f"Remove {b.name}", last=True)
     r.check("not friends before the invite", wait(lambda: not a.state_of(b).get("is_friend"), 15))
     b.sh(f"am start -a android.intent.action.VIEW -d '{link}' -p {PKG}")
     r.check("B is asked to add A", wait(lambda: any(t.startswith(f"Add {a.name}") for t in b.texts()), 15), b.texts()[:12])
-    b.tap("Send request")
+    b.tap(f"Ask {a.name}")  # 1.9 board InviteOpened
     r.check("A is not friends until A accepts", not a.state_of(b).get("is_friend"))
     for _ in range(3):
         a.sh("input keyevent 4")
@@ -951,18 +998,15 @@ def sc_invite_link(r: Run):
 
 
 def sc_share_and_report_ui(r: Run):
-    """Swap socials (New > Add a friend > Swap socials, 1.9) and Report a problem open on both phones; with Internet off
-    the report says why it can't send."""
+    """Swap socials (1.9 board SwapSocials: New > Add a friend, the Socials side of the switch) and Report a problem open
+    on both phones; with Internet off the report says why it can't send."""
     for p, other in ((r.a, r.b), (r.b, r.a)):
         new_menu(p, "Add a friend"); time.sleep(1.5)
-        if not p.tap("Swap socials with someone new", within=2):
-            p.sh("input swipe 540 1600 540 600 300"); time.sleep(1)
-            p.tap("Swap socials with someone new")
-        time.sleep(1.5)
+        p.tap("Socials"); time.sleep(1.5)
         tx = p.texts()
-        r.check(f"{p.alias} Swap socials shows", "Swap socials" in tx and ("My code" in tx or "Add my links" in tx), tx[:10])
-        p.sh("input keyevent 4"); time.sleep(1)
-        r.check(f"{p.alias} Back from Swap socials returns to Add a friend", "Share invite link" in p.texts() or "Your friend code" in p.texts(), p.texts()[:10])
+        r.check(f"{p.alias} Swap socials shows", "Swap socials" in tx and ("Only your links. Never where you are." in tx or "Add my links" in tx), tx[:10])
+        p.tap("Friend"); time.sleep(1)
+        r.check(f"{p.alias} Friend side is back on the same page", "Your friend code" in p.texts() and "Send a link instead" in p.texts(), p.texts()[:10])
         p.sh("input keyevent 4")
         open_you_page(p, "Help improve"); p.tap("Report a problem"); time.sleep(1)
         r.check(f"{p.alias} Report a problem opens", "Send report" in p.texts())
@@ -1019,47 +1063,51 @@ def sc_friend_name_over_internet(r: Run):
 
 
 def sc_add_friend_invite(r: Run):
-    """1.8 Add a friend is one page: my code, then Share invite link and Copy link; Scan with paste; the link opens the share sheet."""
+    """1.9 Add a friend (boards AddFriend, SendLink, Scan): my code, Scan their code, Send a link instead opens Your link
+    with Send it and Make a new link; one scanner takes any code and offers Paste a link and Show my code."""
     p = r.a
     r.check("New > Add a friend opens", new_menu(p, "Add a friend"))
     time.sleep(2)
     tx = p.texts()
-    r.check("one page: share, my code, tabs", all(x in tx for x in ("Share invite link", "Your friend code", "My code", "Scan")), tx[:16])
+    r.check("one page: my code, the switch, scan, link", all(x in tx for x in ("Your friend code", "Friend", "Socials", "Scan their code",
+            "Send a link instead")), tx[:16])
     r.check("no together / not together chooser", not any(x in t for t in tx for x in ("Standing together", "Not together yet")), tx[:16])
-    p.tap("Share invite link")
+    p.tap("Send a link instead"); time.sleep(1.5)
+    r.check("Your link sheet says what a link does", "Your link" in p.texts() and "Make a new link" in p.texts(), p.texts()[:16])
+    p.tap("Send it")
     sheet = lambda t: "Chooser" in t or "Resolver" in t or "intentresolver" in t.lower()
     wait(lambda: sheet(p.top_activity()), 10)
     top = p.top_activity()
-    r.check("invite link opens the share sheet", sheet(top), top)
+    r.check("Send it opens the share sheet", sheet(top), top)
     p.sh("input keyevent 4"); time.sleep(1)
-    p.sh("input swipe 540 1600 540 600 300"); time.sleep(1)
-    r.check("the link can be copied and renewed", "Copy link" in p.texts() and "Make a new link" in p.texts(), p.texts()[:16])
-    p.tap("Scan"); time.sleep(1.5)
+    p.tap("Scan their code"); time.sleep(1.5)
     tx = p.texts()
-    r.check("one scanner for every code", "Point at any MoshGrid code" in tx or "Camera not allowed" in tx, tx[:12])
+    r.check("one scanner for every code", "Any MoshGrid code" in tx or "MoshGrid can't use the camera" in tx, tx[:12])
     if "Paste a link" not in tx:
         p.sh("input swipe 540 1600 540 600 300"); time.sleep(1); tx = p.texts()
-    r.check("Scan offers paste", "Paste a link" in tx, tx[:12])
+    r.check("Scan offers paste and my code", "Paste a link" in tx and "Show my code" in tx, tx[:12])
+    p.sh("input keyevent 4"); time.sleep(1.5)
+    r.check("Back from the scanner returns to my code", "Your friend code" in p.texts(), p.texts()[:12])
     p.sh("input keyevent 4"); time.sleep(1.5)
     tx = p.texts()
-    r.check("one Back returns to Chats", on_chats(tx) and "Share invite link" not in tx, tx[:12])
+    r.check("one Back returns to Chats", on_chats(tx) and "Send a link instead" not in tx, tx[:12])
 
 
 def sc_add_friend_one_screen(r: Run):
     """W6.1, 1.9: every way in (Chats New sheet, the first-day Chats button, Find ⋮) opens the same Add a friend page with
-    Share invite link, and one Back returns to where it was opened."""
+    Send a link instead, and one Back returns to where it was opened."""
     p = r.a
 
     def check(entry: str, opened: bool, back_ok, scan: bool = False):
         time.sleep(2)
         tx = p.texts()
-        want = ("Point at any MoshGrid code", "Camera not allowed") if scan else ("Share invite link",)
-        r.check(f"{entry}: opens Add a friend", opened and "Add a friend" in tx and "My code" in tx
+        want = ("Any MoshGrid code", "MoshGrid can't use the camera") if scan else ("Send a link instead",)
+        r.check(f"{entry}: opens Add a friend", opened and "Add a friend" in tx and "Your friend code" in tx
                 and any(w in tx for w in want), tx[:14])
         r.check(f"{entry}: no chooser page", not any("Standing together" in t or "Not together yet" in t for t in tx))
         p.sh("input keyevent 4"); time.sleep(1.5)
         tx = p.texts()
-        r.check(f"{entry}: Back returns to where it was opened", "Share invite link" not in tx and "My code" not in tx and back_ok(tx), tx[:14])
+        r.check(f"{entry}: Back returns to where it was opened", "Send a link instead" not in tx and "Your friend code" not in tx and back_ok(tx), tx[:14])
 
     p.launch(); p.tab("Chats"); time.sleep(1)
     r.check("New sheet lists its three rows", p.tap("New") and wait(lambda: all(x in p.texts() for x in (
@@ -1284,7 +1332,7 @@ def sc_chat_page(r: Run):
 
 
 def sc_message_status(r: Run):
-    """1.8: ticks sit in the bubble; a tap opens no pop-up; long-press > Message info shows the steps."""
+    """1.8: ticks sit in the bubble; a tap opens no pop-up; long-press > Who has it (1.9) shows the steps."""
     a, b = r.a, r.b
     open_chat(a, b)
     a.tap("Message"); a.type_text("e2e_status"); time.sleep(1); a.tap("Send"); time.sleep(8)
@@ -1300,12 +1348,12 @@ def sc_message_status(r: Run):
     r.check("long-press opens the actions", a.long_press("e2e_status"))
     time.sleep(1.5)
     r.check("no Try again on a sent message", "Try again" not in a.texts())
-    a.tap("Message info")
+    a.tap("Who has it")
     steps = lambda: (lambda tx: tx if "Sent" in tx and any("phone" in t or "Read by" in t for t in tx) else None)(a.texts())
     ok = wait(steps, 10)
     if not ok:
         a.sh("screencap -p /sdcard/mosh_info.png"); subprocess.run(["adb", "-s", a.serial, "pull", "/sdcard/mosh_info.png", os.environ.get("MOSH_E2E_OUT", "/sdcard/..") + "/message_info_fail.png"], capture_output=True)
-    r.check("Message info shows the steps", ok, a.texts()[-14:])
+    r.check("Who has it shows the steps", ok, a.texts()[-14:])
     a.sh("input keyevent 4"); time.sleep(1)
 
 
@@ -1435,7 +1483,7 @@ def sc_full_screen_alerts(r: Run):
         r.check("ring sent", res.get("result") == "Sent", res)
         r.check("B's screen turns on with the ring screen",
                 wait(lambda: "AlertScreenActivity" in _top_activity(b) and _screen_on(b), 90, 3), _top_activity(b))
-        r.check("it says who is ringing", wait(lambda: any("is ringing you" in t for t in b.texts()), 15, 2), b.texts())
+        r.check("it says who is ringing", wait(lambda: any(t == f"{a.name} is ringing" for t in b.texts()), 15, 2), b.texts())
         r.check("I'm OK answers from the lock screen", b.tap("I'm OK"))
         r.check("A sees I'm OK", wait(lambda: a.hook("ring_state", peer=b.peer_id).get("answered") == 1, 90, 3),
                 a.hook("ring_state", peer=b.peer_id))
@@ -1574,7 +1622,7 @@ def sc_unread_counts(r: Run):
             def seen_on_b():
                 open_chat(b, a)
                 texts = b.texts()
-                if f"Remove {a.name}" in texts:   # landed on their profile, not the chat
+                if "Remove" in texts and "Message" in texts:   # landed on their profile, not the chat
                     b.tap("Message"); time.sleep(2); texts = b.texts()
                     b.sh("input keyevent 4")
                 ok = any(t == "Read" for t in texts)
@@ -1909,7 +1957,7 @@ def sc_qr_add_over_internet(r: Run):
         a.launch(); a.tab("Chats"); time.sleep(2)
         r.check("A taps Add back on Chats", a.tap("Add back"))
         r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
-        r.check("A lands on Chats with B highlighted (1.7.5)", wait(lambda: "Just added. Say hi!" in a.texts(), 15, 1), a.texts()[:15])
+        r.check("A lands on Chats with B highlighted (1.7.5)", wait(lambda: any(t.startswith("Added. ") for t in a.texts()), 15, 1), a.texts()[:15])
         r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
         r.check("no Verified notification on either phone",
                 not any(x in p.sh("dumpsys notification --noredact") for p in (a, b) for x in ("Mutual verification", "You verified")))
@@ -1920,9 +1968,9 @@ def sc_qr_add_over_internet(r: Run):
 
 def _safety_words(p: Phone, friend: Phone) -> list[str]:
     open_friend_page(p, friend); time.sleep(1)
-    p.tap("Safety code", starts=True); time.sleep(2)
+    p.tap("Check it's really", starts=True); time.sleep(2)  # 1.9 friend page row
     tx = p.texts()
-    i = tx.index("Compare these 6 words") if "Compare these 6 words" in tx else -1
+    i = tx.index("Compare 6 words") if "Compare 6 words" in tx else -1
     words = [t for t in tx[i + 1:] if t.isalpha() and t.islower()][:6] if i >= 0 else []
     for _ in range(4):
         p.sh("input keyevent 4"); time.sleep(0.5)
@@ -1954,7 +2002,7 @@ def sc_short_invite_link(r: Run):
     b.sh(f"am start -a android.intent.action.VIEW -d '{link}' -p {PKG}")
     r.check("B is asked to add A (looked up on the relay)", wait(lambda: any(t.startswith(f"Add {a.name}") for t in b.texts()), 30, 3),
             b.texts()[:12])
-    b.tap("Send request")
+    b.tap(f"Ask {a.name}")  # 1.9 board InviteOpened
     r.check("A's phone shows a notification for B's request",
             wait(lambda: f"{b.name} wants to add you" in a.sh("dumpsys notification --noredact"), 150, 10))
     a.launch(); a.tab("Chats"); time.sleep(2)
@@ -2020,7 +2068,7 @@ def sc_message_long_press(r: Run):
         rows = a.texts()
         return rows if "Delete" in rows else None
     tx = wait(sheet, 10) or a.texts()
-    r.check("actions: Reply, Copy, Message info, Delete", all(x in tx for x in ("Reply", "Copy", "Message info", "Delete")), tx[-12:])
+    r.check("actions: Reply, Copy, Who has it, Delete", all(x in tx for x in ("Reply", "Copy", "Who has it", "Delete")), tx[-12:])
     a.tap("Reply"); time.sleep(1)
     r.check("reply bar quotes the message", any(t.startswith("↩ You: e2elong") for t in a.texts()))
     a.tap("Message"); a.type_text("e2eanswer"); time.sleep(1); a.tap("Send"); time.sleep(4)
@@ -2037,7 +2085,7 @@ def sc_message_long_press(r: Run):
     r.check("B gets the reply with its quote box, naming A", got and (sum(t == a.name for t in got) >= 2 or
             any(a.name in t and "e2elong" in t for t in got)), (got or [])[-14:])
     a.long_press("e2eanswer", contains=True)
-    time.sleep(1.5); a.tap("Delete"); time.sleep(1); a.tap("Delete for me"); time.sleep(2)
+    time.sleep(1.5); a.tap("Delete"); time.sleep(1); a.tap("Delete only for me"); time.sleep(2)
     r.check("Delete for me removes it here", not any("e2eanswer" in t for t in a.texts()))
     a.sh("input keyevent 4")
 
@@ -2118,7 +2166,8 @@ def sc_chat_formatting(r: Run):
 
 
 def sc_group_ring(r: Run):
-    """1.6: ring a whole group with a reason; B's alert names the group and reason; A sees who it reached."""
+    """1.6, 1.9 (board RingGroup): ring a whole group from its Find page (Ring all) with one of the board's three words;
+    B's alert names the group and the word; A sees who it reached back in the chat."""
     a, b = r.a, r.b
     a.launch(); a.tab("Chats"); time.sleep(1.5)
     if not a.tap("E2Egang"):
@@ -2126,12 +2175,17 @@ def sc_group_ring(r: Run):
         return
     time.sleep(2)
     b.sh("input keyevent 3"); time.sleep(1)
-    r.check("group header has Ring", a.tap("Ring E2Egang"))
+    r.check("group header has Find", a.tap("Find people in this group"))
+    time.sleep(2)
+    r.check("the group's Find has Ring all", a.tap("Ring all"))
     time.sleep(1.5)
-    r.check("reasons offered", all(x in a.texts() for x in ("Meet up now", "Check the chat", "Just ring")))
-    a.tap("Meet up now")
+    r.check("the three words offered", all(x in a.texts() for x in ("Come to me", "Where are you?", "We're leaving")), a.texts()[-10:])
+    a.tap("Come to me")
     r.check("B's phone rings", wait(lambda: b.hook("ring_state").get("ringing") is True, 90, 3))
-    r.check("B's alert names the group and reason", "E2Egang: Meet up now" in b.sh("dumpsys notification --noredact"))
+    shade = b.sh("dumpsys notification --noredact")
+    r.check("B's alert names the ringer, the group and the word", f"{a.name} is ringing" in shade and "E2Egang" in shade
+            and "Come to me" in shade)
+    a.sh("input keyevent 4"); time.sleep(1.5)  # back to the group chat, where the ring's status shows
     r.check("A sees it ringing on B's phone", wait(lambda: any(t.startswith(f"Ringing on {b.name}'s phone") for t in a.texts()), 60, 3),
             a.texts()[:16])
     b.hook("ring_answer", reply="2")
@@ -2219,30 +2273,36 @@ def sc_announcement(r: Run):
 
 
 def open_broadcast(p: Phone) -> bool:
-    """1.9: Chats > New > Message several friends. Stays if already open."""
-    tx = p.texts()
-    if "Change" in tx and any(re.match(r"To (all \d+|\d+ of \d+) friends", t) for t in tx):
+    """1.9 (board Several): Chats > New > Message several friends. Stays if already open."""
+    say = "Each friend gets it in their own chat. Nobody sees who else did."
+    if say in p.texts():
         return True
     if new_menu(p, "Message several friends"):
         time.sleep(2)
-        return "Change" in p.texts()
+        return "Message several" in p.texts() and say in p.texts()
     return False
 
 
+def _broadcast_rows(p: Phone) -> list[tuple[str, bool, list[int]]]:
+    """The tick list: (name, ticked, bounds) per friend row."""
+    nodes = p.nodes()
+    rows = [(bd, 'checked="true"' in n) for _, bd, n in nodes if 'checkable="true"' in n]
+    out = []
+    for bd, on in rows:
+        name = next((t for t, b2, _ in nodes if t and b2 != bd and bd[0] <= b2[0] and b2[2] <= bd[2] and bd[1] <= b2[1] and b2[3] <= bd[3]), "")
+        out.append((name, on, bd))
+    return out
+
+
 def pick_on_broadcast(p: Phone, names: list[str] | None) -> int:
-    """B2 (Who gets it): Nobody then tick [names], or Everyone when None. Returns how many are ticked."""
-    p.tap("Change"); time.sleep(1.5)
-    if names is None:
-        p.tap("Everyone")
-    else:
-        p.tap("Nobody"); time.sleep(0.5)
-        for n in names:
-            p.tap(n); time.sleep(0.5)
+    """Ticks exactly [names] on the page's own list (everyone when None). Returns how many are ticked."""
+    for name, on, bd in _broadcast_rows(p):
+        want = names is None or name in names
+        if on != want:
+            p.tap_bounds(bd, wait=0.5)
     time.sleep(0.5)
-    done = [t for t in p.texts() if t.startswith("Done · ")]
-    m = re.match(r"Done · (\d+) friend", done[0]) if done else None
-    if done:
-        p.tap(done[0]); time.sleep(1.5)
+    send = [t for t in p.texts() if t.startswith("Send to ")]
+    m = re.match(r"Send to (\d+) friend", send[0]) if send else None
     return int(m.group(1)) if m else -1
 
 
@@ -2297,12 +2357,12 @@ def sc_message_friends(r: Run):
     a.hook("mosh_demo", lat="0.5", lon="0.25")
     time.sleep(2)
     r.check("New shows Message several friends, which opens its page", open_broadcast(a), a.texts()[:16])
-    r.check("Broadcast says how many friends it goes to", any(re.match(r"To (all \d+|\d+ of \d+) friends", t) for t in a.texts()), a.texts()[:12])
+    r.check("the page lists friends to tick", len(_broadcast_rows(a)) > 1, a.texts()[:12])
     n = pick_on_broadcast(a, [b.name])
     tx = a.texts()
-    r.check("only Ben ticked", n == 1 and f"Message to {b.name}" in tx and f"Send to {b.name}" in tx, (n, tx[-12:]))
+    r.check("only Ben ticked", n == 1 and "Message to 1 friend" in tx and "Send to 1 friend" in tx, (n, tx[-12:]))
     type_broadcast(a, only)
-    a.tap(f"Send to {b.name}")
+    a.tap("Send to 1 friend")
     r.check("Ben's phone has the plain message", wait(lambda: b.hook("dm_has", contains=only).get("has") is True, 60))
     got = wait(lambda: (lambda ns: ns if has_text([t for t, _ in ns], only) else None)(chat_nodes(b, a)), 60, 10)
     r.check("Ben gets a plain message (no Broadcast label)", got and not same_bubble(got, only, "Broadcast", other_below=False),
@@ -2322,7 +2382,8 @@ def sc_message_friends(r: Run):
 
 
 def sc_broadcast_to_two(r: Run):
-    """Smart network: A broadcasts to Ben and one more; Ben sees the Broadcast bubble; A's history says 1 got it."""
+    """Smart network: A sends to Ben and one more; Ben sees the Broadcast bubble; A's own chat with Ben has it (1.9: the
+    page keeps no history, board Several)."""
     a, b = r.a, r.b
     text = f"e2ebcasttwo{run_token()}"
     a.hook("mosh_demo", lat="0.5", lon="0.25")  # synthetic second friend ("Priya")
@@ -2334,29 +2395,24 @@ def sc_broadcast_to_two(r: Run):
     r.check("two ticked", n == 2 and "Message to 2 friends" in tx and "Send to 2 friends" in tx, (n, tx[-12:]))
     type_broadcast(a, text)
     a.tap("Send to 2 friends")
-    r.check("A's history shows the broadcast", wait(lambda: has_text(a.texts(), text), 30, 2), a.texts()[-12:])
+    r.check("the box empties once sent", wait(lambda: "Send to 2 friends" in a.texts() and not has_text(a.texts(), text), 30, 2), a.texts()[-12:])
     got = wait(lambda: (lambda ns: ns if has_text([t for t, _ in ns], text) else None)(chat_nodes(b, a)), 90, 10)
     r.check("Ben gets it with the Broadcast label, text without the prefix",
             got and same_bubble(got, text, "Broadcast to 2 friends", other_below=False)
             and not has_text([t for t, _ in got], f"friends: {text}"), [t for t, _ in (got or [])][-10:])
-    # Ben opened the chat, so his phone confirmed it; Priya is made up and never does. History reloads every 2 s.
-    open_broadcast(a)
-
-    def got_it():
-        return same_bubble([(t, b) for t, b, _ in a.nodes() if t], text, "1 got it", other_below=True)
-    r.check("A's history: this broadcast says 1 got it", wait(got_it, 60, 3), a.texts()[-12:])
     a.sh("input keyevent 4")
+    r.check("A's chat with Ben has it", wait(lambda: has_text(chat_texts(a, b), text), 30, 5))
 
 
 def sc_invite_picture_share(r: Run):
-    """Smart network: Share invite link shares a PNG code picture plus the link text; the picture's QR is the same link."""
+    """Smart network: Send a link instead > Send it shares a PNG code picture plus the link text; the picture's QR is the same link."""
     a = r.a
     new_menu(a, "Add a friend"); time.sleep(1.5)
-    a.tap("Share invite link")
+    a.tap("Send a link instead"); time.sleep(1); a.tap("Send it")
     sheet = lambda t: "Chooser" in t or "Resolver" in t or "intentresolver" in t.lower()
     wait(lambda: sheet(a.top_activity()), 10)
     top = a.top_activity()
-    r.check("Share invite link opens the share sheet", sheet(top), top)
+    r.check("Send it opens the share sheet", sheet(top), top)
     for _ in range(3):
         a.sh("input keyevent 4"); time.sleep(0.5)
     # The share sheet's own preview differs by Android version, so read what the app hands it.
@@ -2510,10 +2566,10 @@ def sc_delete_for_everyone(r: Run):
     a.tap("Delete")  # it asks which
     time.sleep(1)
     tx = a.texts()
-    r.check("Delete offers Delete for everyone and Delete for me", "Delete for everyone" in tx and "Delete for me" in tx, tx[-10:])
-    r.check("asks first, in plain words", "Delete message?" in tx and any(
-        t.startswith(f"Delete for everyone also removes it from {b.name}'s phone") for t in tx), tx[-10:])
-    a.tap("Delete for everyone"); time.sleep(2)
+    r.check("Delete offers Delete for both and Delete only for me", "Delete for both" in tx and "Delete only for me" in tx, tx[-10:])
+    r.check("asks first, in plain words", "Delete this message?" in tx and any(
+        t.startswith(f"{b.name} may have read it already") for t in tx), tx[-10:])
+    a.tap("Delete for both"); time.sleep(2)
     tx = a.texts()
     r.check("A's text is gone and the bubble says so", not has_text(tx, text) and has_text(tx, "You deleted this message"), tx[-12:])
     r.check("B's phone acks the delete", wait(lambda: a.hook("delete_state", msg_id=msg_id).get("state") == "DONE", 120, 3),
@@ -2573,7 +2629,7 @@ def sc_sheet_over_keyboard(r: Run):
         a.tap("Message")
         up = wait(lambda: "mInputShown=true" in a.sh("dumpsys input_method"), 10)
         a.long_press("e2e_sheet", mine=True)
-        r.check(f"menu shows over the keyboard ({i + 1})", up and wait(lambda: "Message info" in a.texts(), 8), a.texts()[-8:])
+        r.check(f"menu shows over the keyboard ({i + 1})", up and wait(lambda: "Who has it" in a.texts(), 8), a.texts()[-8:])
         a.sh("input keyevent 4"); time.sleep(1.5)
 
 
@@ -2596,7 +2652,7 @@ def sc_deleted_reply_quote(r: Run):
     r.check("long-press opens the actions", wait(lambda: a.long_press(text, mine=True), 15))
     wait(lambda: "Delete" in a.texts(), 10)
     a.tap("Delete"); time.sleep(1)
-    a.tap("Delete for everyone"); time.sleep(2)
+    a.tap("Delete for both"); time.sleep(2)
     tx = a.texts()
     r.check("A: the reply quotes Deleted message, not the text", has_text(tx, answer) and has_text(tx, "Deleted message")
             and not any(text in t for t in tx), tx[-12:])
@@ -2610,7 +2666,7 @@ def sc_deleted_reply_quote(r: Run):
 
 
 def sc_group_tap_no_popup(r: Run):
-    """1.8: like 1:1, tapping my own group message opens nothing; long-press > Message info still lists who has it."""
+    """1.8: like 1:1, tapping my own group message opens nothing; long-press > Who has it still lists who has it."""
     a, b = r.a, r.b
     name, tok = "E2Etap", run_token()
     text = f"e2egtap{tok}"
@@ -2620,10 +2676,7 @@ def sc_group_tap_no_popup(r: Run):
         return a.tap(name, starts=True) and (time.sleep(2) or True)
 
     if not group_of(a, b, name):
-        new_menu(a, "New group"); time.sleep(1.5)
-        a.tap("Group name"); a.type_text(name); a.sh("input keyevent 4"); time.sleep(1)
-        a.tap(b.name); a.tap("Make group")
-        r.check("A has the group", wait(lambda: group_of(a, b, name), 15))
+        r.check("A has the group", make_group(a, b, name))
         a.sh("input keyevent 4"); time.sleep(1)
     r.check("A opens the group", open_group())
     a.tap("Message"); a.type_text(text); time.sleep(1); a.tap("Send"); time.sleep(2)
@@ -2631,9 +2684,9 @@ def sc_group_tap_no_popup(r: Run):
     before = a.texts()
     a.tap(text); time.sleep(1.5)
     after = a.texts()
-    r.check("a tap opens no sheet", not any(t in after for t in ("Message info", "Delivered", "Read by", "Waiting")) or after == before,
+    r.check("a tap opens no sheet", not any(t in after for t in ("Who has it", "Delivered", "Waiting")) or after == before,
             after[-10:])
-    r.check("long-press offers Message info", a.long_press(text) and wait(lambda: "Message info" in a.texts(), 10), a.texts()[-10:])
+    r.check("long-press offers Who has it", a.long_press(text) and wait(lambda: "Who has it" in a.texts(), 10), a.texts()[-10:])
     a.sh("input keyevent 4"); time.sleep(1)
     a.sh("input keyevent 4")
 
@@ -2976,6 +3029,7 @@ SCENARIOS = {
     "invite_link": sc_invite_link,       # removes and re-adds the friend through an invite link
     "remove_friend": sc_remove_friend,   # destructive, restores friendship
     "block_and_unblock": sc_block_and_unblock,  # destructive, restores friendship
+    "nearby_alert": sc_nearby_alert,  # 1.9 task 6.8, about 14 minutes
     "radios_off_never_block": sc_radios_off_never_block,
     "invite_picture_share": sc_invite_picture_share,
     "fallback_to_internet": sc_fallback_to_internet,
@@ -3136,6 +3190,11 @@ AREAS = [
      ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "add_friend_one_screen", "added_in_person",
       "added_back_before_name", "remove_friend", "friend_name_over_internet", "invite_picture_share"]),
     (("Broadcast",), ["broadcast_to_two", "message_friends"]),
+    # 1.9 Phase 6.
+    (("RingAnswer", "CallCopy"), ["full_screen_alerts", "group_ring", "find_stay_put"]),
+    (("NearbyWatch", "MoshNearby"), ["nearby_alert"]),
+    (("GroupLines", "GroupInfoActions"), ["group_both_ways", "group_tap_no_popup", "group_draft"]),
+    (("ProfileCopy", "ProfilePage", "SafetyCodePage"), ["remove_friend", "block_and_unblock", "safety_and_about"]),
     (("Announcement",), ["announcement"]),
     (("BlockedNames", "ProfilePage", "PrivateChatManager", "DataManager"), ["block_and_unblock"]),
     (("Wipe", "Erase"), ["wipe"]),
