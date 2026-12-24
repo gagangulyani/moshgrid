@@ -386,7 +386,8 @@ def open_friend_page(p: Phone, friend: Phone) -> bool:
         return False
     p.tap_bounds(min(hits, key=lambda b: b[1]))  # the header is the top one
     # 1.9 friend page (boards Profile, ProfileWaiting): "Remove" and "Block", or "Cancel request" while waiting.
-    return bool(wait(lambda: any(t in ("Remove", "Block", "Cancel request") or
+    # The name too: "Block" alone also shows on other pages.
+    return bool(wait(lambda: friend.name in p.texts() and any(t in ("Remove", "Block", "Cancel request") or
                                  t.startswith(f"{friend.name} can see where I am") for t in p.texts()), 6, 1))
 
 
@@ -547,6 +548,15 @@ def sc_own_help_banner(r: Run):
     a.sh("input keyevent 4")
     r.check("receiver banner names the friend", wait(lambda: (b.launch(2) or True) and any(t.startswith(f"{a.name} needs help") for t in b.texts()), 90),
             [t for t in b.texts() if "help" in t.lower()][:3])
+    # Open item (Phase 3): the strip's Find, tapped while already on Find, must open A's arrow page.
+    b.launch(); b.tab("Find"); time.sleep(1.5)
+    nodes = b.nodes()
+    strip = [bb for t, bb, _ in nodes if t.startswith(f"{a.name} needs help")]
+    finds = [bb for t, bb, _ in nodes if t == "Find"]
+    btn = min(finds, key=lambda f: abs(f[1] - strip[0][1])) if strip and finds else None
+    r.check("on Find, the strip's Find opens A's arrow page", btn is not None and (b.tap_bounds(btn) or True) and
+            wait(lambda: "I'm on my way" in b.texts() or any(t.startswith("Needs help") for t in b.texts()), 10, 1), b.texts()[:10])
+    b.sh("input keyevent 4"); time.sleep(1)
     open_help(a)
     r.check("A's page says B's phone has it", wait(lambda: any("Reached their phone" in t for t in a.texts()), 60), a.texts()[:8])
     r.check("A's page: Help is on, I'm OK now", "Help is on" in a.texts() and a.tap("I'm OK now"))
@@ -555,6 +565,27 @@ def sc_own_help_banner(r: Run):
     time.sleep(2)
     r.check("'I'm OK now' stops Help", a.hook("mosh_help", action="status").get("alert_id") is None)
     r.check("receiver Help cleared", wait(lambda: not help_seen(r, b, a), 120))
+
+def sc_alert_over_keep_on(r: Run):
+    """1.8.1, 1.9: B has the one-time "Keep MoshGrid on in your pocket" dialog open when A's Help comes in: the dialog
+    steps aside (KeepOnDialog waits while a Help is on), and is back once it is over."""
+    a, b = r.a, r.b
+    page = "Keep MoshGrid on in your pocket"
+    b.sh(f"am force-stop {PKG}")
+    b.sh(f"run-as {PKG} sh -c \"sed -i '/keep_on_asked/d;/keep_on_confirmed/d' shared_prefs/moshgrid_prefs.xml\"")
+    b.launch()
+    if not r.check("B has the keep-on dialog open", wait(lambda: page in b.texts(), 60, 3), b.texts()[:8]):
+        return
+    a.hook("mosh_help", action="raise")
+    try:
+        r.check("A's Help shows instead of the dialog", wait(lambda: any(t.startswith(f"{a.name} needs help") for t in b.texts())
+                                                           and page not in b.texts(), 90, 3), b.texts()[:10])
+    finally:
+        a.hook("mosh_help", action="cancel")
+    r.check("the dialog is back once Help is over", wait(lambda: page in b.texts(), 150, 3), b.texts()[:10])
+    b.tap("Later") or b.tap("Done"); time.sleep(1)
+    r.check("Later closes it", page not in b.texts())
+
 
 def sc_notification_opens_find(r: Run):
     """Tapping 'X needs help' opens Find on that friend, from any screen."""
@@ -757,8 +788,9 @@ def sc_nearby_alert(r: Run):
         shade = lambda: (lambda d: d if f"{b.name} is nearby" in d else None)(a.sh("dumpsys notification --noredact"))
         got = wait(shade, 240, 10)
         r.check("A is told B is nearby", got is not None)
-        r.check("the notification is private with a name-free public version",
-                got is not None and "channel=mosh_nearby" in got and "vis=PRIVATE" in got and "A friend is nearby" in got)
+        # dumpsys may not print the public version: check the private one here; LockedCopyTest checks the public words.
+        r.check("the notification is private, on the quiet nearby channel",
+                got is not None and "channel=mosh_nearby" in got and "vis=PRIVATE" in got and f"{b.name} is nearby" in got)
         a.launch(); a.tab("Find"); time.sleep(2)
         r.check("Find shows the strip", f"{b.name} is nearby" in a.texts(), a.texts()[:12])
     finally:
@@ -1244,7 +1276,9 @@ def confirm_bluetooth_add_back(r: Run, p: Phone):
     time.sleep(1)
     tx = p.texts()
     r.check("Accept asks first (Bluetooth request)", any("Only if you just showed" in t for t in tx), tx[:12])
-    p.tap("Add ", starts=True, last=True)
+    # The dialog's own button: its title is "Add <name>?", the button "Add <name>" (not any text that starts with "Add ").
+    title = next((t for t in tx if t.startswith("Add ") and t.endswith("?")), None)
+    r.check("the ask-once dialog has its Add button", title is not None and p.tap(title[:-1]), tx[:12])
 
 
 def accept_once(r: Run, p: Phone, name: str) -> bool:
@@ -2200,8 +2234,9 @@ def sc_group_ring(r: Run):
     a.tap("Come to me")
     r.check("B's phone rings", wait(lambda: b.hook("ring_state").get("ringing") is True, 90, 3))
     shade = b.sh("dumpsys notification --noredact")
-    r.check("B's alert names the ringer, the group and the word", f"{a.name} is ringing" in shade and "E2Egang" in shade
-            and "Come to me" in shade)
+    # Exact words: the title (NoteCopy.ring) and its line (RingBook.ringLine: group · “word”).
+    r.check("B's ring names the ringer, the group and the word", f"{a.name} is ringing" in shade
+            and "E2Egang · “Come to me”" in shade, [l for l in shade.splitlines() if "android.t" in l][:6])
     a.sh("input keyevent 4"); time.sleep(1.5)  # back to the group chat, where the ring's status shows
     r.check("A sees it ringing on B's phone", wait(lambda: any(t.startswith(f"Ringing on {b.name}'s phone") for t in a.texts()), 60, 3),
             a.texts()[:16])
@@ -2424,6 +2459,17 @@ def sc_broadcast_to_two(r: Run):
             and not has_text([t for t, _ in got], f"friends: {text}"), [t for t, _ in (got or [])][-10:])
     a.sh("input keyevent 4")
     r.check("A's chat with Ben has it", wait(lambda: has_text(chat_texts(a, b), text), 30, 5))
+    # 1.9 dropped the page's "1 got it": the chat's tick says it instead (content-desc Delivered or Read under the bubble).
+    r.check("A's chat shows it delivered to Ben", wait(lambda: delivered_tick(a, b, text), 90, 5))
+
+
+def delivered_tick(p: Phone, friend: Phone, text: str) -> bool:
+    open_chat(p, friend)
+    nodes = p.nodes()
+    p.sh("input keyevent 4")
+    mine = [b for t, b, _ in nodes if t and text in t]
+    ticks = [b for _, b, raw in nodes if re.search(r'content-desc="(Delivered|Read)"', raw)]
+    return any(0 <= tb[1] - mb[1] <= 300 for mb in mine for tb in ticks)
 
 
 def sc_invite_picture_share(r: Run):
@@ -2696,6 +2742,11 @@ def sc_looking_for(r: Run):
                 a.hook("looking_state", peer=b.peer_id))
         r.check("the ring turns A's screen on", wait(lambda: _screen_on(a), 15, 1))
         r.check("the found page shows over the lock screen", wait(lambda: f"{b.name} is found" in a.texts(), 15, 1), a.texts()[:10])
+        # Lock screen rule: who only, no distance (" m", " km") and no direction words.
+        locked = a.texts()
+        r.check("locked, the found page says no distance or direction",
+                not any(re.search(r"\d\s?k?m\b", t) or re.search(r"\b(ahead|behind|left|right|north|south|east|west)\b", t, re.I)
+                        for t in locked), locked[:10])
         a.tap("Stop ringing")
     finally:
         a.sh("input keyevent 224"); a.sh("input keyevent 82")
@@ -3062,6 +3113,7 @@ SCENARIOS = {
     "no_false_alarm_after_replay": sc_no_false_alarm_after_replay,
     "friend_phone_dies": sc_friend_phone_dies,
     "own_help_banner": sc_own_help_banner,
+    "alert_over_keep_on": sc_alert_over_keep_on,
     "notification_opens_find": sc_notification_opens_find,
     "back_navigation": sc_back_navigation,
     "messages_both_ways": sc_messages_both_ways,
@@ -3281,7 +3333,7 @@ AREAS = [
     (("Broadcast",), ["broadcast_to_two", "message_friends"]),
     # 1.9 Phase 6.
     (("RingAnswer", "CallCopy"), ["full_screen_alerts", "group_ring", "find_stay_put"]),
-    (("NearbyWatch", "MoshNearby"), ["nearby_alert"]),
+    (("NearbyWatch", "MoshNearby"), ["nearby_alert", "looking_for"]),
     (("GroupLines", "GroupInfoActions"), ["group_both_ways", "group_tap_no_popup", "group_draft"]),
     (("ProfileCopy", "ProfilePage", "SafetyCodePage"), ["remove_friend", "block_and_unblock", "safety_and_about"]),
     (("Announcement",), ["announcement"]),
@@ -3289,7 +3341,7 @@ AREAS = [
     (("Wipe", "Erase"), ["wipe"]),
     (("TurnOff", "BootCompleted", "MeshForegroundService", "BitchatApplication", "AppShutdown", "MainActivity"),
      ["turn_off_stays_off", "clean_stop_no_report", "watchdog_restart"]),
-    (("Watchdog", "KeepOn", "KeepRunning", "Heartbeat", "MoshTicker", "MoshOnboarding", "StopAlert"), ["watchdog_restart", "clean_stop_no_report", "notices"]),
+    (("Watchdog", "KeepOn", "KeepRunning", "Heartbeat", "MoshTicker", "MoshOnboarding", "StopAlert"), ["watchdog_restart", "clean_stop_no_report", "notices", "alert_over_keep_on"]),
     (("MoshUpdater", "Notices", "MoshMenu", "MoshShell"), ["notices"]),
     (("MoshShell", "HomeScreens", "Theme", "Safety", "About", "Report"), ["back_navigation", "safety_and_about", "share_and_report_ui"]),
     (("PeopleScreen", "MoshShell", "ShareUi", "VerificationSheet"), ["add_friend_one_screen", "add_friend_invite"]),
@@ -3300,7 +3352,7 @@ AREAS = [
       "chat_long_press", "clear_and_delete_chat", "mute_chat", "chat_page", "friend_battery", "turn_off_stays_off"]),
     (("MeshPeerListSheet",), ["mute_chat"]),
     # 1.9 Phase 4: short phone notifications, the Notifications page, accept-once.
-    (("NoteCopy", "AcceptCopy", "NoticesUi", "InviteUi", "UpdateCopy"),
+    (("NoteCopy", "AcceptCopy", "NoticesUi", "InviteUi", "InviteCopy", "UpdateCopy"),
      ["notices", "announcement", "invite_link", "short_invite_link", "added_in_person", "added_back_before_name",
       "qr_add_over_internet", "find_stay_put", "find_one_ring", "find_alert_resend"]),
     # 1.9 Phase 8: Looking for Jo (the rule, the watcher in the service, the quiet page, the ask, the found ring).
