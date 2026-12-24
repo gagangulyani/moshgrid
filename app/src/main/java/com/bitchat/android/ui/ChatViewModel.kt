@@ -1198,15 +1198,7 @@ class ChatViewModel(
         noiseKeyHex?.takeIf { it.isNotBlank() }?.let { showChat(com.bitchat.android.mosh.HiddenChats.personKey(it)) }
     }
 
-    /** MoshGrid 1.8 "Delete chat": cleared, and off Chats until a new message comes. */
-    fun deleteChat(peerID: String, noiseKeyHex: String?) {
-        clearChat(peerID, null)
-        noiseKeyHex?.takeIf { it.isNotBlank() }?.let { hideChat(com.bitchat.android.mosh.HiddenChats.personKey(it)) }
-    }
-
-    /** Chats deleted from the Chats list (keys from [com.bitchat.android.mosh.HiddenChats]). */
-    internal val hiddenChats: StateFlow<Set<String>> get() = conversationListPreferences.hidden
-    fun hideChat(key: String) = conversationListPreferences.hideChat(key)
+    /** A chat deleted from Chats in 1.8 (keys from [com.bitchat.android.mosh.HiddenChats]) no longer counts as deleted once cleared. */
     fun showChat(key: String) = conversationListPreferences.showChat(key)
 
     /** MoshGrid 1.6: "Delete for me" on a long-pressed message. Only this phone; the other phone keeps it. */

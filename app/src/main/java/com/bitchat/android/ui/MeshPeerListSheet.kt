@@ -2195,61 +2195,62 @@ fun PrivateChatSheet(
                         }
                         if (asPage && onProfile != null) {
                             var menuOpen by remember { mutableStateOf(false) }
-                            var removal by remember { mutableStateOf<com.bitchat.android.mosh.ChatRemoval?>(null) }
+                            var clearing by remember { mutableStateOf(false) }
                             var muting by remember { mutableStateOf(false) }
                             Box {
                                 ConversationHeaderAction(onClick = { menuOpen = true }, contentDescription = "More options") {
                                     Icon(Icons.Filled.MoreVert, contentDescription = null,
                                         modifier = Modifier.size(HeaderIconSize), tint = colorScheme.onSurface)
                                 }
-                                // 1.8: mute this chat's notifications (8 hours or always).
+                                // 1.9 (board ChatMenu): only Mute and Clear chat. The name opens the friend page; Help is on Chats.
                                 val muted = remember(menuOpen) { viewModel.chatMutedUntil(peerID) != null }
                                 com.bitchat.android.ui.mosh.MoshMenu(menuOpen, { menuOpen = false }, listOf(
-                                    com.bitchat.android.ui.mosh.MenuEntry("View profile", Icons.Outlined.Person) { onProfile(moshFriend?.peerID ?: peerID) },
-                                    if (muted) com.bitchat.android.ui.mosh.MenuEntry("Unmute notifications", Icons.Outlined.Notifications) { viewModel.unmuteChat(peerID) }
-                                    else com.bitchat.android.ui.mosh.MenuEntry("Mute notifications", Icons.Outlined.NotificationsOff) { muting = true },
-                                    com.bitchat.android.ui.mosh.MenuEntry("Alert your friends", Icons.Outlined.FrontHand) { com.bitchat.android.mosh.AlertShortcut.request() },
-                                    null,
-                                    // 1.8: same as the Chats long-press. Only this phone.
-                                    com.bitchat.android.ui.mosh.MenuEntry("Clear chat", Icons.Outlined.CleaningServices) { removal = com.bitchat.android.mosh.ChatRemoval.CLEAR },
-                                    com.bitchat.android.ui.mosh.MenuEntry("Delete chat", Icons.Outlined.Delete, danger = true) { removal = com.bitchat.android.mosh.ChatRemoval.DELETE },
+                                    if (muted) com.bitchat.android.ui.mosh.MenuEntry(com.bitchat.android.mosh.MuteCopy.menuLabel(true), Icons.Outlined.Notifications) { viewModel.unmuteChat(peerID) }
+                                    else com.bitchat.android.ui.mosh.MenuEntry(com.bitchat.android.mosh.MuteCopy.menuLabel(false), Icons.Outlined.NotificationsOff) { muting = true },
+                                    // Only this phone.
+                                    com.bitchat.android.ui.mosh.MenuEntry("Clear chat", Icons.Outlined.CleaningServices) { clearing = true },
                                 ))
                             }
-                            if (muting) androidx.compose.material3.AlertDialog(
-                                onDismissRequest = { muting = false },
-                                title = { Text("Mute ${moshFriend?.displayName ?: displayName}?") },
-                                text = {
-                                    Column {
-                                        Text("Their messages won't notify you. Rings and alerts still come.")
-                                        com.bitchat.android.mosh.MuteCopy.CHOICES.forEach { (label, length) ->
-                                            Text(label, fontSize = 17.sp, color = colorScheme.onSurface,
-                                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                                    .clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                                                        muting = false
-                                                        viewModel.muteChat(peerID, length?.let { System.currentTimeMillis() + it })
-                                                    }
-                                                    .padding(top = 14.dp))
+                            // Board MuteFor: a sheet with the two lengths.
+                            if (muting) com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = { muting = false }) {
+                                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.Top) {
+                                        Column(Modifier.weight(1f).padding(top = 6.dp)) {
+                                            Text(com.bitchat.android.mosh.MuteCopy.title(moshFriend?.displayName ?: displayName), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                                            Text(com.bitchat.android.mosh.MuteCopy.NOTE, fontSize = 16.sp, color = colorScheme.onSurfaceVariant)
+                                        }
+                                        Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(colorScheme.surfaceVariant)
+                                            .clickable(role = androidx.compose.ui.semantics.Role.Button) { muting = false }
+                                            .semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(22.dp))
                                         }
                                     }
-                                },
-                                confirmButton = {},
-                                dismissButton = { androidx.compose.material3.TextButton(onClick = { muting = false }) { Text("Cancel") } },
-                            )
-                            removal?.let { action ->
-                                val (title, body, ok) = com.bitchat.android.mosh.ChatRemovalCopy.of(action,
+                                    com.bitchat.android.mosh.MuteCopy.CHOICES.forEach { (label, length) ->
+                                        Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colorScheme.onSurface,
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(com.bitchat.android.ui.mosh.MoshShapes.Card)
+                                                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                                                    muting = false
+                                                    viewModel.muteChat(peerID, length?.let { System.currentTimeMillis() + it })
+                                                }
+                                                .padding(vertical = 16.dp))
+                                    }
+                                }
+                            }
+                            if (clearing) {
+                                val (title, body, ok) = com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.CLEAR,
                                     moshFriend?.displayName ?: displayName, com.bitchat.android.mosh.ChatRemovalCopy.Kind.PERSON)
                                 androidx.compose.material3.AlertDialog(
-                                    onDismissRequest = { removal = null },
+                                    onDismissRequest = { clearing = false },
                                     title = { Text(title) },
                                     text = { Text(body) },
                                     confirmButton = {
                                         androidx.compose.material3.TextButton(onClick = {
-                                            removal = null
-                                            if (action == com.bitchat.android.mosh.ChatRemoval.CLEAR) viewModel.clearChat(peerID, moshFriend?.noiseKeyHex)
-                                            else { onDismiss(); viewModel.deleteChat(peerID, moshFriend?.noiseKeyHex) }
+                                            clearing = false
+                                            viewModel.clearChat(peerID, moshFriend?.noiseKeyHex)
                                         }) { Text(ok, color = colorScheme.error) }
                                     },
-                                    dismissButton = { androidx.compose.material3.TextButton(onClick = { removal = null }) { Text("Cancel") } },
+                                    dismissButton = { androidx.compose.material3.TextButton(onClick = { clearing = false }) { Text("Cancel") } },
                                 )
                             }
                         }
