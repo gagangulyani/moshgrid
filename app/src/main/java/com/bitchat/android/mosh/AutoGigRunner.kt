@@ -29,6 +29,7 @@ object AutoGigRunner {
     }
 
     @Synchronized fun tick(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        if (halted) { PowerManager.getInstance(context).setAtAGig(false); return }
         if (!MoshRuntime.isInitialised) return
         val prefs = MoshRuntime.prefs
         val s0 = state ?: AutoGig.State(day = prefs.autoGigDay, usedMs = prefs.autoGigUsedMs)
@@ -49,6 +50,15 @@ object AutoGigRunner {
 
     /** Turn off and the wipes: off now, no tail; the budget is read again from [MoshPrefs] next time. */
     @Synchronized fun reset() { state = null }
+
+    /** The minute ticker stopped (MoshGrid stopped, the process lives on): off, and pokes can't turn it on again. */
+    @Volatile var halted = false
+        private set
+    @Synchronized fun stopped(context: Context) {
+        halted = true
+        PowerManager.endAtAGig(context, count = true)
+    }
+    @Synchronized fun started() { halted = false }
 
     /** Debug hook: why it is on, and how much of today's budget is used. */
     @Synchronized fun debugState(): Pair<AutoGig.Reasons?, AutoGig.State?> = lastReasons to state

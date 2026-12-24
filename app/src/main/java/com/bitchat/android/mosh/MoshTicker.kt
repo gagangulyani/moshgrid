@@ -17,6 +17,7 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
 
     fun start() {
         if (job != null) return
+        AutoGigRunner.started()
         if (!MoshRuntime.isInitialised) MoshRuntime.init(context)
         // Always read the position: Find and Help need it even while sharing is paused.
         // LocationSharer checks the setting before sending anything.
@@ -58,6 +59,8 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
     fun stop() {
         job?.cancel(); job = null
         sharer.stop()
+        // Only the minute tick ends At a gig's tail: without it, it would stay on.
+        AutoGigRunner.stopped(context)
     }
 
     private fun bluetoothOn(): Boolean =

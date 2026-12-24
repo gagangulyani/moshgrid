@@ -103,6 +103,20 @@ class AutoGigTest {
         assertTrue("a new budget the next real day", s.on)
     }
 
+    @Test fun `stopping the ticker ends At a gig and keeps it off`() {
+        val ctx = RuntimeEnvironment.getApplication() as Context
+        val pm = PowerManager.getInstance(ctx)
+        pm.setAtAGig(true, count = false)
+        val ticker = com.bitchat.android.mosh.MoshTicker(ctx, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+        ticker.stop()
+        assertFalse(pm.atAGig.value)
+        assertTrue(com.bitchat.android.mosh.AutoGigRunner.halted)
+        com.bitchat.android.mosh.AutoGigRunner.tick(ctx)
+        assertFalse(pm.atAGig.value)
+        com.bitchat.android.mosh.AutoGigRunner.started()
+        assertFalse(com.bitchat.android.mosh.AutoGigRunner.halted)
+    }
+
     @Test fun `the local day follows the phone's time zone`() {
         val utc = java.util.TimeZone.getTimeZone("UTC")
         val plus5 = java.util.TimeZone.getTimeZone("GMT+05:30")
