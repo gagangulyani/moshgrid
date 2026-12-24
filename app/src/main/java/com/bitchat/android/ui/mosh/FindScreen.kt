@@ -486,7 +486,9 @@ private fun FindOnScreen() {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         var open = false
-        fun set(on: Boolean) { if (on != open) { open = on; com.bitchat.android.mosh.LocationSharer.findOpen(on) } }
+        fun set(on: Boolean) {
+            if (on != open) { open = on; com.bitchat.android.mosh.LocationSharer.findOpen(on); com.bitchat.android.mosh.AutoGigRunner.findOnScreen(on) }
+        }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
             set(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
         }

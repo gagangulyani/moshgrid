@@ -71,6 +71,7 @@ class HelpRepeater(
         save()
         sendNow()
         LocationSharer.retuneNow()   // fixes every 15 s while Help is on, even on a still phone
+        AutoGigRunner.poke()         // my own Help: At a gig at once
         return id
     }
 

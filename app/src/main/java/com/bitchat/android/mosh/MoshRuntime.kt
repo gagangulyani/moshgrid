@@ -126,6 +126,8 @@ object MoshRuntime {
                 val metBefore = store.latestMeeting
                 val change = store.apply(from, p)
                 if (p is MeetingPoint) store.latestMeeting?.takeIf { it != metBefore }?.let { MeetingNotifier.onChange(app, from, it) }
+                // A friend's Help or meet-up near me turns At a gig on at once, not at the next minute.
+                if (p is MeetingPoint || p is HelpAlert || p is HelpCancel) AutoGigRunner.poke()
                 HelpNotifier.onChange(app, from, change, store.activeHelp.value[from])
                 if (p is HelpAlert && (change == HelpChange.NEW || change == HelpChange.UPDATED)) AlertProof.confirm(app, from, p)
                 onReceived?.invoke(app, from, p)
@@ -282,6 +284,7 @@ object MoshRuntime {
         val stamped = if (p.setAtMs < after) p.copy(setAtMs = after) else p
         store.setMeetingRecord(stamped, own = true)
         sendToFriends(stamped)
+        AutoGigRunner.poke()
     }
 
     private fun secureHelpPrefs(app: Context): android.content.SharedPreferences = try {

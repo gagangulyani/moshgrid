@@ -90,16 +90,12 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             }
 
         /**
-         * Ends "At a gig" without starting anything: Turn off ([count] = true) and the wipes (false: the
-         * diagnostics are being erased too).
+         * Ends "At a gig" now and forgets its tail: Turn off ([count] = true) and the wipes (false: the diagnostics
+         * are being erased too). It comes back by itself only for a new reason ([AutoGig]).
          */
         fun endAtAGig(context: Context, count: Boolean) {
-            val running = INSTANCE
-            if (running != null) running.stopAtAGig(count)
-            else {
-                if (count && AtAGigStore.load(context) != null) gigEvent(context, "gig_off")
-                AtAGigStore.clear(context)
-            }
+            com.bitchat.android.mosh.AutoGigRunner.reset()
+            INSTANCE?.setAtAGig(false, count)
         }
 
         private fun gigEvent(context: Context, name: String) {
@@ -117,10 +113,9 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
     @Volatile private var shutdown = false
     private val closeRangeBoost = CloseRangeBoost(onChange = { refreshProfile() })
 
-    private val _atAGigUntil = MutableStateFlow(AtAGigStore.load(appContext))
-    /** When "At a gig" ends (wall clock ms), or null while it is off. */
-    val atAGigUntil: StateFlow<Long?> = _atAGigUntil.asStateFlow()
-    private var gigTimer: kotlinx.coroutines.Job? = null
+    private val _atAGig = MutableStateFlow(false)
+    /** "At a gig" is on ([AutoGig] decides; [com.bitchat.android.mosh.AutoGigRunner] sets it). */
+    val atAGig: StateFlow<Boolean> = _atAGig.asStateFlow()
 
     enum class WakeTrigger(val counter: String) { ADVERT("wake_boost_advert"), PACKET("wake_boost_packet") }
 
@@ -136,7 +131,7 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
         if (shutdown) return
         val blocked = WakeBoostPolicy.isBlocked(
             off = com.bitchat.android.mosh.TurnOff.isOff(appContext),
-            atAGig = _atAGigUntil.value != null,
+            atAGig = _atAGig.value,
             batteryPercent = batteryLevel
         )
         val now = android.os.SystemClock.elapsedRealtime()
@@ -177,7 +172,7 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             isBackground = isAppInBackground,
             hasDirectPeers = hasDirectPeers,
             closeRangeBoost = closeRangeBoost.active,
-            atAGig = _atAGigUntil.value != null
+            atAGig = _atAGig.value
         )
     )
     val profile: StateFlow<RuntimePerformanceProfile> = _profile.asStateFlow()
@@ -208,7 +203,8 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
     }
 
     init {
-        _atAGigUntil.value?.let { scheduleGigEnd(it) }
+        // 1.9: a 1.8 switch left on must not run with no switch to stop it.
+        runCatching { AutoGig.clearOldSwitch(appContext) }
         registerBatteryReceiver()
         Handler(Looper.getMainLooper()).post {
             try {
@@ -313,59 +309,18 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
         PowerMode.ULTRA_LOW_POWER -> -65
     }
 
-    /**
-     * Turns "At a gig" on for [AtAGig.DURATION_MS] from now. False (and nothing changes) at or below
-     * [AtAGig.END_BATTERY_PERCENT] battery.
-     */
-    fun startAtAGig(nowMs: Long = System.currentTimeMillis()): Boolean {
-        if (shutdown || !AtAGig.canStart(batteryLevel)) return false
-        val until = AtAGig.untilFor(nowMs)
-        synchronized(this) {
-            AtAGigStore.save(appContext, until)
-            _atAGigUntil.value = until
-        }
-        scheduleGigEnd(until)
-        gigEvent(appContext, "gig_on")
-        refreshProfile()
-        return true
-    }
-
-    /** Turns "At a gig" off by hand (or Turn off / the wipes, which don't [count]). */
-    fun stopAtAGig(count: Boolean = true) {
-        val wasOn = synchronized(this) {
-            val on = _atAGigUntil.value != null
-            AtAGigStore.clear(appContext)
-            _atAGigUntil.value = null
-            on
-        }
-        gigTimer?.cancel()
-        if (wasOn && count) gigEvent(appContext, "gig_off")
+    /** At a gig on or off ([AutoGig]); [count]: noted for the field log (not while wiping). */
+    fun setAtAGig(on: Boolean, count: Boolean = true) {
+        if (_atAGig.value == on) return
+        _atAGig.value = on
+        if (count) gigEvent(appContext, if (on) "gig_on" else "gig_off")
         refreshProfile()
     }
 
     fun batteryPercent(): Int = batteryLevel
 
-    private fun scheduleGigEnd(untilMs: Long) {
-        gigTimer?.cancel()
-        gigTimer = scope.launch {
-            kotlinx.coroutines.delay((untilMs - System.currentTimeMillis()).coerceAtLeast(0L))
-            refreshProfile()
-        }
-    }
-
-    /** Ends the gig when its time is up or the battery reached 15%. True while it still runs. */
-    private fun gigStillOn(): Boolean {
-        val end = synchronized(this) {
-            val until = _atAGigUntil.value ?: return false
-            val end = AtAGig.ended(until, System.currentTimeMillis(), batteryLevel) ?: return true
-            AtAGigStore.clear(appContext)
-            _atAGigUntil.value = null
-            end
-        }
-        gigTimer?.cancel()
-        gigEvent(appContext, if (end == AtAGig.End.BATTERY) "gig_ended_battery" else "gig_ended_time")
-        return false
-    }
+    /** Never at a gig at 15% battery or less, whatever [AutoGig] said a minute ago. */
+    private fun gigStillOn(): Boolean = _atAGig.value && AtAGig.canStart(batteryLevel)
 
     fun shouldUseDutyCycle(): Boolean = !profile.value.ble.continuousScan
 
@@ -377,7 +332,7 @@ class PowerManager private constructor(context: Context) : LifecycleEventObserve
             appendLine("Is Charging: ${current.isCharging}")
             appendLine("App In Background: ${current.isBackground}")
             appendLine("Has Direct Peers: ${current.hasDirectPeers}")
-            appendLine("At a gig until: ${_atAGigUntil.value ?: "off"}")
+            appendLine("At a gig: ${_atAGig.value}")
             appendLine("Wake boost: ${current.wakeBoost}")
             appendLine("BLE Scan: ${current.ble.scanOnMs}ms ON / ${current.ble.scanOffMs}ms OFF")
             appendLine("Max Connections: ${current.ble.maxConnections}")

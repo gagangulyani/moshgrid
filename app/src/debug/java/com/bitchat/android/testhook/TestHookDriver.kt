@@ -664,6 +664,13 @@ object TestHookDriver {
                 val link = com.bitchat.android.mosh.MoshInvites.myLink(context)
                 if (link == null) err("mosh_link", "keys not ready") else ok("mosh_link").put("link", link.url())
             }
+            // Debug only (1.9): the MoshPrefs keys 1.9 adds, for the wipe check.
+            "mosh_prefs" -> {
+                com.bitchat.android.mosh.MoshRuntime.init(context)
+                val p = com.bitchat.android.mosh.MoshRuntime.prefs
+                ok("mosh_prefs").put("meet_audience", p.meetAudience?.size ?: -1)
+                    .put("auto_gig_day", p.autoGigDay).put("auto_gig_used_ms", p.autoGigUsedMs)
+            }
             "mosh_me" -> {
                 val lat0 = 0.5; val lon0 = 0.25  // synthetic test point
                 val n = intent.getStringExtra("n")?.toDoubleOrNull() ?: 0.0
@@ -704,10 +711,15 @@ object TestHookDriver {
             // Debug only (1.8 E2E): "At a gig" state and the Bluetooth schedule it sets.
             "power" -> {
                 val pm = com.bitchat.android.mesh.PowerManager.getInstance(context.applicationContext)
-                // 1.9 Phase 2: the At a gig switch left Find; "gig" on/off stands in for it until it is automatic (2.8).
-                when (intent.getStringExtra("gig")) { "on" -> pm.startAtAGig(); "off" -> pm.stopAtAGig() }
+                // 1.9 (2.8): At a gig is automatic. "gig=off" ends its 10-minute tail now (the release test can't wait).
+                if (intent.getStringExtra("gig") == "off") com.bitchat.android.mosh.AutoGigRunner.endTailForTest(context)
+                else com.bitchat.android.mosh.AutoGigRunner.tick(context)
                 val profile = pm.profile.value
-                ok("power").put("gig_until", pm.atAGigUntil.value ?: 0L)
+                val (why, gig) = com.bitchat.android.mosh.AutoGigRunner.debugState()
+                ok("power").put("at_a_gig", pm.atAGig.value)
+                    .put("gig_find", why?.findOnScreen == true).put("gig_my_help", why?.myHelp == true)
+                    .put("gig_friend_help", why?.friendHelpNear == true).put("gig_meetup", why?.meetupNear == true)
+                    .put("gig_used_ms", gig?.usedMs ?: 0L)
                     .put("continuous_scan", profile.ble.continuousScan)
                     .put("announce_ms", profile.meshAnnouncementIntervalMs)
                     .put("background", profile.isBackground)

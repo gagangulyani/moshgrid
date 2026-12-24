@@ -25,4 +25,12 @@ class MoshPrefsWipeTest {
         p.clear()
         assertNull(p.meetAudience)
     }
+
+    @Test fun `auto_gig_day and auto_gig_used_ms are wiped`() {
+        val p = prefs()
+        p.autoGigDay = 20_000L; p.autoGigUsedMs = 3_600_000L
+        assertEquals(20_000L, p.autoGigDay); assertEquals(3_600_000L, p.autoGigUsedMs)
+        p.clear()
+        assertEquals(Long.MIN_VALUE, p.autoGigDay); assertEquals(0L, p.autoGigUsedMs)
+    }
 }

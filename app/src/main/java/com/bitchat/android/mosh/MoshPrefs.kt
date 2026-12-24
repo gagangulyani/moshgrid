@@ -106,6 +106,14 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = if (prefs.contains(KEY_MEET_AUDIENCE)) prefs.getStringSet(KEY_MEET_AUDIENCE, emptySet())?.toSet() else null
         set(v) = if (v == null) prefs.edit().remove(KEY_MEET_AUDIENCE).apply() else prefs.edit().putStringSet(KEY_MEET_AUDIENCE, v).apply()
 
+    /** 1.9 automatic At a gig: the local day its 4-hour budget is counted for, and how much of it is used. */
+    var autoGigDay: Long
+        get() = prefs.getLong("auto_gig_day", Long.MIN_VALUE)
+        set(v) = prefs.edit().putLong("auto_gig_day", v).apply()
+    var autoGigUsedMs: Long
+        get() = prefs.getLong("auto_gig_used_ms", 0L)
+        set(v) = prefs.edit().putLong("auto_gig_used_ms", v).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()

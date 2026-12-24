@@ -190,7 +190,7 @@ object MoshUpdater {
     /** Something a restart would end. Searches, rings and lit-up screens live in memory only. */
     private fun neededNow(context: Context): Boolean = alertLive() || MoshFindSession.finding().isNotEmpty() ||
         MoshFindSession.seekers().isNotEmpty() || MoshRings.incoming() != null || MoshFlash.active.value != null ||
-        com.bitchat.android.mesh.AtAGigStore.load(context) != null
+        com.bitchat.android.mesh.PowerManager.getInstance(context).atAGig.value
 
     private fun autoDownloadNow(context: Context) =
         UpdatePolicy.autoDownload(onWifi(context), inUse, lastUsedMs, System.currentTimeMillis())
