@@ -60,4 +60,10 @@ class GroupLinesTest {
     @Test fun `someone in the group who isn't my friend (GroupStranger, no ask to be friends yet)`() {
         assertEquals("In Camp crew. You can't find each other yet.", GroupLines.stranger("Camp crew"))
     }
+
+    @Test fun `one long name made of emoji is cut on a whole letter`() {
+        val n = GroupNames.fromMembers(listOf("a" + "\uD83D\uDE00".repeat(20)))
+        assertEquals("a" + "\uD83D\uDE00".repeat(15), n)
+        assertTrue(n.toByteArray(Charsets.UTF_8).size <= MoshCodec.MAX_LABEL_BYTES)
+    }
 }

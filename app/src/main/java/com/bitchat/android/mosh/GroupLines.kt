@@ -14,7 +14,8 @@ object GroupNames {
         }
         // One very long name: cut it.
         var first = all[0]
-        while (first.isNotEmpty() && !fits(first)) first = first.dropLast(1)
+        // By whole letters: a cut through an emoji's two halves would leave half of it.
+        while (first.isNotEmpty() && !fits(first)) first = first.substring(0, first.offsetByCodePoints(first.length, -1))
         return first.trimEnd().ifEmpty { "Group" }
     }
 }
