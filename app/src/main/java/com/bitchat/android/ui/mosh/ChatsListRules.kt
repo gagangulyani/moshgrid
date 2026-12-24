@@ -19,7 +19,9 @@ internal object ChatsListRules {
     fun shown(rows: Int, query: String, chip: Chip, name: String, unread: Int, isGroup: Boolean): Boolean =
         !searchShown(rows) || (name.contains(query.trim(), ignoreCase = true) && keeps(chip, unread, isGroup))
 
-    fun emptyLine(name: String, isGroup: Boolean, mutual: Boolean): String = when {
+    /** [justAdded]: the person I just scanned or asked (board Added). */
+    fun emptyLine(name: String, isGroup: Boolean, mutual: Boolean, justAdded: Boolean = false): String = when {
+        justAdded && !isGroup -> if (mutual) "Added. Say hi!" else "Added. Waiting for $name to accept"
         isGroup -> if (mutual) "Group made. Say hi." else "You're no longer in this group"
         mutual -> "Tap to say hi"
         else -> "Waiting for $name to accept"

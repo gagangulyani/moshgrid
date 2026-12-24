@@ -322,9 +322,7 @@ fun ChatsHome(
             items(shown, key = { (if (it.isGroup) "g:" else "p:") + it.peerID }) { r ->
                 val lit = !r.isGroup && highlightKey != null && r.noiseKeyHex == highlightKey
                 Column(if (lit) Modifier.background(cs.primaryContainer).semantics { stateDescription = "Just added" } else Modifier) {
-                    if (lit) Text("Just added. Say hi!", fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-                    ChatRowItem(r) {
+                    ChatRowItem(r, justAdded = lit) {
                         if (lit) com.bitchat.android.mosh.JustAdded.dismiss()
                         when {
                             r.isGroup -> onOpenGroup(r.peerID)
@@ -410,7 +408,7 @@ fun GroupAvatar(name: String, key: String, size: androidx.compose.ui.unit.Dp = 5
 }
 
 @Composable
-private fun ChatRowItem(r: ChatRow, onClick: () -> Unit) {
+private fun ChatRowItem(r: ChatRow, justAdded: Boolean = false, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 72.dp)
         .padding(horizontal = 20.dp, vertical = 5.dp),
@@ -429,7 +427,7 @@ private fun ChatRowItem(r: ChatRow, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (r.outgoing && r.status != null) StatusIcon(r.status)
                 val text = when {
-                    r.preview == null -> ChatsListRules.emptyLine(r.name, r.isGroup, r.mutual)
+                    r.preview == null -> ChatsListRules.emptyLine(r.name, r.isGroup, r.mutual, justAdded)
                     r.isGroup -> "${r.sender}: ${com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())}"
                     r.outgoing -> "You: ${com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())}"
                     else -> com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())
