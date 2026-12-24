@@ -642,15 +642,16 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onDeleted: () -> Unit, 
                     GroupAvatar(g.roster.name, g.id, 88.dp)
                     Text(g.roster.name, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                     val acts = com.bitchat.android.mosh.GroupInfoActions.of(g.roster.creatorKeyHex == me, g.closed, g.roster.members.size)
-                    if (acts.isNotEmpty()) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Tiles as on the friend page (icon over the word): three pills side by side broke "Add people" in two.
+                    if (acts.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         acts.forEach { act -> when (act) {
                             com.bitchat.android.mosh.GroupInfoActions.Act.RENAME ->
-                                PillButton("Rename", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.Edit) { renaming = true }
+                                ProfileAction("Rename", Icons.Outlined.Edit, Modifier.weight(1f)) { renaming = true }
                             com.bitchat.android.mosh.GroupInfoActions.Act.ADD_PEOPLE ->
-                                PillButton("Add people", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.PersonAdd) { adding = true }
+                                ProfileAction("Add people", Icons.Outlined.PersonAdd, Modifier.weight(1f)) { adding = true }
                             com.bitchat.android.mosh.GroupInfoActions.Act.MUTE ->
-                                PillButton(com.bitchat.android.mosh.MuteCopy.menuLabel(muted), primary = false, modifier = Modifier.weight(1f),
-                                    icon = if (muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff) {
+                                ProfileAction(com.bitchat.android.mosh.MuteCopy.menuLabel(muted),
+                                    if (muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff, Modifier.weight(1f)) {
                                     if (muted) com.bitchat.android.mosh.GroupMute.unmute(context, groupId) else muting = true
                                 }
                         } }
