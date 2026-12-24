@@ -3,6 +3,8 @@ package com.bitchat.android.mosh
 import com.bitchat.android.mosh.FindActions.Do
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** The arrow page's one big button and the row under it (boards FindJo … FindCompass, FindHelp, FindMapJo). */
@@ -86,5 +88,15 @@ class FindActionsTest {
         assertEquals("Needs help", FindActions.headLine(st().copy(theirHelp = true), null, now))
         assertEquals("Jo is waiting for you", FindActions.headLine(st().copy(ask = mine(FindSessionBook.Mine.STAYING)), null, now))
         assertNull(FindActions.headLine(st(), null, now))
+    }
+
+    @Test fun `close by Bluetooth with no place yet, light up their phone, then ring or message, no map`() {
+        val s = st("Sam", ageMs = null).copy(close = true)
+        assertEquals("Light up Sam's phone", main(s))
+        assertEquals(listOf("Ring", "Message"), row(s))
+    }
+
+    @Test fun `their Help with no place yet has no map button`() {
+        assertEquals(listOf("Call 112", "Message"), row(st("Priya", ageMs = null).copy(theirHelp = true)))
     }
 }

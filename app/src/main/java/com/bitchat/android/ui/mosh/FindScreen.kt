@@ -1539,8 +1539,10 @@ private fun FindingView(
                 }
             }
         }
-        // Right beside them (the whole screen in their colour) the panel has its own two buttons.
-        if (locationOn && target != null && !flood && !buttonsInScroll) buttons(Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+        // Right beside them (the whole screen in their colour) the panel has its own two buttons. Close by Bluetooth
+        // with no place of theirs (or mine) still gets Light up, Ring and Message.
+        if (!flood && !buttonsInScroll && ((closeRange && peerID != null) || (locationOn && target != null)))
+            buttons(Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
     }
     }
 }

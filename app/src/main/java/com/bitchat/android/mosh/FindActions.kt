@@ -39,16 +39,18 @@ object FindActions {
         val telling = s.ask?.state == FindSessionBook.Mine.ASKING
         val ring = if (telling && s.canRingAgain) Button(Do.RING_AGAIN, "Ring") else Button(Do.RING, "Ring")
         val message = Button(Do.MESSAGE, "Message")
-        val map = if (s.onMap) Button(Do.COMPASS, "Compass") else Button(Do.MAP, "Map")
-        val row = listOf(ring, message, map)
+        // No place, no map to show them on.
+        val map = if (s.onMap) Button(Do.COMPASS, "Compass") else if (s.locationAgeMs != null) Button(Do.MAP, "Map") else null
+        val row = listOfNotNull(ring, message, map)
         return when {
             // Their phone stays silent while their Help is on: no ring, no light, no stay put.
             s.theirHelp -> Actions(if (s.coming) null else Button(Do.ON_MY_WAY, "I'm on my way"),
-                listOf(Button(Do.CALL_112, "Call 112"), message, map))
-            s.locationAgeMs == null -> Actions(Button(Do.ASK_PLACE, "Ask $n"), listOf(Button(Do.RING, "Ring $n")))
+                listOfNotNull(Button(Do.CALL_112, "Call 112"), message, map))
+            // Close by Bluetooth wins over no place or an old one: they are right around me.
             s.close -> Actions(if (s.lightOn) Button(Do.LIGHT_OFF, "Turn off the light") else Button(Do.LIGHT, "Light up $n's phone"), row)
+            s.locationAgeMs == null -> Actions(Button(Do.ASK_PLACE, "Ask $n"), listOf(Button(Do.RING, "Ring $n")))
             telling || s.ask?.state == FindSessionBook.Mine.STAYING -> Actions(Button(Do.STOP, "Stop"), row)
-            s.ask?.state == FindSessionBook.Mine.NOT_NOW -> Actions(Button(Do.MESSAGE, "Message $n"), listOf(ring, Button(Do.MEET, "Meet me here"), map))
+            s.ask?.state == FindSessionBook.Mine.NOT_NOW -> Actions(Button(Do.MESSAGE, "Message $n"), listOfNotNull(ring, Button(Do.MEET, "Meet me here"), map))
             s.stale -> Actions(Button(Do.ASK_PLACE, "Ask $n for a new place"), row)
             s.compassUnsure && !s.onMap -> Actions(Button(Do.USE_MAP, "Use the map"), listOf(ring, message))
             s.canTell -> Actions(Button(Do.TELL, "Tell $n I'm coming"), row)
