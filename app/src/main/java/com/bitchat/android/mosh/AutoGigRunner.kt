@@ -39,8 +39,11 @@ object AutoGigRunner {
         val pm = PowerManager.getInstance(context)
         val s = AutoGig.step(s0, nowMs, AutoGig.localDay(nowMs, java.util.TimeZone.getDefault()), r.any, pm.batteryPercent())
         state = s
-        if (s.day != prefs.autoGigDay) prefs.autoGigDay = s.day
-        if (s.usedMs != prefs.autoGigUsedMs) prefs.autoGigUsedMs = s.usedMs
+        // Kept only once it has run: a phone that never goes At a gig writes nothing (and a wipe stays wiped).
+        if (s.on || s0.on) {
+            if (s.day != prefs.autoGigDay) prefs.autoGigDay = s.day
+            if (s.usedMs != prefs.autoGigUsedMs) prefs.autoGigUsedMs = s.usedMs
+        }
         pm.setAtAGig(s.on)
     }
 
