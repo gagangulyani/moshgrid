@@ -683,27 +683,42 @@ def sc_messages_both_ways(r: Run):
     r.check("B did not crash", b.sh(f"pidof {PKG}").strip() == pid and b.crashes() == 0)
 
 def sc_meeting_point_ui(r: Run):
-    """Meet me here sets a meeting point at A's spot for friends; its page's Clear asks first and clears for everyone.
-    1.9: the map's hold-to-set is gone (R4); until 2.5's sheet, Meet me here asks "Meet at your spot?"."""
+    """1.9 (2.5, 2.6): Meet me here asks where you are (chips), says who gets it, and sends the chip word as the label;
+    an old fix asks to wait or pick on the map; Find's button becomes Meet-up; my spot's page ends it for everyone after
+    asking. Synthetic point only (mosh_me)."""
     a, b = r.a, r.b
     a.launch()
     a.tab("Find")
-    a.hook("mosh_me")  # a fresh, sure fix at the synthetic point, which Meet me here needs
-    time.sleep(2)
-    r.check("Meet me here asks first", a.tap("Meet me here") and wait(lambda: "Meet at your spot?" in a.texts(), 6, 1), a.texts()[:12])
-    a.tap("Show them this spot")
-    time.sleep(2)
-    r.check("meeting point set", wait(lambda: "Meeting point" in a.texts(), 10, 1), a.texts()[:12])
-    r.check("friend receives it", wait(lambda: b.state_of(a).get("meeting_label") == "Meeting point", 120))
-    a.tap("Meeting point")
-    r.check("its page offers Clear", wait(lambda: "Clear" in a.texts(), 6, 1), a.texts()[-8:])
-    a.tap("Clear", last=True)
-    r.check("Clear asks first", "Clear the meeting point?" in a.texts())
-    a.tap("Keep it")
-    r.check("'Keep it' keeps it", "Clear" in a.texts() and b.state_of(a).get("meeting_label") == "Meeting point")
-    a.tap("Clear", last=True)
-    a.tap("Clear for everyone")
-    r.check("cleared for the friend", wait(lambda: b.state_of(a).get("meeting_label") is None, 120))
+    # An old fix: the sheet won't send people to it (board MeetWait).
+    a.hook("mosh_me", ago="5"); time.sleep(4)
+    r.check("an old fix: not sure where you are", a.tap("Meet me here") and wait(lambda: "Not sure where you are yet" in a.texts(), 6, 1)
+            and "Pick it on the map" in a.texts(), a.texts()[:14])
+    a.tap("Close"); time.sleep(1)
+    a.hook("mosh_me")  # a fresh, sure fix at the synthetic point
+    time.sleep(4)
+    r.check("Meet me here asks where you are", a.tap("Meet me here") and wait(lambda: "Where are you?" in a.texts(), 6, 1), a.texts()[:14])
+    tx = a.texts()
+    r.check("it names who gets it and until when", any(t.startswith(f"{b.name} sees this spot until") for t in tx), tx)
+    r.check("near-chips and the pin picker are offered", all(c in tx for c in ("Main stage", "Bar", "Food", "Toilets", "Entrance"))
+            and "Pick another spot on the map" in tx, tx)
+    a.tap("Bar"); time.sleep(0.5)
+    r.check("Send names the friend", a.tap(f"Send to {b.name}"), a.texts()[-8:])
+    r.check("friend receives it with the chip word", wait(lambda: b.state_of(a).get("meeting_label") == "Bar", 120))
+    r.check("Find shows the spot and Meet-up", wait(lambda: any(t.startswith("Bar · ") for t in a.texts()) and "Meet-up" in a.texts(), 10, 1),
+            a.texts()[:16])
+    a.tap("Meet-up"); time.sleep(2)
+    tx = a.texts()
+    r.check("its page says it's mine and offers End, Move it, Map", any(t.startswith("Yours, until") for t in tx)
+            and all(x in tx for x in ("End the meet-up", "Move it", "Map")), tx[-12:])
+    a.tap("End the meet-up")
+    r.check("End asks first and names who loses it", wait(lambda: "End the meet-up?" in a.texts(), 4, 1)
+            and f"The spot disappears for {b.name} too." in a.texts(), a.texts()[-8:])
+    a.tap("Keep it"); time.sleep(1)
+    r.check("'Keep it' keeps it", "End the meet-up" in a.texts() and b.state_of(a).get("meeting_label") == "Bar")
+    a.tap("End the meet-up")
+    a.tap("End it")
+    r.check("ended for the friend", wait(lambda: b.state_of(a).get("meeting_label") is None, 120))
+    r.check("Find offers Meet me here again", wait(lambda: "Meet me here" in a.texts(), 10, 1), a.texts()[-8:])
 
 
 def sc_remove_friend(r: Run):
@@ -748,6 +763,8 @@ def sc_wipe(r: Run):
     a.hook("mosh_help", action="raise")
     r.check("friend has A's Help before wipe", wait(lambda: help_seen(r, b, a), 120))
     a.launch()
+    r.check("my Help counts toward At a gig before the wipe", (a.hook("power") and a.hook("mosh_prefs").get("auto_gig_day") or 0) > 0,
+            a.hook("mosh_prefs"))
     a.tab("You")
     time.sleep(1)
     a.sh("input swipe 540 1800 540 600 300")
@@ -758,6 +775,10 @@ def sc_wipe(r: Run):
     a.tap("Erase everything", last=True)
     r.check("setup shows again", wait(lambda: "Set it up" in a.texts(), 30))
     r.check("A's Help stopped", a.hook("mosh_help", action="status").get("alert_id") is None)
+    # 1.9 keys in MoshPrefs (meet_audience, auto_gig_day, auto_gig_used_ms) are back to their defaults.
+    pr = a.hook("mosh_prefs")
+    r.check("1.9 settings wiped", pr.get("meet_audience") == -1 and pr.get("auto_gig_used_ms") == 0
+            and (pr.get("auto_gig_day") or 0) < 0, pr)
     r.check("friend got the final cancel", wait(lambda: not help_seen(r, b, a), 150))
 
 # --- scenarios added for 1.4 (groups, sharing and internet switches, invites) ------------------
@@ -2115,8 +2136,8 @@ def sc_group_ring(r: Run):
 
 
 def sc_group_compass(r: Run):
-    """1.8 W7.1: the group's Find icon opens one compass for the whole group (not a list); a member opens
-    their Finding page and Back returns to the group compass, then to the chat."""
+    """1.9 (2.7, board FindGroup): the group's Find icon opens the Find page with only the group, titled with it, with
+    Meet me here, Ring all and Map; a member opens their arrow page and Back returns to the group's Find, then the chat."""
     a, b = r.a, r.b
     for p in (a, b):
         p.sh("true")
@@ -2130,18 +2151,25 @@ def sc_group_compass(r: Run):
     time.sleep(2)
     r.check("group header has Find people", a.tap("Find people in this group"))
     time.sleep(2)
+    if "Finding where you are" in a.texts():
+        a.hook("mosh_me"); time.sleep(4)
     tx = a.texts()
-    r.check("a compass opens, titled with the group", "E2Egang" in tx and any(t.endswith("on the compass") for t in tx), tx[:16])
+    r.check("the group's Find opens, titled with the group", "E2Egang" in tx and "Ring all" in tx
+            and any(x in tx for x in ("Map", "Compass")), tx[:16])
     r.check("no member list sheet", "Only friends who added you share where they are." not in tx)
-    # On the compass the label is "B · 40 m" (or the chip "B is with you"); listed under it, "B · not sharing" / "B · last seen ...".
-    r.check("B is on the compass or listed under it", any(t.startswith(f"{b.name} · ") or t == f"{b.name} is with you" for t in tx), tx[:20])
-    r.check("tapping B opens B's arrow page", a.tap(f"{b.name} · ", starts=True) or a.tap(f"{b.name} is with you"))
-    time.sleep(2)
+    face = wait(lambda: find_face(a, b), 12, 2)
+    r.check("B is on the group's Find", face is not None, a.texts()[:20])
+    if face is None:
+        a.sh("input keyevent 4"); return
+    a.tap_bounds(face); time.sleep(2)
     r.check("arrow page for B", wait(lambda: on_arrow_page(a, b.name), 10, 2), a.texts()[:10])
     a.sh("input keyevent 4"); time.sleep(1.5)
-    r.check("Back returns to the group compass", any(t.endswith("on the compass") for t in a.texts()), a.texts()[:10])
+    r.check("Back returns to the group's Find", "Ring all" in a.texts(), a.texts()[:10])
+    a.tap("Ring all"); time.sleep(1.5)
+    r.check("Ring all opens the group ring", "Ring E2Egang" in a.texts(), a.texts()[:10])
+    a.sh("input keyevent 4"); time.sleep(1)
     a.sh("input keyevent 4"); time.sleep(1.5)
-    r.check("Back again returns to the group chat", not any(t.endswith("on the compass") for t in a.texts()) and "E2Egang" in a.texts())
+    r.check("Back again returns to the group chat", "Ring all" not in a.texts() and "E2Egang" in a.texts(), a.texts()[:10])
     a.sh("input keyevent 4")
 
 
@@ -2813,36 +2841,34 @@ def sc_wifi_distance_off(r: Run):
 
 
 def sc_at_a_gig(r: Run):
-    """At a gig (W9): continuous scanning and 20 s announces, an end time 4 h on, survives an app restart, and off again.
-    1.9: the switch left Find (board Find); until 2.8 makes it automatic, the "power" hook turns it on and off."""
+    """1.9 (2.8): At a gig by itself. Find on screen turns it on (continuous scanning, 20 s announces), with no switch;
+    leaving Find keeps it 10 minutes (R11); the "power" hook's gig=off ends that tail; back to the normal schedule."""
     p = r.a
     try:
-        p.launch(); p.tab("Find"); time.sleep(1.5)
+        p.launch(); p.tab("Find"); time.sleep(2)
         r.check("no At a gig switch on Find", not any(t.startswith("At a gig") for t in p.texts()), p.texts()[:16])
-        p.hook("power", gig="on")
-        time.sleep(2)
+        r.check("Find on screen turns it on", wait(lambda: p.hook("power").get("at_a_gig") is True, 10, 1), p.hook("power"))
         st = p.hook("power")
+        r.check("because Find is on screen", st.get("gig_find") is True, st)
         r.check("scan never pauses and announces every 20 s",
                 st.get("continuous_scan") is True and st.get("announce_ms") == 20000, st)
-        until = st.get("gig_until") or 0
-        r.check("ends about 4 hours from now", abs(until / 1000 - time.time() - 4 * 3600) < 120, until)
+        p.tab("Chats"); time.sleep(2)
+        st = p.hook("power")
+        r.check("leaving Find keeps it for the 10-minute tail", st.get("gig_find") is False and st.get("at_a_gig") is True, st)
         p.sh("input keyevent 3")  # background: still continuous
         time.sleep(3)
         st = p.hook("power")
         r.check("background keeps the gig schedule",
                 st.get("background") is True and st.get("continuous_scan") is True and st.get("announce_ms") == 20000, st)
-        p.sh(f"am force-stop {PKG}")
-        p.launch()
-        time.sleep(3)
-        r.check("still on after the app restarts", (p.hook("power").get("gig_until") or 0) == until)
+        r.check("today's budget is counted", (p.hook("mosh_prefs").get("auto_gig_day") or 0) > 0, p.hook("mosh_prefs"))
         p.hook("power", gig="off")
         time.sleep(2)
         st = p.hook("power")
-        r.check("off: back to the normal schedule", not st.get("gig_until") and st.get("announce_ms") != 20000, st)
+        r.check("tail over: off and back to the normal schedule", st.get("at_a_gig") is False and st.get("announce_ms") != 20000, st)
     finally:
         # Never leave A at a gig for the scenarios after this one.
-        if p.hook("power").get("gig_until"):
-            p.hook("power", gig="off")
+        p.launch(); p.tab("Chats"); time.sleep(1)
+        p.hook("power", gig="off")
 
 
 def sc_wake_on_contact(r: Run):
@@ -3088,6 +3114,10 @@ AREAS = [
       "at_a_gig", "wake_on_contact"]),
     (("FriendBattery", "ProfilePage"), ["friend_battery"]),
     (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways", "wake_on_contact"]),
+    # 1.9 Phase 2: automatic At a gig, Meet me here, a meet-up, group meet-ups.
+    (("AutoGig",), ["at_a_gig", "wake_on_contact", "wipe"]),
+    (("MeetHere", "SpotLines", "MeetAudience"), ["meeting_point_ui", "group_compass", "internet_only"]),
+    (("MoshPrefs",), ["wipe"]),
     (("PreciseDistance", "WifiAwareController", "CloseRange"), ["wifi_distance_off"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),
      ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "add_friend_one_screen", "added_in_person",
