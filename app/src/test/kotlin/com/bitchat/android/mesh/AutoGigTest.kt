@@ -84,13 +84,23 @@ class AutoGigTest {
     @Test fun `a clock set back doesn't add budget`() {
         var s = run(AutoGig.State(), 10 * hour, 13 * hour, reason = true)
         val used = s.usedMs
-        // Back a day and some hours: the clock's day is taken, nothing taken off what was used.
+        // Back a day and some hours: the highest day seen is kept, nothing taken off what was used.
         s = AutoGig.step(s, 1 * hour, day - 1, reason = true, battery = 80)
-        assertEquals(day - 1, s.day)
+        assertEquals(day, s.day)
         assertTrue(s.usedMs >= used)
         s = run(s, 1 * hour + min, 4 * hour, reason = true, d = day - 1)
         assertFalse(s.on)
         assertTrue(s.usedMs <= AutoGig.BUDGET_MS)
+    }
+
+    @Test fun `a clock set back a day and forward again doesn't re-arm the same real day`() {
+        var s = run(AutoGig.State(), 10 * hour, 14 * hour + min, reason = true)
+        assertFalse("budget used up", s.on)
+        s = AutoGig.step(s, 15 * hour - 24 * hour, day - 1, reason = true, battery = 80)   // back to yesterday
+        s = AutoGig.step(s, 15 * hour + min, day, reason = true, battery = 80)            // and forward to today
+        assertFalse("still today: no new budget", s.on)
+        s = AutoGig.step(s, 24 * hour + 10 * hour, day + 1, reason = true, battery = 80)
+        assertTrue("the next real day re-arms", s.on)
     }
 
     @Test fun `a day saved while the clock was ahead doesn't block the next days`() {
