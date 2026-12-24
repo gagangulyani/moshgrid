@@ -114,29 +114,3 @@ internal fun openSilentSetting(context: Context) {
     runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("settings_open_failed", it) }
 }
-
-/** Once, after the first friend: the two settings that decide if their Alert reaches a pocket. Later it is in the bell. */
-@Composable
-internal fun ReadyDialog(onClose: () -> Unit) {
-    val context = LocalContext.current
-    val returns = rememberReturns()
-    val battery = remember(returns) { KeepRunning.unrestricted(context) }
-    val silent = remember(returns) { ringsOnSilent(context) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("So friends' calls for help reach your pocket") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionCard(Icons.Outlined.BatteryChargingFull, "Keep running", "Your phone may stop MoshGrid to save battery", battery, "Allow") {
-                    KeepRunning.askBattery(context)
-                }
-                ActionCard(Icons.Outlined.NotificationsActive, "Ring on silent", "Calls for help ring even in Do Not Disturb", silent, "Allow") {
-                    openSilentSetting(context)
-                }
-                KeepRunningSteps()
-                Spacer(Modifier.size(2.dp))
-            }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text(if (battery && silent) "Done" else "Later") } },
-    )
-}

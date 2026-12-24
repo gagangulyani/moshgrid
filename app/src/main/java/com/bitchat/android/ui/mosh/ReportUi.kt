@@ -104,16 +104,15 @@ fun ReportPage() {
     val internet = MoshRuntime.prefs.internet
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Tell us what didn't work: what you tapped, what you expected, and what happened instead.",
-            fontSize = 16.sp, color = cs.onSurfaceVariant)
         OutlinedTextField(value = note, onValueChange = { note = it.take(1000); result = null },
             label = { Text("What went wrong") },
-            placeholder = { Text("e.g. I tapped Send in the group and nothing happened") },
+            placeholder = { Text("What you tapped, and what happened") },
             supportingText = { Text("${note.length} / 1000") },
             minLines = 4, shape = MoshShapes.Card, modifier = Modifier.fillMaxWidth())
         ReportPictures(chosen.map { it to pictures[it] },
             onAdd = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onRemove = { uri -> chosen = ArrayList(chosen - uri); pictures.remove(uri) })
+        Text("Your phone model and version are added. No names, chats or places.", fontSize = 15.sp, color = cs.onSurfaceVariant)
         Why("What gets sent?", listOf(
             "Your note, exactly as you wrote it. Leave out names, numbers and places.",
             "The screenshots you add, made smaller, and nothing else from your photos. They are deleted after 30 days.",
@@ -134,9 +133,9 @@ fun ReportPage() {
             }
         }, enabled = (note.isNotBlank() || chosen.isNotEmpty()) && ready && !sending && internet, shape = MoshShapes.Pill,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            Text("Send report", fontWeight = FontWeight.Bold)
+            Text("Send", fontWeight = FontWeight.Bold)
         }
-        if (!internet) Text("Internet is off for MoshGrid, so reports can't be sent. Turn it on in Network.",
+        if (!internet) Text("Internet is off for MoshGrid, so reports can't be sent. Turn on Use internet in Phone check.",
             fontSize = 14.sp, color = cs.onSurfaceVariant)
         result?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         MoshActionRow("Privacy policy", "What MoshGrid collects and why", null) { openWeb(context, PRIVACY_URL) }
@@ -164,6 +163,6 @@ internal fun ReportPictures(pictures: List<Pair<String, ByteArray?>>, onAdd: () 
         }
         Text("Check them first. Names, messages and places in a screenshot are sent too.", fontSize = 14.sp, color = cs.onSurfaceVariant)
     }
-    if (pictures.size < ReportPicture.MAX) PillButton(if (pictures.isEmpty()) "Add screenshots" else "Add another", primary = false,
+    if (pictures.size < ReportPicture.MAX) PillButton(if (pictures.isEmpty()) "Add a screenshot" else "Add another", primary = false,
         icon = Icons.Outlined.AddPhotoAlternate, onClick = onAdd)
 }

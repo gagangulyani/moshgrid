@@ -71,7 +71,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(groupOpen) { groupCompass = false }
     var newGroup by remember { mutableStateOf(false) }
     var showHelp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var showKeepOn by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // "Turn off MoshGrid?" (You page, or the service notification's Turn off).
     var turnOffAsk by remember { mutableStateOf(false) }
     LaunchedEffect(askTurnOff) { if (askTurnOff != null) turnOffAsk = true }
@@ -168,11 +167,12 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     val notices = com.bitchat.android.mosh.Notices.of(facts)
     var noticesSeen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { com.bitchat.android.mosh.MoshAnnouncements.loadHistory(context) }
+    // "Until 06:00" passed while MoshGrid wasn't running: sharing is off before anything draws it.
+    LaunchedEffect(Unit) { com.bitchat.android.mosh.ShareUntil.check(prefs, System.currentTimeMillis()) }
     val needYou = com.bitchat.android.mosh.Notices.dot(notices, noticesSeen)
     val goFind: (String?, Boolean) -> Unit = { peer, meeting ->
         findFocus = peer; findMeeting = meeting; findRequest++; page = null; savedTab = HomeTab.FIND.name
     }
-    val allow = rememberAllow()
     val onNotice: (com.bitchat.android.mosh.Notices.Notice) -> Unit = { n ->
         when (n.id) {
             com.bitchat.android.mosh.Notices.Id.MY_ALERT -> showHelp = true
@@ -181,7 +181,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             com.bitchat.android.mosh.Notices.Id.REQUESTS -> go(ShellRoute.Entry.REQUESTS_NOTICE)
             com.bitchat.android.mosh.Notices.Id.UPDATE -> { pageFrom = page; page = Page.UPDATE }
             com.bitchat.android.mosh.Notices.Id.NOT_ALLOWED -> page = Page.FIX
-            com.bitchat.android.mosh.Notices.Id.STOPPED -> { MoshRuntime.stopSeen(); showKeepOn = true }
+            // 1.9: "MoshGrid was off" and what Android wasn't allowed both open Phone check; Back returns to the bell.
+            com.bitchat.android.mosh.Notices.Id.STOPPED -> { MoshRuntime.stopSeen(); page = Page.FIX }
             else -> openSettingFor(context, n.id)
         }
     }
@@ -217,15 +218,29 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 RequestsPage(onWhatShared = { whatFrom = Page.REQUESTS; page = Page.WHAT_SHARED })
             }
             page == Page.WHAT_SHARED -> MoshPage("What friends can see", { page = whatFrom }) { WhatFriendsSeePage(onDone = { page = whatFrom }) }
-            page == Page.NETWORK -> MoshPage("Network", { page = null }) { NetworkScreen(chatViewModel) }
-            page == Page.LOCATION -> MoshPage("Location", { page = null }) { LocationPage(onFriend = { profileOpen = it }) }
-            page == Page.ME -> MoshPage("You", { page = null }) { MePage(chatViewModel.nickname.collectAsState().value) { chatViewModel.setNickname(it); page = null } }
-            page == Page.MAPS -> MoshPage("Offline maps", { page = null }) { OfflineMapsScreen() }
-            page == Page.PROBLEMS -> MoshPage("Help improve", { page = null }) { ImprovePage(onReport = { page = Page.REPORT }) }
-            page == Page.PREFERENCES -> MoshPage("Preferences", { page = null }) { PreferencesPage(chatViewModel) }
+            // 1.9 (R13): the Network page and the Fix page are Phone check now. From the bell (FIX), Back returns to it.
+            page == Page.PHONE_CHECK || page == Page.NETWORK || page == Page.FIX ->
+                MoshPage("Phone check", { page = if (page == Page.FIX) Page.NOTICES else null }) {
+                    PhoneCheckPage(chatViewModel, onBatterySteps = { pageFrom = page; page = Page.BATTERY_STEPS })
+                }
+            page == Page.BATTERY_STEPS -> MoshPage("Keep MoshGrid running", { page = pageFrom }) { BatteryStepsPage(onClose = { page = pageFrom }) }
+            page == Page.LOCATION -> MoshPage("Who can see me", { page = null }) { LocationPage(onFriend = { profileOpen = it }) }
+            page == Page.ME -> MoshPage("Name and photo", { page = null }) { MePage(chatViewModel.nickname.collectAsState().value) { chatViewModel.setNickname(it); page = null } }
+            page == Page.MAPS -> MoshPage("Offline maps", { page = null }) { OfflineMapsScreen(onAdd = { page = Page.MAP_ADD }) }
+            page == Page.MAP_ADD -> MoshPage("Add a map", { page = Page.MAPS }) {
+                MapAddPage(onPickArea = { page = Page.MAP_AREA }, onSaved = { page = Page.MAPS })
+            }
+            page == Page.MAP_AREA -> MoshPage("Pick an area", { page = Page.MAP_ADD }) { MapAreaPage(onSaved = { page = Page.MAPS }) }
+            // Help improve and Preferences are one Settings page (1.9).
+            page == Page.SETTINGS || page == Page.PROBLEMS || page == Page.PREFERENCES -> MoshPage("Settings", { page = null }) {
+                SettingsPage(chatViewModel, onBlocked = { page = Page.BLOCKED }, onErase = { chatViewModel.panicClearAllData() })
+            }
+            page == Page.BLOCKED -> MoshPage("Blocked", { page = Page.SETTINGS }) { BlockedPage(chatViewModel) }
             page == Page.ANNOUNCEMENTS -> MoshPage("From MoshGrid", { page = Page.NOTICES }) { AnnouncementsPage() }
-            page == Page.REPORT -> MoshPage("Report a problem", { page = Page.PROBLEMS }) { ReportPage() }
-            page == Page.ABOUT -> MoshPage("About", { page = null }) { AboutPage(onUpdate = { pageFrom = Page.ABOUT; page = Page.UPDATE }) }
+            page == Page.REPORT -> MoshPage("Report a problem", { page = Page.ABOUT }) { ReportPage() }
+            page == Page.ABOUT -> MoshPage("Help and about", { page = null }) {
+                AboutPage(onUpdate = { pageFrom = Page.ABOUT; page = Page.UPDATE }, onReport = { page = Page.REPORT })
+            }
             page == Page.NOTICES -> MoshPage("Notifications", { page = null }) {
                 NoticesPage(notices, onAnnouncements = { com.bitchat.android.mosh.MoshAnnouncements.dismiss(context); page = Page.ANNOUNCEMENTS }, onTap = onNotice)
             }
@@ -233,12 +248,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             page == Page.NEED_HELP -> MoshPage(if (help.size > 1) "${help.size} friends need help" else "A friend needs help", { page = null }, action = { Call112() }) {
                 NeedHelpPage(help, MoshRuntime.myLocation.collectAsState().value, clockNow, onFind = { goFind(it, false) },
                     onMessage = { page = null; chatViewModel.showPrivateChatSheet(it) })
-            }
-            page == Page.FIX -> MoshPage("Friends nearby can't reach you", { page = Page.NOTICES }) {
-                FixPage(facts.bluetoothAllowed, facts.locationAllowed, onAllow = {
-                    allow(com.bitchat.android.mosh.Allowed.BLUETOOTH.takeIf { !facts.bluetoothAllowed }.orEmpty() +
-                        com.bitchat.android.mosh.Allowed.LOCATION.takeIf { !facts.locationAllowed }.orEmpty())
-                }, onClose = { page = Page.NOTICES })
             }
             page == Page.SOCIALS -> MoshPage("Swap socials", { page = socialsFrom }) {
                 ShareTab(chatViewModel, onEditLinks = { page = Page.LINKS }, onPeopleMet = { page = Page.MET }, showTitle = false)
@@ -277,16 +286,13 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                         }
                         HomeTab.YOU -> YouScreen(
                             name = chatViewModel.nickname.collectAsState().value,
+                            phoneCheck = com.bitchat.android.mosh.PhoneCheck.broken(rememberPhoneCheck(chatViewModel)),
                             onMe = { page = Page.ME },
-                            onLocation = { page = Page.LOCATION },
+                            onWhoSees = { page = Page.LOCATION },
+                            onPhoneCheck = { page = Page.PHONE_CHECK },
                             onMaps = { page = Page.MAPS },
-                            onNetwork = { page = Page.NETWORK },
-                            onImprove = { page = Page.PROBLEMS },
-                            onPreferences = { page = Page.PREFERENCES },
+                            onSettings = { page = Page.SETTINGS },
                             onAbout = { page = Page.ABOUT },
-                            notices = needYou.size,
-                            onNotices = { noticesSeen = true; page = Page.NOTICES },
-                            onErase = { chatViewModel.panicClearAllData() },
                             onTurnOff = { turnOffAsk = true },
                         )
                     }
@@ -310,33 +316,26 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     if (turnOffAsk) TurnOffDialog { turnOffAsk = false }
     if (newSheet) NewSheet(onDismiss = { newSheet = false }, onAddFriend = addFriend, onNewGroup = { newGroup = true },
         onSeveral = { page = Page.BROADCAST })
-    // Once, when there is a friend whose Alert could need to wake this phone.
     val invite by com.bitchat.android.mosh.MoshInvites.opened.collectAsState()
-    var ready by remember { mutableStateOf(false) }
     // Never over something someone is doing: typing in a chat, making a group, a friend's page.
     val onATab = page == null && !newGroup && !newSheet && groupOpen == null && profileOpen == null && safetyFor == null && chatPeer == null
-    LaunchedEffect(clockNow / 30_000, showHelp, invite) {
-        if (!prefs.readyAsked && !ready && !alerting && onATab && invite == null && whatsNew == null && MoshRuntime.mutualFriends().isNotEmpty()) {
-            if (com.bitchat.android.mosh.KeepRunning.unrestricted(context) && ringsOnSilent(context)) prefs.readyAsked = true else ready = true
-        }
-    }
-    // From the phone notice "MoshGrid was off": the same rows the bell opens.
+    // From the phone notice "MoshGrid was off": Phone check, as from the bell (1.9).
     val keepOnAsk by com.bitchat.android.mosh.StopAlert.openRequest.collectAsState()
-    LaunchedEffect(keepOnAsk) { if (keepOnAsk != null) { MoshRuntime.stopSeen(); showKeepOn = true; com.bitchat.android.mosh.StopAlert.openRequest.value = null } }
+    LaunchedEffect(keepOnAsk) {
+        if (keepOnAsk != null) { MoshRuntime.stopSeen(); closeAll(); page = Page.PHONE_CHECK; com.bitchat.android.mosh.StopAlert.openRequest.value = null }
+    }
     // Open: the bell says it, so the phone notice goes.
     LaunchedEffect(Unit) { com.bitchat.android.mosh.StopAlert.clear(context) }
     // People who set up before 1.8.2 never saw the keep-running step: once, when nothing else is in the way.
     var keepOnOnce by remember { mutableStateOf(false) }
     LaunchedEffect(clockNow / 30_000, showHelp, invite) {
-        if (!prefs.keepOnAsked && !keepOnOnce && !showKeepOn && !alerting && onATab && invite == null && whatsNew == null) {
+        if (!prefs.keepOnAsked && !keepOnOnce && !alerting && onATab && invite == null && whatsNew == null) {
             val left = com.bitchat.android.mosh.KeepOn.left(com.bitchat.android.mosh.KeepOn.read(context,
                 prefs.keepOnConfirmed.mapNotNull { n -> com.bitchat.android.mosh.KeepOn.Row.entries.find { it.name == n } }.toSet()))
             if (com.bitchat.android.mosh.KeepOn.askExisting(prefs.keepOnAsked, left)) keepOnOnce = true else prefs.keepOnAsked = true
         }
     }
     if (keepOnOnce && !alerting) KeepOnDialog(stopped = false) { keepOnOnce = false; prefs.keepOnAsked = true }
-    if (showKeepOn) KeepOnDialog { showKeepOn = false }
-    if (ready && !alerting && !keepOnOnce) ReadyDialog { ready = false; prefs.readyAsked = true }
     // Anything asking for the old "Add a friend" sheet (bitchat's VerificationSheet) opens the one Add a friend page on Scan.
     LaunchedEffect(showVerification) {
         if (showVerification) { chatViewModel.hideVerificationSheet(); codeScan = true; page = Page.FRIEND_CODE }

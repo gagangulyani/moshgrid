@@ -1,7 +1,9 @@
 package com.bitchat.android.ui.mosh
 
 /** Pages opened from home (New, the bell, You), shown full screen with a back arrow. */
-internal enum class Page { ME, FRIEND_CODE, REQUESTS, WHAT_SHARED, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST, NOTICES, UPDATE, NEED_HELP, FIX, SOCIALS }
+internal enum class Page { ME, FRIEND_CODE, REQUESTS, WHAT_SHARED, NETWORK, LOCATION, MAPS, PROBLEMS, PREFERENCES, ANNOUNCEMENTS, REPORT, ABOUT, LINKS, MET, BROADCAST, NOTICES, UPDATE, NEED_HELP, FIX, SOCIALS,
+    // 1.9 Phase 5. NETWORK, FIX, PROBLEMS and PREFERENCES stay so a saved page restores (they open Phone check and Settings).
+    PHONE_CHECK, BATTERY_STEPS, SETTINGS, BLOCKED, MAP_ADD, MAP_AREA }
 
 /**
  * 1.9: Friends and Socials are no longer tabs. Every way in that opened them (a request notification, the bell,

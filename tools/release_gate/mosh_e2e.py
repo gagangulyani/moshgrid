@@ -241,8 +241,8 @@ def onboard(p: Phone):
         tx = p.texts()
         if "Chats" in tx and "Find" in tx:
             return True
-        if "Set it up" in tx:
-            p.tap("Set it up")
+        if "Get started" in tx:
+            p.tap("Get started")
             continue
         if "Your name" in tx and not typed:
             p.tap("Your name")
@@ -255,21 +255,19 @@ def onboard(p: Phone):
             time.sleep(1)
             typed = True
             continue
-        # Step 2 (1.8.1): one Allow per permission, then Continue.
-        if "Continue" in tx and typed:
+        # Last step (1.9 board SetFriend): "Later" finishes set-up.
+        if "Later" in tx and typed and "Add your first friend" in tx:
+            p.tap("Later")
+            continue
+        # Step 2 (1.9 board SetAllow): one Allow per permission, then Next.
+        if "Next" in tx and typed:
             if any(t.startswith("Allow ") for t in tx):
                 p.tap("Allow ", starts=True); time.sleep(1.5)
                 for label in ("While using the app", "Allow"):
                     if label in p.texts():
                         p.tap(label); break
             else:
-                p.tap("Continue")
-            continue
-        if "Start MoshGrid" in tx and typed:
-            p.tap("Start MoshGrid")
-            continue
-        if "Next" in tx and typed:
-            p.tap("Next")
+                p.tap("Next")
             continue
         for label in ("Wait", "Grant Permissions", "Skip for Now", "Allow", "While using the app"):
             if label in tx:
@@ -320,13 +318,9 @@ def prepare(r: Run):
     befriend(r)
 
 
-READY_PAGE = "So friends' calls for help reach your pocket"
-
-
 def close_ready_page(p: Phone):
-    p.launch(); p.tab("Chats")
-    if wait(lambda: READY_PAGE in p.texts(), 45, 3):
-        p.tap("Later"); time.sleep(1)
+    """1.9: the one-time battery page after the first friend is gone (board LeftOut); Phone check says what's left."""
+    return
 
 
 def befriend(r: Run):
@@ -561,23 +555,6 @@ def sc_own_help_banner(r: Run):
     r.check("'I'm OK now' stops Help", a.hook("mosh_help", action="status").get("alert_id") is None)
     r.check("receiver Help cleared", wait(lambda: not help_seen(r, b, a), 120))
 
-def sc_alert_over_ready_page(r: Run):
-    """1.8.1: B has the one-time battery page open when A's alert comes in: the page steps aside, and is back after."""
-    a, b = r.a, r.b
-    page = READY_PAGE
-    b.sh(f"am force-stop {PKG}")
-    b.sh(f"run-as {PKG} sh -c \"sed -i '/ready_asked/d' shared_prefs/*.xml\"")
-    b.launch()
-    if not r.check("B has the battery page open", wait(lambda: page in b.texts(), 60, 3), b.texts()[:8]):
-        return
-    a.hook("mosh_help", action="raise")
-    r.check("A's alert shows instead of the page", wait(lambda: any(t.startswith(f"{a.name} needs help") for t in b.texts()) and page not in b.texts(), 90, 3), b.texts()[:10])
-    a.hook("mosh_help", action="cancel")
-    r.check("the page is back once the alert is over", wait(lambda: page in b.texts(), 150, 3), b.texts()[:10])
-    b.tap("Later"); time.sleep(1)
-    r.check("Later closes it", page not in b.texts())
-
-
 def sc_notification_opens_find(r: Run):
     """Tapping 'X needs help' opens Find on that friend, from any screen."""
     a, b = r.a, r.b
@@ -746,12 +723,15 @@ def sc_block_and_unblock(r: Run):
         r.check("A opens B's page from Chats", open_friend_page(a, b), a.texts()[:12])
         r.check("A blocks B", a.tap(f"Block {b.name}") and a.tap("Block", last=True))
         r.check("B is no longer A's friend", wait(lambda: not a.state_of(b).get("is_friend"), 15))
-        open_you_page(a, "Preferences")
-        a.sh("input swipe 500 1500 500 300 300"); time.sleep(1)
-        r.check("Preferences lists B under Blocked", b.name in a.texts() and f"Unblock {b.name}" in a.texts(), a.texts()[-8:])
-        r.check("A unblocks B", a.tap(f"Unblock {b.name}") and a.tap("Unblock", last=True))
+        open_you_page(a, "Settings")
+        r.check("Settings counts one blocked person", "1 person" in a.texts(), a.texts()[:20])
+        a.tap("Blocked"); time.sleep(1.5)
+        r.check("Blocked lists B, with no date", b.name in a.texts() and f"Unblock {b.name}" in a.texts()
+                and not any(t.startswith("Blocked ") for t in a.texts()), a.texts()[:12])
+        r.check("A unblocks B (one tap, as on the board)", a.tap(f"Unblock {b.name}"))
         time.sleep(1)
-        r.check("B is off the Blocked list", f"Unblock {b.name}" not in a.texts(), a.texts()[-8:])
+        r.check("B is off the Blocked list", f"Unblock {b.name}" not in a.texts(), a.texts()[:12])
+        a.sh("input keyevent 4")
     finally:
         a.sh("input keyevent 4")
         befriend(r)
@@ -765,27 +745,30 @@ def sc_wipe(r: Run):
     a.launch()
     r.check("my Help counts toward At a gig before the wipe", (a.hook("power") and a.hook("mosh_prefs").get("auto_gig_day") or 0) > 0,
             a.hook("mosh_prefs"))
-    a.tab("You")
-    time.sleep(1)
-    a.sh("input swipe 540 1800 540 600 300")
-    time.sleep(1)
-    if not r.check("Erase row found", a.tap("Erase all")):
+    # 1.9 (5.2): "Until 06:00" is a MoshPrefs key too.
+    r.check("Until 06:00 is set before the wipe", (a.hook("mosh_prefs", share_until="six").get("share_until_ms") or 0) > 0, a.hook("mosh_prefs"))
+    # 1.9 (5.4): Erase everything is the last row of Settings.
+    open_you_page(a, "Settings")
+    if not a.tap("Erase everything", within=2):
+        a.sh("input swipe 540 1800 540 600 300"); time.sleep(1)
+    if not r.check("Erase row found", "Erase everything?" in a.texts() or a.tap("Erase everything")):
         return
+    time.sleep(1)
     r.check("asks to confirm", "Erase everything?" in a.texts())
     a.tap("Erase everything", last=True)
-    r.check("setup shows again", wait(lambda: "Set it up" in a.texts(), 30))
+    r.check("setup shows again", wait(lambda: "Get started" in a.texts(), 30))
     r.check("A's Help stopped", a.hook("mosh_help", action="status").get("alert_id") is None)
-    # 1.9 keys in MoshPrefs (meet_audience, auto_gig_day, auto_gig_used_ms) are back to their defaults.
+    # 1.9 keys in MoshPrefs (meet_audience, auto_gig_day, auto_gig_used_ms, share_until_ms) are back to their defaults.
     pr = a.hook("mosh_prefs")
     r.check("1.9 settings wiped", pr.get("meet_audience") == -1 and pr.get("auto_gig_used_ms") == 0
-            and (pr.get("auto_gig_day") or 0) < 0, pr)
+            and (pr.get("auto_gig_day") or 0) < 0 and pr.get("share_until_ms") == 0, pr)
     r.check("friend got the final cancel", wait(lambda: not help_seen(r, b, a), 150))
 
 # --- scenarios added for 1.4 (groups, sharing and internet switches, invites) ------------------
 
 def open_you_page(p: Phone, row: str):
     p.launch()
-    # A page left open (Back from Report a problem lands on Help improve) hides the tabs: back out to them first.
+    # A page left open (Back from Report a problem lands on Help and about) hides the tabs: back out to them first.
     for _ in range(3):
         if "You" in p.texts():
             break
@@ -803,8 +786,7 @@ def set_switch(p: Phone, page: str, label: str, on: bool, key: str, other: Phone
     """Flip a switch in You > page through the UI until the app reports [key] == on."""
     open_you_page(p, page)
     if p.state_of(other).get(key) != on:
-        # Network lists how each friend is reached under the switches, also as "Internet" or "Bluetooth": the switch comes first.
-        p.tap(label, last=page != "Network")
+        p.tap(label, last=True)
         time.sleep(2)
     p.sh("input keyevent 4")
     return p.state_of(other).get(key) == on
@@ -848,11 +830,21 @@ def sc_location_sharing(r: Run):
     for p in (a, b):
         p.sh("true")
         run_adb(p.serial, ["emu", "geo", "fix", "0.25", "0.5"])  # synthetic point (lon, lat)
-    r.check("B's sharing is on", set_switch(b, "Location", "Share my location", True, "sharing", a))
+    r.check("B's sharing is on", set_switch(b, "Who can see me", "Share where I am", True, "sharing", a))
+    # 1.9 (5.2): "Until 06:00" keeps a time in MoshPrefs, "Until I stop" clears it.
+    open_you_page(b, "Who can see me")
+    r.check("B picks Until 06:00", b.tap("Until 06:00") and (time.sleep(1) or True)
+            and (b.hook("mosh_prefs").get("share_until_ms") or 0) > int(time.time() * 1000), b.hook("mosh_prefs"))
+    r.check("You says until 06:00", (b.sh("input keyevent 4") or True) and (time.sleep(1) or True)
+            and any(t.endswith("until 06:00") for t in b.texts()), b.texts()[:16])
+    open_you_page(b, "Who can see me")
+    r.check("Until I stop clears it", b.tap("Until I stop") and (time.sleep(1) or True)
+            and b.hook("mosh_prefs").get("share_until_ms") == 0, b.hook("mosh_prefs"))
+    b.sh("input keyevent 4")
     b.hook("mosh_me", n="5", e="5")
     first = wait(lambda: a.state_of(b).get("location_at"), 180, 10)
     r.check("A sees B's location while sharing is on", first)
-    r.check("B switches sharing off in the app", set_switch(b, "Location", "Share my location", False, "sharing", a))
+    r.check("B switches sharing off in the app", set_switch(b, "Who can see me", "Share where I am", False, "sharing", a))
     time.sleep(20)
     before = a.state_of(b).get("location_at")
     b.hook("mosh_me", n="80", e="80")
@@ -860,7 +852,7 @@ def sc_location_sharing(r: Run):
     time.sleep(45)
     after = a.state_of(b).get("location_at")
     r.check("no new location reaches A while sharing is off", after == before, (before, after))
-    r.check("B switches sharing on again", set_switch(b, "Location", "Share my location", True, "sharing", a))
+    r.check("B switches sharing on again", set_switch(b, "Who can see me", "Share where I am", True, "sharing", a))
     b.hook("mosh_me", n="120", e="120")
     r.check("updates reach A again", wait(lambda: (a.state_of(b).get("location_at") or 0) > (before or 0), 240, 10))
 
@@ -869,13 +861,13 @@ def sc_internet_switch(r: Run):
     """The app's Internet switch: off disconnects the relay and Help waits; on again delivers it."""
     a, b = r.a, r.b
     a.bluetooth(False)  # emulators have no Bluetooth link anyway; make the route plain
-    r.check("A switches Internet off in the app", set_switch(a, "Network", "Internet", False, "internet", b))
+    r.check("A switches Internet off in the app", set_switch(a, "Phone check", "Use internet", False, "internet", b))
     r.check("A reports offline", wait(lambda: not a.online(), 90))
     routes = a.hook("mosh_help", action="raise").get("routes", {})
     r.check("Help is queued, not sent", routes.get(b.peer_id) in ("QUEUED", None) or routes.get(b.peer_id) != "NOSTR", routes)
     time.sleep(30)
     r.check("B has not got Help while A's Internet is off", not help_seen(r, b, a))
-    r.check("A switches Internet on again", set_switch(a, "Network", "Internet", True, "internet", b))
+    r.check("A switches Internet on again", set_switch(a, "Phone check", "Use internet", True, "internet", b))
     r.check("A back online", wait(lambda: a.online(), 120))
     r.check("queued Help reaches B", wait(lambda: help_seen(r, b, a), 150))
     a.hook("mosh_help", action="cancel")
@@ -964,24 +956,24 @@ def sc_share_and_report_ui(r: Run):
         p.sh("input keyevent 4"); time.sleep(1)
         r.check(f"{p.alias} Back from Swap socials returns to Add a friend", "Share invite link" in p.texts() or "Your friend code" in p.texts(), p.texts()[:10])
         p.sh("input keyevent 4")
-        open_you_page(p, "Help improve"); p.tap("Report a problem"); time.sleep(1)
-        r.check(f"{p.alias} Report a problem opens", "Send report" in p.texts())
+        open_you_page(p, "Help and about"); p.tap("Report a problem"); time.sleep(1)
+        r.check(f"{p.alias} Report a problem opens", "Send" in p.texts() and "Add a screenshot" in p.texts(), p.texts()[:12])
         p.sh("input keyevent 4")
-    set_switch(r.a, "Network", "Internet", False, "internet", r.b)
-    open_you_page(r.a, "Help improve"); r.a.tap("Report a problem"); time.sleep(1)
-    # The line sits under "Send report": wait for the page to settle, and scroll only if it is below the fold.
+    set_switch(r.a, "Phone check", "Use internet", False, "internet", r.b)
+    open_you_page(r.a, "Help and about"); r.a.tap("Report a problem"); time.sleep(1)
+    # The line sits under "Send": wait for the page to settle, and scroll only if it is below the fold.
     tries = [0]
     def says_off():
         tx = r.a.texts()
         if any("Internet is off for MoshGrid" in t for t in tx):
             return True
         tries[0] += 1
-        if tries[0] > 2 and "Send report" in tx:
+        if tries[0] > 2 and "Send" in tx:
             r.a.sh("input swipe 540 1600 540 900 300")
         return False
     r.check("Report says Internet is off", wait(says_off, 12), r.a.texts())
     r.a.sh("input keyevent 4")
-    set_switch(r.a, "Network", "Internet", True, "internet", r.b)
+    set_switch(r.a, "Phone check", "Use internet", True, "internet", r.b)
 
 
 def heartbeat_exists(p: Phone) -> bool:
@@ -1158,35 +1150,37 @@ def sc_keep_on_setup(r: Run):
         tx = p.texts()
         if any(t.startswith("Keep MoshGrid on") for t in tx):
             break
-        if "Set it up" in tx:
-            p.tap("Set it up"); continue
+        if "Get started" in tx:
+            p.tap("Get started"); continue
         if "Your name" in tx and not typed:
             p.tap("Your name"); p.type_text(p.name); time.sleep(1); p.sh("input keyevent 4"); time.sleep(1)
             typed = True; continue
-        if any(t.startswith("Allow ") for t in tx):
-            p.tap("Allow ", starts=True); time.sleep(1.5)
+        # Not "Keep running" (1.9 board SetAllow): this test needs the battery row left for the keep-running step.
+        asks = [t for t in tx if t.startswith("Allow ") and t != "Allow Keep running"]
+        if asks:
+            p.tap(asks[0]); time.sleep(1.5)
             for label in ("While using the app", "Allow"):
                 if label in p.texts():
                     p.tap(label); break
             continue
-        for label in ("Next", "Continue", "While using the app", "Allow"):
+        for label in ("Next", "While using the app", "Allow"):
             if label in tx:
                 p.tap(label); break
         time.sleep(1)
     tx = p.texts()
     r.check("set-up reaches the keep-running step", any(t.startswith("Keep MoshGrid on") for t in tx), tx[:12])
     r.check("it says what's left", "2 left before you can go on" in tx, tx[:16])
-    p.tap("Continue"); time.sleep(1.5)
-    r.check("Continue does nothing while rows are left", any(t.startswith("Keep MoshGrid on") for t in p.texts()))
+    p.tap("Next"); time.sleep(1.5)
+    r.check("Next does nothing while rows are left", any(t.startswith("Keep MoshGrid on") for t in p.texts()))
     for row in range(2):
         p.tap("Fix"); time.sleep(3)
         p.sh("input keyevent 4"); time.sleep(2)  # Android's dialog or page, left without changing anything
         r.check(f"row {row + 1}: a way out after Fix", p.tap("My phone doesn't allow this"), p.texts()[:16])
         time.sleep(1)
     r.check("nothing left", "2 left before you can go on" not in p.texts() and "1 left before you can go on" not in p.texts())
-    p.tap("Continue")
-    r.check("set-up goes on to the last step", wait(lambda: "Start MoshGrid" in p.texts(), 10), p.texts()[:12])
-    p.tap("Start MoshGrid")
+    p.tap("Next")
+    r.check("set-up goes on to the last step", wait(lambda: "Add your first friend" in p.texts() and "Later" in p.texts(), 10), p.texts()[:12])
+    p.tap("Later")
     r.check("set-up finishes", wait(lambda: "Chats" in p.texts(), 15), p.texts()[:12])
     r.check("the 15-minute check is armed after set-up", wait(lambda: watchdog_armed(p), 15, 2))
     keep_on(p)
@@ -1659,7 +1653,7 @@ def sc_improve_sends(r: Run):
                               env={**os.environ, "PORT": str(port), "IMPROVE_DB": str(db)},
                               stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     time.sleep(1.5)
-    page, switch = "Help improve", "Share how searches went"
+    page, switch = "Settings", "How searches went"
 
     def rows():
         if not db.exists():
@@ -1935,11 +1929,11 @@ def sc_safety_and_about(r: Run):
     wa, wb = _safety_words(a, b), _safety_words(b, a)
     r.check("safety code shows 6 words", len(wa) == 6, wa)
     r.check("both phones show the same 6 words", wa == wb and len(wa) == 6, (wa, wb))
-    open_you_page(a, "About")
+    open_you_page(a, "Help and about")
     tx = a.texts()
-    r.check("About shows the update row and short rows", all(x in tx for x in ("What's new", "Privacy", "Terms", "Source code"))
-            and any(t.startswith("Made by") for t in tx), tx[:20])
-    r.check("About hides the maker's links until tapped", "LinkedIn" not in tx)
+    r.check("Help and about shows the board's rows", all(x in tx for x in ("Report a problem", "Share MoshGrid", "Privacy", "Terms",
+            "Source code", "Who makes this")) and any(t.startswith("MoshGrid ") for t in tx), tx[:24])
+    r.check("Help and about hides the maker's links until tapped", "LinkedIn" not in tx)
     a.sh("input keyevent 4")
 
 
@@ -2097,6 +2091,13 @@ def sc_offline_light_map(r: Run):
         a.hook("maps_refresh")
         r.check("the light copy is still there after a restart", wait(lambda: mine().get("light_ready") is True, 30), mine())
         r.check("one saved map in the list, not two", len([m for m in a.hook("maps_list").get("maps", []) if m.get("name") == "e2e_light"]) == 1)
+        # 1.9 (board Maps): You shows it, and Offline maps lists it with its size and day, and "Add a map".
+        a.launch(); a.tab("You"); time.sleep(1)
+        r.check("You's Offline maps row names the map", any(t.startswith("e2e_light") for t in a.texts()), a.texts()[:16])
+        open_you_page(a, "Offline maps")
+        tx = a.texts()
+        r.check("Offline maps: size and the day it was saved", "e2e_light" in tx and any(" MB · saved " in t for t in tx) and "Add a map" in tx, tx[:12])
+        a.sh("input keyevent 4")
     finally:
         a.hook("theme", value="dark")
 
@@ -2771,11 +2772,11 @@ def sc_internet_not_answering(r: Run):
         time.sleep(20)  # 8 s per missed OK, two in a row
 
         def slow():
-            open_you_page(a, "Network")
+            open_you_page(a, "Phone check")
             tx = a.texts()
             a.sh("input keyevent 4")
             return "Internet is slow here" in tx
-        r.check("Network page says Internet is slow here", wait(slow, 90, 10))
+        r.check("Phone check says Internet is slow here", wait(slow, 90, 10))
         a.bluetooth(True)
         text = f"e2eslowbt{run_token()}"
         r.check("B is back on Bluetooth", wait(lambda: order()[:1] == ["BLUETOOTH"], 120, 5), order())
@@ -2803,11 +2804,11 @@ def sc_turn_off_stays_off(r: Run):
         p.launch()
         r.check("mesh service running before", wait(service_running, 30, 2))
         p.tab("You"); time.sleep(1)
-        if not p.tap("Turn off", within=2):
+        if not p.tap("Turn MoshGrid off", within=2):
             p.sh("input swipe 540 1800 540 600 300"); time.sleep(1)
-            r.check("You has Turn off", p.tap("Turn off"))
+            r.check("You has Turn MoshGrid off", p.tap("Turn MoshGrid off"))
         tx = p.texts()
-        r.check("asks first, in plain words", "Turn off MoshGrid?" in tx and any("won't get their messages or calls for help" in t for t in tx), tx[:12])
+        r.check("asks first, in plain words", "Turn MoshGrid off?" in tx and any("Friends can't find, message or ring you" in t for t in tx), tx[:12])
         r.check("Turn off is tapped", p.tap("Turn off", last=True))
         r.check("service gone after Turn off", wait(lambda: not service_running(), 15, 1))
         r.check("no MoshGrid notification left", wait(lambda: f"pkg={PKG}" not in p.sh("dumpsys notification --noredact"), 10, 1))
@@ -2821,7 +2822,7 @@ def sc_turn_off_stays_off(r: Run):
         p.launch()
         time.sleep(3)
         tx = p.texts()
-        r.check("opening the app shows MoshGrid is off", "MoshGrid is off" in tx and "Turn on" in tx, tx[:12])
+        r.check("opening the app shows MoshGrid is off", "MoshGrid is off" in tx and "Nobody can find or reach you." in tx and "Turn on" in tx, tx[:12])
         r.check("opening the app starts nothing", not service_running())
         r.check("Turn on is tapped", p.tap("Turn on"))
         r.check("service back after Turn on", wait(service_running, 30, 2))
@@ -2835,13 +2836,14 @@ def sc_turn_off_stays_off(r: Run):
 
 
 def sc_wifi_distance_off(r: Run):
-    """W6.2: no "Precise distance" switch on the Network page, and Wi-Fi distance (RTT ranging) is off."""
+    """W6.2: no "Precise distance" switch on Phone check (1.9: the Network page's switches live there), and Wi-Fi
+    distance (RTT ranging) is off."""
     p = r.a
-    open_you_page(p, "Network")
+    open_you_page(p, "Phone check")
     seen = list(p.texts())
     p.sh("input swipe 540 1800 540 400 300"); time.sleep(1)
     seen += p.texts()
-    r.check("Network has no Precise distance switch", not any("Precise distance" in t for t in seen), seen[:24])
+    r.check("Phone check has no Precise distance switch", not any("Precise distance" in t for t in seen), seen[:24])
     r.check("Wi-Fi distance is off", p.hook("ranging").get("on") is False, p.hook("ranging"))
     p.sh("input keyevent 4")
 
@@ -2934,7 +2936,6 @@ SCENARIOS = {
     "group_both_ways": sc_group_both_ways,
     "group_draft": sc_group_draft,
     "share_and_report_ui": sc_share_and_report_ui,
-    "alert_over_ready_page": sc_alert_over_ready_page,
     "friend_name_over_internet": sc_friend_name_over_internet,
     "add_friend_invite": sc_add_friend_invite,
     "add_friend_one_screen": sc_add_friend_one_screen,
@@ -3094,7 +3095,7 @@ def main():
 AREAS = [
     (("MoshRings", "Ring", "AlertScreen", "TakeOver", "MoshShell"), ["ring_over_internet", "group_ring", "full_screen_alerts",
                                                                      "ring_in_use"]),
-    (("Help", "Alert", "HelpNotifier", "shortcuts.xml", "NeedPages"), ["alert_shortcut", "alert_over_ready_page", "alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
+    (("Help", "Alert", "HelpNotifier", "shortcuts.xml", "NeedPages"), ["alert_shortcut", "alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
                                           "no_false_alarm_after_replay", "full_screen_alerts", "back_navigation", "no_signal_queues"]),
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
@@ -3131,6 +3132,10 @@ AREAS = [
     (("AutoGig", "MoshTicker"), ["at_a_gig", "wake_on_contact", "wipe"]),
     (("MeetHere", "SpotLines", "MeetAudience"), ["meeting_point_ui", "group_compass", "internet_only"]),
     (("MoshPrefs",), ["wipe"]),
+    # 1.9 Phase 5: You, Who can see me (Until 06:00), Phone check, Settings, Help and about, set-up.
+    (("PhoneCheck", "ShareUntil", "YouLines", "YouPages", "TurnOffUi", "OfflineMapsUi", "AllowUi", "MoshOnboarding", "LocationSharer"),
+     ["location_sharing", "internet_switch", "internet_not_answering", "wifi_distance_off", "safety_and_about", "block_and_unblock",
+      "share_and_report_ui", "improve_sends", "turn_off_stays_off", "wipe", "keep_on_setup", "offline_light_map"]),
     (("PreciseDistance", "WifiAwareController", "CloseRange"), ["wifi_distance_off"]),
     (("Invite", "ShortLinks", "Friend", "QR", "Scan"),
      ["invite_link", "short_invite_link", "qr_add_over_internet", "add_friend_invite", "add_friend_one_screen", "added_in_person",

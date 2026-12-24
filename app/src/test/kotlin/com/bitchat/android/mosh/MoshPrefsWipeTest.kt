@@ -33,4 +33,12 @@ class MoshPrefsWipeTest {
         p.clear()
         assertEquals(Long.MIN_VALUE, p.autoGigDay); assertEquals(0L, p.autoGigUsedMs)
     }
+
+    @Test fun `share_until_ms is wiped`() {
+        val p = prefs()
+        p.shareUntilMs = 1_800_000_000_000L
+        assertEquals(1_800_000_000_000L, p.shareUntilMs)
+        p.clear()
+        assertEquals(0L, p.shareUntilMs)
+    }
 }
