@@ -40,4 +40,9 @@ class AcceptCopyTest {
         assertTrue(AcceptCopy.sameName("maya ", listOf("Jo", "Maya")))
         assertTrue(!AcceptCopy.sameName("Maya", listOf("Jo", "Mayank")))
     }
+
+    @Test fun `a small second line says whose key it is, to check with them`() {
+        assertEquals("Their key starts ab12 cd34.", AcceptCopy.of("Maya", AcceptCopy.How.LINK, false, keyStart = "ab12 cd34").key)
+        assertEquals(null, AcceptCopy.of("Maya", AcceptCopy.How.LINK, false).key)
+    }
 }
