@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +20,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,39 +32,39 @@ import com.bitchat.android.mosh.MoshRuntime
 private fun HelpAlert.place(): LocationUpdate? =
     if (HelpRepeater.isLocationUnknown(this)) null else LocationUpdate(lat, lon, accuracyM, raisedAtMs, 0)
 
-/** How far and which way the friend behind an alert is, on the red strip. Nothing when no place came with it. */
-@Composable
-internal fun AlertWay(alert: HelpAlert?) {
-    val me = MoshRuntime.myLocation.collectAsState().value ?: return
-    WayLine(me, alert?.place() ?: return, rememberHeadingState(), Color.White, arrowColor = Color.White)
+/** How far the friend behind a Help is ("64 m"), for the red strip and the two-friends page; null without both places. */
+internal fun helpAway(me: LocationUpdate?, alert: HelpAlert): String? {
+    val there = alert.place() ?: return null
+    return me?.let { com.bitchat.android.mosh.distanceWords(com.bitchat.android.mosh.distanceM(it.lat, it.lon, there.lat, there.lon)) }
 }
 
-/** Two or more friends need help (1.8.1): each with the way to them, or a message when no place came. */
+/** Two or more friends need help (board HelpTwo): one row each, how far and what to look for, then Find, or Message when no place came. */
 @Composable
 internal fun NeedHelpPage(help: Map<String, HelpAlert>, me: LocationUpdate?, now: Long, onFind: (String) -> Unit, onMessage: (String) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val heading = rememberHeadingState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (help.isEmpty()) Text("Nobody needs help right now.", fontSize = 17.sp, modifier = Modifier.padding(8.dp))
-        help.entries.sortedByDescending { it.value.raisedAtMs }.forEach { (peer, h) ->
-            val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
-            val place = h.place()
-            val mins = (now - h.raisedAtMs).coerceAtLeast(0) / 60_000
-            val heard = if (mins < 1) "Heard from just now" else if (mins < 60) "Heard from $mins min ago" else "Heard from ${mins / 60} h ago"
-            MoshCard {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        MoshAvatar(name, peer, 48.dp)
+        else MoshCard {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                help.entries.sortedByDescending { it.value.raisedAtMs }.forEach { (peer, h) ->
+                    val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
+                    val noPlace = h.place() == null
+                    val line = com.bitchat.android.mosh.Notices.helpLine(helpAway(me, h), noPlace, h.note, (now - h.raisedAtMs).coerceAtLeast(0) / 60_000)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                        MoshAvatar(name, peer, 44.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(name, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            if (place == null) Text("No place sent", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = amberText())
-                            else if (me != null) WayLine(me, place, heading, cs.onSurface, fontSize = 15.sp)
-                            Text(heard, fontSize = 14.sp, color = cs.onSurfaceVariant)
-                            if (h.note.isNotBlank()) Text("Look for: ${h.note}", fontSize = 15.sp)
+                            Text(name, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            if (line != null) Text(line, fontSize = 15.sp, color = if (noPlace) amberText() else cs.onSurfaceVariant)
+                        }
+                        if (noPlace) androidx.compose.material3.Button(onClick = { onMessage(peer) }, modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill,
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = cs.surfaceVariant, contentColor = cs.onSurface)) {
+                            Text("Message", fontWeight = FontWeight.Bold)
+                        }
+                        else androidx.compose.material3.Button(onClick = { onFind(peer) }, modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill) {
+                            Text("Find", fontWeight = FontWeight.Bold)
                         }
                     }
-                    if (place != null) PillButton("Find $name", primary = true, icon = Icons.Outlined.NearMe) { onFind(peer) }
-                    else PillButton("Message $name", primary = true, icon = Icons.AutoMirrored.Outlined.Chat) { onMessage(peer) }
                 }
             }
         }

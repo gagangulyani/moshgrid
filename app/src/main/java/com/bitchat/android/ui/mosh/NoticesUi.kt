@@ -107,10 +107,12 @@ internal fun rememberNoticeFacts(myAlertOn: Boolean): Notices.Facts {
     val requests by MoshInvites.requests.collectAsState()
     val update by MoshUpdater.state.collectAsState()
     val stop by MoshRuntime.lastStop.collectAsState()
+    val me by MoshRuntime.myLocation.collectAsState()
     return facts.copy(
         stop = stop,
         myAlertOn = myAlertOn,
-        alerts = alerts.map { (peer, h) -> Notices.FriendAlert(peer, MoshRuntime.friends.displayName(peer) ?: "A friend", h.raisedAtMs, h.note, h.alertId) },
+        alerts = alerts.map { (peer, h) -> Notices.FriendAlert(peer, MoshRuntime.friends.displayName(peer) ?: "A friend", h.raisedAtMs, h.note, h.alertId,
+            away = helpAway(me, h), noPlace = com.bitchat.android.mosh.HelpRepeater.isLocationUnknown(h)) },
         requests = requests.map { it.noiseKeyHex to it.name },
         update = update,
     )
@@ -149,7 +151,7 @@ private fun iconOf(id: Notices.Id): ImageVector = when (id) {
 
 /** One notice as a rounded tile: icon, bold title, at most one short line, and one pill action that does something. */
 @Composable
-internal fun NoticeTile(n: Notices.Notice, onClose: (() -> Unit)?, way: (@Composable () -> Unit)? = null, onTap: () -> Unit) {
+internal fun NoticeTile(n: Notices.Notice, onClose: (() -> Unit)?, onTap: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val help = n.level == Notices.Level.HELP
     val bg = when (n.level) {
@@ -176,7 +178,6 @@ internal fun NoticeTile(n: Notices.Notice, onClose: (() -> Unit)?, way: (@Compos
         Icon(iconOf(n.id), contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f)) {
             Text(n.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = fg)
-            way?.invoke()
             if (n.line != null) Text(n.line, fontSize = 14.sp, color = if (help) Color.White else cs.onSurfaceVariant)
         }
         if (!tight) button(Modifier)

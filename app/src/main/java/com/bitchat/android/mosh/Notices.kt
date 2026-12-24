@@ -16,7 +16,9 @@ object Notices {
     data class Notice(val id: Id, val title: String, val line: String?, val level: Level, val action: String,
                       val hideKeys: Set<String> = emptySet(), val peer: String? = null)
 
-    data class FriendAlert(val peerID: String, val name: String, val raisedAtMs: Long, val note: String, val alertId: String = "") {
+    /** [away]: how far they are ("64 m"), null when unknown; [noPlace]: no place came with their Help. */
+    data class FriendAlert(val peerID: String, val name: String, val raisedAtMs: Long, val note: String, val alertId: String = "",
+                           val away: String? = null, val noPlace: Boolean = false) {
         /** By alert, not by time: it repeats every minute or two, and a closed banner must stay closed. */
         val hideKey get() = "alert:$peerID@$alertId"
     }
@@ -105,12 +107,18 @@ object Notices {
         // Help is never cleared by time: a phone that stops sending may be the emergency. Show the age instead.
         val newest = alerts.maxBy { it.raisedAtMs }
         val mins = (nowMs - newest.raisedAtMs).coerceAtLeast(0) / 60_000
-        val line = listOfNotNull(newest.note.takeIf { it.isNotBlank() }?.let { "Look for: $it" },
-            if (mins < 3) null else "Updated $mins min ago").joinToString(" · ").ifEmpty { null }
+        val line = helpLine(newest.away, newest.noPlace, newest.note, mins)
         val keys = alerts.map { it.hideKey }.toSet()
         return if (alerts.size > 1) Notice(Id.FRIENDS_ALERT, "${alerts.size} friends need help", names, Level.HELP, "See all", keys)
         else Notice(Id.FRIENDS_ALERT, "$names needs help", line, Level.HELP, "Find", keys, alerts[0].peerID)
     }
+
+    /** A friend's Help in one line (boards ChatsHelp, HelpTwo): "64 m · red cap", and how old once it is 3 min. */
+    fun helpLine(away: String?, noPlace: Boolean, note: String, minsAgo: Long): String? = listOfNotNull(
+        if (noPlace) "No place came with it" else away,
+        note.trim().takeIf { it.isNotEmpty() }?.replaceFirstChar { it.lowercase() },
+        when { minsAgo < 3 -> null; minsAgo < 60 -> "$minsAgo min ago"; else -> "${minsAgo / 60} h ago" },
+    ).joinToString(" · ").ifEmpty { null }
 
     /** Every action opens the Update page, which shows what is going on. */
     private fun update(s: MoshUpdater.State): Notice? {

@@ -188,7 +188,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // Only a friend's Alert gets a strip (owner, 2026-12-12; board ChatsHelp). Settings, updates and requests are in the bell, and requests also on Chats.
     val banners: @Composable () -> Unit = {
         com.bitchat.android.mosh.Notices.banners(facts, hiddenNotices).filter { it.id == com.bitchat.android.mosh.Notices.Id.FRIENDS_ALERT }
-            .forEach { n -> NoticeTile(n, onClose = if (n.hideKeys.isEmpty()) null else ({ hiddenNotices = hiddenNotices + n.hideKeys }), way = n.peer?.let { p -> { AlertWay(help[p]) } }) { onNotice(n) } }
+            .forEach { n -> NoticeTile(n, onClose = if (n.hideKeys.isEmpty()) null else ({ hiddenNotices = hiddenNotices + n.hideKeys })) { onNotice(n) } }
     }
 
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -230,7 +230,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 NoticesPage(notices, onAnnouncements = { com.bitchat.android.mosh.MoshAnnouncements.dismiss(context); page = Page.ANNOUNCEMENTS }, onTap = onNotice)
             }
             page == Page.UPDATE -> MoshPage("Update", { page = pageFrom }) { UpdatePage(appVersion(context)) }
-            page == Page.NEED_HELP -> MoshPage("They need help", { page = null }, action = { Call112() }) {
+            page == Page.NEED_HELP -> MoshPage(if (help.size > 1) "${help.size} friends need help" else "A friend needs help", { page = null }, action = { Call112() }) {
                 NeedHelpPage(help, MoshRuntime.myLocation.collectAsState().value, clockNow, onFind = { goFind(it, false) },
                     onMessage = { page = null; chatViewModel.showPrivateChatSheet(it) })
             }

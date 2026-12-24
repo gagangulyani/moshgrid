@@ -1427,7 +1427,7 @@ private fun findIcon(d: com.bitchat.android.mosh.FindActions.Do): androidx.compo
 
 /**
  * The big button, then the row (boards FindJo, FindMapJo). [stacked]: no place yet, two full-width buttons (FindNoPlace).
- * Once I said I'm on my way there is no big button, only those words.
+ * Once I said I'm on my way there is no big button; the line under their name says it (board HelpGoing).
  */
 @Composable
 internal fun FindButtons(f: FriendFind, modifier: Modifier = Modifier, stacked: Boolean = false) {
@@ -1439,8 +1439,7 @@ internal fun FindButtons(f: FriendFind, modifier: Modifier = Modifier, stacked: 
             val quiet = main.action == com.bitchat.android.mosh.FindActions.Do.STOP || main.action == com.bitchat.android.mosh.FindActions.Do.LIGHT_OFF
             PillButton(main.label, if (quiet) cs.surface else cs.primary, if (quiet) cs.onSurface else cs.onPrimary,
                 Modifier.fillMaxWidth(), findIcon(main.action)) { f.onDo(main.action) }
-        } else if (f.state.theirHelp) Text("You said you're on your way", fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+        }
         if (stacked) a.row.forEach { b ->
             PillButton(b.label, cs.surface, cs.onSurface, Modifier.fillMaxWidth(), findIcon(b.action)) { f.onDo(b.action) }
         } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -86,6 +86,8 @@ class FindActionsTest {
         assertEquals("Direction isn't sure yet", FindActions.headLine(st().copy(compassUnsure = true), null, now))
         assertEquals("Needs help · red cap", FindActions.headLine(st().copy(theirHelp = true), "Red cap", now))
         assertEquals("Needs help", FindActions.headLine(st().copy(theirHelp = true), null, now))
+        // Board HelpGoing, without "Can't make it" (1.9.1): once I said I'm on my way, the line says so.
+        assertEquals("You told Jo you're coming", FindActions.headLine(st().copy(theirHelp = true, coming = true), "Red cap", now))
         assertEquals("Jo is waiting for you", FindActions.headLine(st().copy(ask = mine(FindSessionBook.Mine.STAYING)), null, now))
         assertNull(FindActions.headLine(st(), null, now))
     }

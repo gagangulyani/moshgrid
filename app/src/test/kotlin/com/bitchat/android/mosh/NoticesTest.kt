@@ -3,6 +3,7 @@ package com.bitchat.android.mosh
 import com.bitchat.android.mosh.Notices.Facts
 import com.bitchat.android.mosh.Notices.Id
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,9 +45,26 @@ class NoticesTest {
         val a = Notices.FriendAlert("p1", "Priya", 1_000, "red hat")
         val all = Notices.of(Facts(alerts = listOf(a), canNotify = false, update = states[0], nowMs = 1_000))
         assertEquals(listOf(Id.FRIENDS_ALERT, Id.NOTIFICATIONS_OFF, Id.UPDATE), all.map { it.id })
-        assertEquals("Priya needs help", all[0].title); assertEquals("Look for: red hat", all[0].line)
+        assertEquals("Priya needs help", all[0].title); assertEquals("red hat", all[0].line)
         assertNotEquals(all[0].hideKeys, one(Facts(alerts = listOf(a.copy(alertId = "h2")))).hideKeys)
         assertEquals("a repeat of the same alert", all[0].hideKeys, one(Facts(alerts = listOf(a.copy(raisedAtMs = 2_000)))).hideKeys)
+    }
+
+    @Test fun `a friend's Help strip says how far and what to look for (board ChatsHelp)`() {
+        val a = Notices.FriendAlert("p1", "Priya", 1_000, "Red cap", away = "64 m")
+        val n = one(Facts(alerts = listOf(a), nowMs = 1_000))
+        assertEquals("Priya needs help" to "64 m · red cap", n.title to n.line)
+        assertEquals("Find", n.action)
+        assertEquals("64 m · red cap · 5 min ago", one(Facts(alerts = listOf(a), nowMs = 1_000 + 5 * 60_000L)).line)
+        assertEquals("64 m", one(Facts(alerts = listOf(a.copy(note = " ")), nowMs = 1_000)).line)
+        assertEquals("No place came with it", one(Facts(alerts = listOf(a.copy(note = "", away = null, noPlace = true)), nowMs = 1_000)).line)
+        assertNull(one(Facts(alerts = listOf(a.copy(note = "", away = null)), nowMs = 1_000)).line)
+    }
+
+    @Test fun `the two-friends page uses the same line (board HelpTwo)`() {
+        assertEquals("64 m · red cap", Notices.helpLine("64 m", false, "Red cap", 0))
+        assertEquals("No place came with it", Notices.helpLine(null, true, "", 1))
+        assertEquals("No place came with it · by the bar · 2 h ago", Notices.helpLine(null, true, "By the bar", 120))
     }
 
     @Test fun `a closed alert stays closed when another friend's changes`() {
