@@ -178,7 +178,10 @@ class MeshForegroundService : Service() {
         }
         // 1.9 (8.3): "Looking for Jo" on this notification while it is on.
         lookingJob = scope.launch {
-            com.bitchat.android.mosh.MoshLooking.entries.collect { if (isInForeground) updateNotification(force = false) }
+            launch { com.bitchat.android.mosh.MoshLooking.entries.collect { if (isInForeground) updateNotification(force = false) } }
+            // "N friends can see you" also changes with a pause, a new or removed friend and sharing on or off, which have no
+            // stream of their own: look again every 30 s (the notification is only rebuilt when its words change).
+            while (true) { kotlinx.coroutines.delay(30_000); if (isInForeground) updateNotification(force = false) }
         }
     }
 
