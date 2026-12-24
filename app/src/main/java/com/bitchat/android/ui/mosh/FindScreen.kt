@@ -171,6 +171,10 @@ internal fun FindScreen(
     tabAgain: Int = 0,
     /** The view Find was left on: coming back from a chat must not turn the map into the compass. */
     lastView: androidx.compose.runtime.MutableState<FindView> = remember { mutableStateOf(FindView.AROUND) },
+    /** A group's Find (boards FindGroup, FindMapGroup, MeetGroup, RingGroup): only its members, titled with it. */
+    groupId: String? = null,
+    /** A group's Find: back to the group chat. */
+    onBack: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val venues = remember { loadVenues(context) }
@@ -182,9 +186,20 @@ internal fun FindScreen(
     val alertsNow by MoshRuntime.store.activeHelp.collectAsState()
     val locations = remember(sharedLocations, alertsNow) { com.bitchat.android.mosh.withAlertPositions(sharedLocations, alertsNow) }
     val meeting by MoshRuntime.store.meetingPoint.collectAsState()
-    val help by MoshRuntime.store.activeHelp.collectAsState()
+    val helpAll by MoshRuntime.store.activeHelp.collectAsState()
     val lastHeard by MoshRuntime.store.lastHeardMs.collectAsState()
-    var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
+    var allFriends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
+    val groups by com.bitchat.android.mosh.MoshGroups.store.groups.collectAsState()
+    val group = groupId?.let { id -> groups.firstOrNull { it.id == id } }
+    if (groupId != null && group == null) { LaunchedEffect(Unit) { onBack?.invoke() }; return }
+    // A group's Find draws only its members who are my friends (only friends share where they are).
+    val friends = if (group == null) allFriends else {
+        val split = com.bitchat.android.mosh.GroupCompass.split(group, com.bitchat.android.mosh.MoshGroups.myKeyHex(), allFriends, emptyMap(), 0L)
+        val keys = (split.onCompass.map { it.noiseKeyHex } + split.off.map { it.keyHex }).toSet()
+        allFriends.filter { it.noiseKeyHex in keys }
+    }
+    // A group's Find: only its members' Help on its map and compass.
+    val help = if (group == null) helpAll else helpAll.filterKeys { k -> friends.any { it.peerID == k } }
     var selected by remember { mutableStateOf(if (focusMeeting) MEETING else focusPeerID) }
     val openedAt = remember { tabAgain }
     LaunchedEffect(tabAgain) { if (tabAgain != openedAt) selected = null }
@@ -195,12 +210,15 @@ internal fun FindScreen(
     var locationOn by remember { mutableStateOf(locationUsable(context)) }
     LaunchedEffect(Unit) {
         while (true) {
-            friends = MoshRuntime.friends.friends(); locationOn = locationUsable(context)
+            allFriends = MoshRuntime.friends.friends(); locationOn = locationUsable(context)
             delay(3_000); now = System.currentTimeMillis()
         }
     }
     val turnOnLocation = rememberTurnOnLocation { locationOn = locationUsable(context) }
     var meetHere by remember { mutableStateOf(false) }
+    var ringAll by remember { mutableStateOf(false) }
+    // Move it keeps who the meet-up went to; a new one from Find goes to every friend, from a group to the group (R5).
+    var moving by remember { mutableStateOf(false) }
     // Board MeetMap: the pin picker; [pickedSpot]: the spot it gave, for the sheet (board MeetPicked).
     var pickingSpot by remember { mutableStateOf(false) }
     var pickedSpot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
@@ -219,12 +237,13 @@ internal fun FindScreen(
         }
         return
     }
-    // Finding someone fills the screen; back returns to the view it was opened from.
+    // Finding someone fills the screen; back returns to the view it was opened from. A group's Find: then the chat.
+    androidx.activity.compose.BackHandler(enabled = onBack != null && selected == null) { onBack?.invoke() }
     androidx.activity.compose.BackHandler(enabled = selected != null) { selected = null }
     if (selected == MEETING && mp != null) {
         MeetingView(mp, friends, me, locations, now, locationOn, turnOnLocation, helpOn, onHelp,
             onShowOnMap = { mapPick = MEETING; view = FindView.MAP; selected = null }, onSend = onSend,
-            onMove = { meetLabel = mp.label; pickedSpot = null; selected = null; pickingSpot = true }) { selected = null }
+            onMove = { meetLabel = mp.label; moving = true; pickedSpot = null; selected = null; pickingSpot = true }) { selected = null }
         return
     }
     if (target != null) {
@@ -265,6 +284,15 @@ internal fun FindScreen(
             val way = if (me != null && l != null) com.bitchat.android.mosh.whereabouts(me!!, l, mapHeading.value.headingDeg).line else null
             FindHeader(pickedFriend.displayName, pickedFriend.peerID,
                 com.bitchat.android.mosh.FindActions.headLine(pickedFind.state, pickedFind.note, now) ?: way, helpOn, onHelp) { mapPick = null }
+        } else if (group != null) Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            // Board FindGroup: back, the group's face and name, Help.
+            IconButton(onClick = { onBack?.invoke() }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
+            GroupAvatar(group.roster.name, group.id, 40.dp); Spacer(Modifier.width(12.dp))
+            Text(group.roster.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         } else MoshTitle("Find") {
             if (onHelp != null) HelpButton(helpOn, Modifier.padding(end = 4.dp), onClick = onHelp)
         }
@@ -351,26 +379,39 @@ internal fun FindScreen(
         else if ((ready || view == FindView.MAP) && !noMap) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val onMap = view == FindView.MAP
-            PillButton(if (onMap) "Compass" else "Map", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
-                Modifier.weight(1f), if (onMap) Icons.Outlined.Explore else Icons.Outlined.Map) {
-                view = if (onMap) FindView.AROUND else FindView.MAP
+            val cs = MaterialTheme.colorScheme
+            val mapButton: @Composable () -> Unit = {
+                PillButton(if (onMap) "Compass" else "Map", cs.surface, cs.onSurface, Modifier.weight(1f),
+                    if (onMap) Icons.Outlined.Explore else Icons.Outlined.Map) { view = if (onMap) FindView.AROUND else FindView.MAP }
             }
             // Board FindSpotOn: with a meet-up on, "Meet-up" opens it instead.
-            if (mp != null) PillButton("Meet-up", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary,
-                Modifier.weight(1f), Icons.Outlined.PinDrop) { selected = MEETING }
-            else if (audience.isNotEmpty()) PillButton("Meet me here", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary,
-                Modifier.weight(1f), Icons.Outlined.PinDrop) { meetHere = true }
+            val meetButton: @Composable () -> Unit = {
+                if (mp != null) PillButton("Meet-up", cs.primary, cs.onPrimary, Modifier.weight(1f), Icons.Outlined.PinDrop) { selected = MEETING }
+                else if (audience.isNotEmpty()) PillButton("Meet me here", cs.primary, cs.onPrimary, Modifier.weight(1f), Icons.Outlined.PinDrop) {
+                    moving = false; meetHere = true
+                }
+            }
+            // Board FindGroup: Meet me here, Ring all (GroupRingSheet; its reasons are 6.6's), Map. Find: Map, Meet me here.
+            if (group != null) {
+                meetButton()
+                PillButton("Ring all", cs.surface, cs.onSurface, Modifier.weight(1f), Icons.Outlined.NotificationsActive) { ringAll = true }
+                mapButton()
+            } else { mapButton(); meetButton() }
         }
     }
+    if (ringAll && group != null) GroupRingSheet(group.id, group.roster.name) { ringAll = false }
     if (missingOpen) FindMissingSheet(faces.missing, now, onDismiss = { missingOpen = false }, onOpen = { selected = it }, onSend = onSend)
     if (meetHere) MeetHereSheet(com.bitchat.android.mosh.MeetHere.spot(me, now), locationOn, picked = pickedSpot != null,
         audience = audience.map { it.displayName }, paused = kept.map { it.displayName }, until = ends, startLabel = meetLabel,
-        onDismiss = { meetHere = false; pickedSpot = null; meetLabel = "" },
+        onDismiss = { meetHere = false; pickedSpot = null; meetLabel = ""; moving = false },
         onSend = { label ->
             val at = pickedSpot ?: me?.let { it.lat to it.lon }
+            val p = MoshRuntime.prefs
+            if (at != null && !moving) p.meetAudience = if (group == null) null else com.bitchat.android.mosh.MeetAudience.of(
+                friends.map { it.peerID }.toSet(), MoshRuntime.mutualFriends().map { it.peerID }.toSet(), p.pausedFriends)
             if (at != null) MoshRuntime.setMeetingPoint(MeetingPoint(UUID.randomUUID().toString().take(12), at.first, at.second, label,
                 System.currentTimeMillis(), "me", cleared = false))
-            meetHere = false; pickedSpot = null; meetLabel = ""
+            meetHere = false; pickedSpot = null; meetLabel = ""; moving = false
         },
         onPickOnMap = { meetHere = false; pickingSpot = true }, onTurnOnLocation = turnOnLocation,
         onTryAgain = {
@@ -451,80 +492,6 @@ private fun FindOnScreen() {
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); set(false) }
-    }
-}
-
-/**
- * A group's compass (W7.1): everyone in the group who shares a location on one compass, the rest
- * listed under it with why. Tap someone for their Finding page; Back returns here.
- */
-@Composable
-fun GroupCompassScreen(groupId: String, onBack: () -> Unit, onMessage: (String) -> Unit, helpOn: Boolean = false, onHelp: (() -> Unit)? = null,
-                       onSend: (String, String) -> Unit = { _, _ -> }) {
-    val context = LocalContext.current
-    val groups by com.bitchat.android.mosh.MoshGroups.store.groups.collectAsState()
-    val g = groups.firstOrNull { it.id == groupId }
-    var selected by remember { mutableStateOf<String?>(null) }
-    androidx.activity.compose.BackHandler { if (selected != null) selected = null else onBack() }
-    if (g == null) { LaunchedEffect(Unit) { onBack() }; return }
-    FindOnScreen()
-    val me by MoshRuntime.myLocation.collectAsState()
-    val sharedLocations by MoshRuntime.store.locations.collectAsState()
-    val alertsNow by MoshRuntime.store.activeHelp.collectAsState()
-    val locations = remember(sharedLocations, alertsNow) { com.bitchat.android.mosh.withAlertPositions(sharedLocations, alertsNow) }
-    val meeting by MoshRuntime.store.meetingPoint.collectAsState()
-    var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
-    var locationOn by remember { mutableStateOf(locationUsable(context)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            friends = MoshRuntime.friends.friends(); locationOn = locationUsable(context)
-            delay(3_000); now = System.currentTimeMillis()
-        }
-    }
-    val turnOnLocation = rememberTurnOnLocation { locationOn = locationUsable(context) }
-    val split = com.bitchat.android.mosh.GroupCompass.split(g, com.bitchat.android.mosh.MoshGroups.myKeyHex(), friends, locations, now)
-    val mp = meeting
-    if (selected == MEETING && mp != null) {
-        MeetingView(mp, friends, me, locations, now, locationOn, turnOnLocation, helpOn, onHelp, onShowOnMap = null, onSend = onSend, onMove = null) { selected = null }
-        return
-    }
-    val target = friends.firstOrNull { it.peerID == selected }
-    if (target != null) {
-        FindingView(target.displayName, me, locations[target.peerID], now, avatarColor(target.peerID),
-            locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) },
-            peerID = target.peerID, helpOn = helpOn, onHelp = onHelp, onSend = { onSend(target.peerID, it) }) { selected = null }
-        return
-    }
-    val nextToYou = rememberNextToYou(split.onCompass.map { it.peerID } + split.off.mapNotNull { it.peerID })
-    val soft = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(g.roster.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(split.countLine, fontSize = 14.sp, color = soft)
-            }
-            if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
-        }
-        val faces = com.bitchat.android.mosh.FindFaces.of(split.onCompass, locations, nextToYou, now, me, help = alertsNow.keys)
-        CompassView(faces, split.onCompass, locations, me, meeting, now, locationOn, turnOnLocation, onAddFriend = {},
-            groupOff = {
-                if (split.off.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(top = 12.dp, start = 12.dp, end = 12.dp)) {
-                    Text("Not on the compass (${split.off.size})", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = soft)
-                    split.off.forEach { o ->
-                        val line = o.name + " · " + com.bitchat.android.mosh.GroupCompass.offLine(o, now, o.peerID in nextToYou)
-                        // Friends open their Finding page (it asks them to share); others can't be found.
-                        val row = Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                        Box(o.peerID?.let { p -> row.clickable(role = Role.Button, onClickLabel = "Find ${o.name}") { selected = p } } ?: row,
-                            contentAlignment = Alignment.CenterStart) {
-                            Text(line, fontSize = 14.sp, color = soft, maxLines = 1)
-                        }
-                    }
-                }
-            }) { selected = it }
     }
 }
 
@@ -664,8 +631,7 @@ private data class Blip(val id: String, val name: String, val color: Color, val 
 private fun CompassView(
     faces: com.bitchat.android.mosh.FindFaces.Faces, friends: List<Friend>, locations: Map<String, LocationUpdate>,
     me: LocationUpdate?, meeting: MeetingPoint?, now: Long, locationOn: Boolean, turnOnLocation: () -> Unit, onAddFriend: () -> Unit,
-    /** A group's compass: its own "not on the compass" list replaces the line, and an empty compass still shows. */
-    groupOff: (@Composable () -> Unit)? = null, onMissing: (() -> Unit)? = null, onOpenMap: (() -> Unit)? = null,
+    onMissing: (() -> Unit)? = null, onOpenMap: (() -> Unit)? = null,
     onPick: (String) -> Unit,
 ) {
     // Boards FindOff, FindEmpty, FindWait.
@@ -675,7 +641,7 @@ private fun CompassView(
                 "Find needs it to show which way your friends are.", Modifier.fillMaxSize(), primary = "Turn on location" to turnOnLocation)
             return
         }
-        friends.isEmpty() && meeting == null && groupOff == null -> {
+        friends.isEmpty() && meeting == null -> {
             FindStateCard(Icons.Outlined.Explore, MaterialTheme.colorScheme.primary, "Nobody to find yet",
                 "Friends show up here once you've added each other.", Modifier.fillMaxSize(),
                 primary = "Add a friend" to onAddFriend, primaryIcon = Icons.Outlined.PersonAdd)
@@ -724,8 +690,7 @@ private fun CompassView(
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                 Radar(blips, heading ?: 0.0, onPick, side)
             }
-            if (groupOff != null) groupOff()
-            else faces.missingLine?.let { line ->
+            faces.missingLine?.let { line ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .let { m -> if (onMissing != null) m.clickable(role = Role.Button, onClick = onMissing) else m }
                     .padding(horizontal = 24.dp, vertical = 8.dp),

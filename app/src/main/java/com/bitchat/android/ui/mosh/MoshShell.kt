@@ -201,10 +201,11 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             groupOpen != null && groupInfo -> GroupInfoScreen(groupOpen!!, onBack = { groupInfo = false },
                 onFind = { peer -> groupInfo = false; groupOpen = null; goFind(peer, false) },
                 onDeleted = { groupInfo = false; groupOpen = null }, onProfile = { profileOpen = it }, startAdding = groupAdding)
-            // The group's compass (W7.1); Back returns to the group chat.
-            groupOpen != null && groupCompass -> GroupCompassScreen(groupOpen!!, onBack = { groupCompass = false },
+            // The group's Find (board FindGroup): the Find page with only its members; Back returns to the group chat.
+            groupOpen != null && groupCompass -> FindScreen(groupId = groupOpen!!, onBack = { groupCompass = false },
                 onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) }, helpOn = ownHelpOn, onHelp = { showHelp = true },
-                onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) })
+                onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) }, onOfflineMaps = { groupCompass = false; groupOpen = null; page = Page.MAPS },
+                onAddFriend = { groupCompass = false; groupOpen = null; addFriend() })
             groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupAdding = false; groupInfo = true },
                 onAddPeople = { groupAdding = true; groupInfo = true },
                 onCompass = { groupCompass = true })

@@ -23,9 +23,7 @@ object GroupCompass {
 
     data class Off(val name: String, val keyHex: String, val peerID: String?, val why: Why, val lastSeenMs: Long? = null)
 
-    data class Split(val onCompass: List<Friend>, val off: List<Off>, val total: Int) {
-        val countLine: String get() = "${onCompass.size} of $total on the compass"
-    }
+    data class Split(val onCompass: List<Friend>, val off: List<Off>, val total: Int)
 
     /** Members other than me who haven't left, in roster order. */
     fun split(g: Group, myKey: String?, friends: List<Friend>, locations: Map<String, LocationUpdate>, now: Long): Split {
@@ -45,14 +43,4 @@ object GroupCompass {
         }
         return Split(on, off, members.size)
     }
-
-    /** The small grey line after a name under the compass. */
-    fun offLine(o: Off, now: Long, nextToYou: Boolean): String = when (o.why) {
-        Why.NOT_SHARING -> if (nextToYou) "next to you" else "not sharing"
-        Why.TOO_OLD -> "last seen " + ago(now - (o.lastSeenMs ?: now))
-        Why.WAITING -> "hasn't added you yet"
-        Why.NOT_FRIEND -> "not your friend"
-    }
-
-    private fun ago(ms: Long): String = if (ms < 3_600_000L) "${ms / 60_000} min ago" else "${ms / 3_600_000} h ago"
 }

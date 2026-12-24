@@ -190,8 +190,11 @@ object MoshRuntime {
 
     fun sendToFriends(p: MoshPayload): Map<String, MoshRoute> {
         if (!isInitialised) return emptyMap()
-        // A meeting point is usually where I am: friends I stopped sharing with don't get it either.
-        val paused = if (p is LocationUpdate || p is MeetingPoint) prefs.pausedFriends else emptySet()
+        // A meeting point is usually where I am: friends I stopped sharing with don't get it either, and one set from a
+        // group goes to that group only (R5), its End too.
+        if (p is MeetingPoint) return MeetAudience.recipients(prefs.meetAudience, mutualFriends().map { it.peerID }, prefs.pausedFriends)
+            .associateWith { sender.send(p, it) }
+        val paused = if (p is LocationUpdate) prefs.pausedFriends else emptySet()
         return mutualFriends().filter { it.peerID !in paused }.associate { it.peerID to sender.send(p, it.peerID) }
     }
 
@@ -266,7 +269,8 @@ object MoshRuntime {
         QuietResend(
             friendIds = { mutualFriends().map { it.peerID } },
             send = { p, to, meshOnly ->
-                if (p is MeetingPoint && to in prefs.pausedFriends) MoshRoute.NONE else sender.send(p, to, meshOnly)
+                if (p is MeetingPoint && (to in prefs.pausedFriends || !MeetAudience.allows(prefs.meetAudience, to))) MoshRoute.NONE
+                else sender.send(p, to, meshOnly)
             },
         )
     }

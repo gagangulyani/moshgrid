@@ -101,6 +101,11 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("keep_on_asked", false)
         set(v) = prefs.edit().putBoolean("keep_on_asked", v).apply()
 
+    /** 1.9 (R5): who gets my meet-up when Meet me here came from a group (peer IDs); null: every friend. */
+    var meetAudience: Set<String>?
+        get() = if (prefs.contains(KEY_MEET_AUDIENCE)) prefs.getStringSet(KEY_MEET_AUDIENCE, emptySet())?.toSet() else null
+        set(v) = if (v == null) prefs.edit().remove(KEY_MEET_AUDIENCE).apply() else prefs.edit().putStringSet(KEY_MEET_AUDIENCE, v).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()
@@ -126,6 +131,7 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_PAUSED = "paused_friends"
         private const val KEY_BROADCAST_UNTICKED = "broadcast_unticked"
+        private const val KEY_MEET_AUDIENCE = "meet_audience"
 
         fun of(context: Context) = MoshPrefs(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
     }
