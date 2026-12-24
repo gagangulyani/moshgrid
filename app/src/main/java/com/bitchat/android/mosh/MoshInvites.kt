@@ -236,7 +236,7 @@ object MoshInvites {
             FriendInvite.ACCEPT -> {
                 val match = b.onAccept(sender, p) ?: return
                 befriend(context, match.link.noiseKeyHex, match.link.nostrPubHex, p.name.trim(), theyAddedUs = true)
-                notify(context, NoteCopy.accepted(p.name))
+                notify(context, NoteCopy.accepted(p.name), newFriendNoiseKeyHex = match.link.noiseKeyHex)
             }
         }
     }
@@ -456,8 +456,11 @@ object MoshInvites {
         context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null)
             ?.trim()?.take(32)?.let { fitLabel(it) }?.ifBlank { null } ?: "A friend"
 
-    /** [request]: someone wants to be friends, so the notification has "See who it is" (board Shade). */
-    internal fun notify(context: Context, copy: NoteCopy.Note, request: Boolean = false) {
+    /**
+     * [request]: someone wants to be friends, so the notification has "See who it is" (board Shade).
+     * [newFriendNoiseKeyHex]: we just became friends ("Jo added you"): it opens their chat, not an empty Requests page.
+     */
+    internal fun notify(context: Context, copy: NoteCopy.Note, request: Boolean = false, newFriendNoiseKeyHex: String? = null) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching {
@@ -465,9 +468,17 @@ object MoshInvites {
             if (nm?.getNotificationChannel(CHANNEL_ID) == null) {
                 nm?.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Friend requests", NotificationManager.IMPORTANCE_DEFAULT))
             }
-            val open = PendingIntent.getActivity(context, NOTIFICATION_ID,
-                Intent(context, MainActivity::class.java).putExtra(EXTRA_OPEN_REQUESTS, true)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            val friendPeer = newFriendNoiseKeyHex?.let { ContactIdentityResolver.bytesFromHex(it) }
+                ?.let { com.bitchat.android.noise.NoisePeerIdentity.derivePeerID(it) }
+            val target = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            when (val to = com.bitchat.android.ui.mosh.ShellRoute.ofInviteNote(friendPeer)) {
+                com.bitchat.android.ui.mosh.ShellRoute.NoteOpen.Requests -> target.putExtra(EXTRA_OPEN_REQUESTS, true)
+                is com.bitchat.android.ui.mosh.ShellRoute.NoteOpen.Chat -> target
+                    .putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_OPEN_PRIVATE_CHAT, true)
+                    .putExtra(com.bitchat.android.ui.NotificationManager.EXTRA_PEER_ID, to.peerID)
+            }
+            val open = PendingIntent.getActivity(context, NOTIFICATION_ID, target,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val n = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification).setContentTitle(copy.title).setContentText(copy.text)

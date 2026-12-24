@@ -21,6 +21,12 @@ internal object ShellRoute {
         Entry.SOCIALS_SHORTCUT, Entry.SOCIALS_LINK -> Route(Page.SOCIALS)
     }
 
+    /** What a friend notification opens: someone waiting to be accepted opens Requests; "Jo added you" opens Jo's chat. */
+    sealed interface NoteOpen { data object Requests : NoteOpen; data class Chat(val peerID: String) : NoteOpen }
+
+    /** [newFriendPeerID]: the friend we just became friends with, null for a request still waiting. */
+    fun ofInviteNote(newFriendPeerID: String?): NoteOpen = newFriendPeerID?.let { NoteOpen.Chat(it) } ?: NoteOpen.Requests
+
     /** Where Back from Swap socials goes after a card or link opens it again: kept while it is already [open]. */
     fun socialsBack(open: Page?, from: Page?): Page? = if (open == Page.SOCIALS) from else null
 

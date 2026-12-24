@@ -100,7 +100,7 @@ object MoshRuntime {
                 val key = com.bitchat.android.services.ContactIdentityResolver.bytesFromHex(f.noiseKeyHex)
                 if (key != null) {
                     com.bitchat.android.favorites.FavoritesPersistenceService.shared.updatePeerFavoritedUs(key, true)
-                    MoshInvites.notify(app, NoteCopy.accepted(f.displayName))
+                    MoshInvites.notify(app, NoteCopy.accepted(f.displayName), newFriendNoiseKeyHex = f.noiseKeyHex)
                     MoshMonitor.event(app, "friend_healed")
                 }
             }

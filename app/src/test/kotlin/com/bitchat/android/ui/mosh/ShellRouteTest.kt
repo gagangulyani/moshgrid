@@ -10,6 +10,11 @@ class ShellRouteTest {
         assertEquals(ShellRoute.Route(Page.REQUESTS), ShellRoute.of(ShellRoute.Entry.REQUESTS_NOTICE))
     }
 
+    @Test fun `a request notification opens Requests, but "Jo added you" opens the new friend's chat`() {
+        assertEquals(ShellRoute.NoteOpen.Requests, ShellRoute.ofInviteNote(newFriendPeerID = null))
+        assertEquals(ShellRoute.NoteOpen.Chat("0011223344556677"), ShellRoute.ofInviteNote(newFriendPeerID = "0011223344556677"))
+    }
+
     @Test fun `setup's add a friend opens the code page, on Scan when asked`() {
         assertEquals(ShellRoute.Route(Page.FRIEND_CODE, scan = false), ShellRoute.of(ShellRoute.Entry.ADD_FRIEND))
         assertEquals(ShellRoute.Route(Page.FRIEND_CODE, scan = true), ShellRoute.of(ShellRoute.Entry.SCAN_CODE))
