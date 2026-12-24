@@ -128,14 +128,19 @@ fun FlashScreen(flash: MoshFlash.Active) {
     Box(Modifier.fillMaxSize().background(if (on) colour else Color.Black)) {
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween) {
-            Text("Hold it up high so ${flash.name} can see it", fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                color = if (on) Color.Black else Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 48.dp))
+            // Board Lit.
+            Column(Modifier.padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Hold me up", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold,
+                    color = if (on) Color.Black else Color.White, textAlign = TextAlign.Center)
+                Text("${flash.name} is looking for this colour", fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    color = if (on) Color.Black else Color.White, textAlign = TextAlign.Center)
+            }
             Column(Modifier.fillMaxWidth()) {
             SeekerCard(line)
             Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(64.dp).clip(RoundedCornerShape(32.dp)).background(Color.Black)
                 .clickable(role = Role.Button, onClickLabel = "Turn off the light") { MoshFlash.endMine() },
                 contentAlignment = Alignment.Center) {
-                Text("Stop", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Found each other", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
             }
         }

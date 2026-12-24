@@ -28,7 +28,8 @@ class DeletedMessageTest {
     @Test fun `copy`() {
         assertEquals("You deleted this message", DeletedMessage.text(mine = true))
         assertEquals("This message was deleted", DeletedMessage.text(mine = false))
-        assertEquals("Delete for everyone also removes it from Jo's phone, if their MoshGrid gets it. They may have seen it already.", DeletedMessage.confirmBody("Jo"))
+        assertEquals("Jo may have read it already.", DeletedMessage.confirmBody("Jo"))   // board MessageDelete
+        assertEquals("They may have read it already.", DeletedMessage.groupConfirmBody("Camp crew"))
         assertEquals("Waiting for Jo", DeletedMessage.statusLine(DeleteOutbox.State.WAITING, "Jo"))
         assertEquals("Deleted for Jo", DeletedMessage.statusLine(DeleteOutbox.State.DONE, "Jo"))
         assertEquals("Couldn't reach Jo", DeletedMessage.statusLine(DeleteOutbox.State.GAVE_UP, "Jo"))

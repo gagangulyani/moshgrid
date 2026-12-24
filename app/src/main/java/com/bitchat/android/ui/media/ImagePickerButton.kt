@@ -3,7 +3,6 @@ package com.bitchat.android.ui.media
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.AddCircleOutline
-import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PhotoCamera
 import android.Manifest
 import android.content.pm.PackageManager
@@ -99,16 +98,14 @@ fun ImagePickerButton(
         }
     }
     if (menu != null) {
-        // The "+" variant: a small menu with Gallery and Camera.
+        // The "+" variant (board ChatAttach): a sheet "Add a photo" with Camera and Gallery.
         androidx.compose.foundation.layout.Box(modifier) {
             androidx.compose.material3.IconButton(onClick = { menu.value = true }, modifier = Modifier.size(44.dp)) {
-                Icon(androidx.compose.material.icons.Icons.Filled.AddCircleOutline, contentDescription = "Attach a photo", tint = tint)
+                Icon(androidx.compose.material.icons.Icons.Filled.AddCircleOutline, contentDescription = "Add a photo", tint = tint)
             }
-            com.bitchat.android.ui.mosh.MoshMenu(menu.value, { menu.value = false }, listOf(
-                com.bitchat.android.ui.mosh.MenuEntry("Gallery", Icons.Filled.Photo) { imagePicker.launch("image/*") },
-                com.bitchat.android.ui.mosh.MenuEntry("Camera", Icons.Filled.PhotoCamera) { openCamera() },
-            ))
         }
+        if (menu.value) com.bitchat.android.ui.mosh.AddPhotoSheet(onDismiss = { menu.value = false },
+            onCamera = { menu.value = false; openCamera() }, onGallery = { menu.value = false; imagePicker.launch("image/*") })
         return
     }
 

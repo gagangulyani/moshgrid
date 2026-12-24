@@ -143,23 +143,24 @@ fun messageEntries(context: android.content.Context, onTryAgain: (() -> Unit)?, 
         // Android 13 and newer show their own "copied" note.
         if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
     }
-    if (onInfo != null) add("Message info", Icons.Outlined.Info, go = onInfo)
+    if (onInfo != null) add("Who has it", Icons.Outlined.Info, go = onInfo)
     if (isNotEmpty()) add(null)
     add("Delete", Icons.Outlined.Delete, danger = true, go = onDelete)
 }
 
 /** Delete asks first: for everyone (my own text, [onEveryone]) or only on this phone. */
 @Composable
-fun DeleteMessageDialog(everyoneBody: String?, onEveryone: (() -> Unit)?, onMe: () -> Unit, onDismiss: () -> Unit) {
+fun DeleteMessageDialog(everyoneBody: String?, onEveryone: (() -> Unit)?, onMe: () -> Unit, onDismiss: () -> Unit,
+                        everyoneLabel: String = "Delete for both") {
     val cs = MaterialTheme.colorScheme
     AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Delete message?") },
+        title = { Text("Delete this message?") },
         text = { Text(if (onEveryone != null && everyoneBody != null) everyoneBody
             else "It goes from this phone only.") },
         confirmButton = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                if (onEveryone != null) TextButton(onClick = { onDismiss(); onEveryone() }) { Text("Delete for everyone", color = cs.error) }
-                TextButton(onClick = { onDismiss(); onMe() }) { Text("Delete for me", color = cs.error) }
+                if (onEveryone != null) TextButton(onClick = { onDismiss(); onEveryone() }) { Text(everyoneLabel, color = cs.error) }
+                TextButton(onClick = { onDismiss(); onMe() }) { Text("Delete only for me", color = cs.error) }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         })
@@ -171,7 +172,7 @@ fun DeleteMessageDialog(everyoneBody: String?, onEveryone: (() -> Unit)?, onMe: 
 fun MessageInfoSheet(message: BitchatMessage, name: String, onDismiss: () -> Unit) {
     com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp).padding(top = 24.dp, bottom = 24.dp)) {
-            Text("Message info", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+            Text("Who has it", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
             MessageInfo(message, name)
         }
     }

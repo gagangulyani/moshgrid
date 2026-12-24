@@ -25,6 +25,9 @@ class RingBook(private val clock: () -> Long) {
 
     @Synchronized fun isSilenced(peer: String): Boolean = (silencedUntil[peer] ?: 0L) > clock()
 
+    /** What a group ring sends for the word picked: the wire reason, and a chat line for words 1.9.0 can't send yet. */
+    data class GroupSend(val reason: Int, val chatLine: String?)
+
     companion object {
         const val RING_MS = 30_000L
         const val SILENCE_MS = 60 * 60_000L
@@ -44,12 +47,42 @@ class RingBook(private val clock: () -> Long) {
         fun accepts(isFriend: Boolean, groupId: String, senderInThatGroup: Boolean): Boolean =
             isFriend || (groupId.isNotEmpty() && senderInThatGroup)
 
-        /** What a group ring asks for, in words; null for a plain ring. */
+        /** What a ring asks for, in words (board RingGroup); null for a plain ring. */
         fun reasonText(reason: Int): String? = when (reason) {
-            Ring.REASON_REGROUP -> "Meet up now"
+            Ring.REASON_REGROUP -> "Come to me"
             Ring.REASON_CHECK_CHAT -> "Check the chat"
-            Ring.REASON_MEETING_POINT -> "Go to the meeting point"
+            Ring.REASON_MEETING_POINT -> "Go to the meeting spot"
+            Ring.REASON_WHERE_ARE_YOU -> "Where are you?"
+            Ring.REASON_LEAVING -> "We're leaving"
             else -> null
+        }
+
+        /**
+         * 1.9.0 (R7): what the group ring sheet sends for each word. "Come to me" is today's regroup (1); "Where are you?"
+         * and "We're leaving" go as a plain ring (0) plus a group chat line with the words, so 1.8 phones (which drop
+         * reasons above 3) still ring. 1.9.1 sends 4 and 5. A reason 1.9.0 can't send never reaches the wire.
+         */
+        /** The sheet's three words, in the board's order (RingGroup). */
+        val GROUP_CHOICES = listOf(Ring.REASON_WHERE_ARE_YOU, Ring.REASON_REGROUP, Ring.REASON_LEAVING)
+        /** One-to-one rings carry no reason until 1.9.1. */
+        const val ONE_TO_ONE_REASON = Ring.REASON_NONE
+        fun groupSend(choice: Int): GroupSend = when (choice) {
+            Ring.REASON_WHERE_ARE_YOU, Ring.REASON_LEAVING -> GroupSend(Ring.REASON_NONE, reasonText(choice))
+            in Ring.REASON_NONE..Ring.REASON_MEETING_POINT -> GroupSend(choice, null)
+            else -> GroupSend(Ring.REASON_NONE, null)
+        }
+
+        /** The ring page's and notification's title (board InRing). */
+        fun ringTitle(names: List<String>): String = when (names.size) {
+            0, 1 -> "${names.firstOrNull() ?: "A friend"} is ringing"
+            2 -> "${names[0]} and ${names[1]} are ringing"
+            else -> "${names[0]} and ${names.size - 1} others are ringing"
+        }
+
+        /** Under it: the group, and why in quotes; null for a plain one-to-one ring. Decoded from 1.9.0, also one-to-one. */
+        fun ringLine(groupName: String?, reason: Int): String? {
+            val why = reasonText(reason)?.let { "\u201c$it\u201d" }
+            return listOfNotNull(groupName, why).joinToString(" · ").ifEmpty { null }
         }
 
         fun isRinging(startedMs: Long, nowMs: Long, answered: Boolean, stopped: Boolean): Boolean =
@@ -70,7 +103,7 @@ class RingBook(private val clock: () -> Long) {
                 stopped -> "You stopped ringing $name."
                 nowMs - startedMs >= RING_MS && receivedMs != null -> "No answer from $name."
                 receivedMs != null && quiet -> "Reached $name's phone, but rings from you are silenced there."
-                receivedMs != null -> "Ringing on $name's phone · $clock"
+                receivedMs != null -> "Ringing on $name's phone"
                 nowMs - startedMs < CONFIRM_MS -> "Sending ring to $name… $clock"
                 confirms -> "Not reached yet. $name may have no signal and no Bluetooth."
                 else -> "Ring sent. $name's MoshGrid may be older and can't confirm."

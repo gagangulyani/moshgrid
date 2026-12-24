@@ -55,7 +55,7 @@ class RingTest {
         fun line(at: Long, received: Long? = null, quiet: Boolean = false, answered: Int? = null, stopped: Boolean = false, confirms: Boolean = true) =
             RingBook.statusLine("Ben", t0, at, received, quiet, answered, stopped, confirms)
         assertEquals("Sending ring to Ben… 0:05", line(t0 + 5_000))
-        assertEquals("Ringing on Ben's phone · 0:12", line(t0 + 12_000, received = t0 + 2_000))
+        assertEquals("Ringing on Ben's phone", line(t0 + 12_000, received = t0 + 2_000))   // board Ringing
         assertEquals("Reached Ben's phone, but rings from you are silenced there.", line(t0 + 12_000, received = t0 + 2_000, quiet = true))
         assertEquals("Not reached yet. Ben may have no signal and no Bluetooth.", line(t0 + 21_000))
         assertEquals("Ring sent. Ben's MoshGrid may be older and can't confirm.", line(t0 + 21_000, confirms = false))
@@ -65,7 +65,7 @@ class RingTest {
         assertEquals("Ben picked up", line(t0 + 8_000, answered = Ring.REPLY_NONE))
         assertEquals("You stopped ringing Ben.", line(t0 + 8_000, stopped = true))
         // A late RECEIVED (relay delivered after 20 s) flips "Not reached" to ringing.
-        assertEquals("Ringing on Ben's phone · 0:25", line(t0 + 25_000, received = t0 + 24_000))
+        assertEquals("Ringing on Ben's phone", line(t0 + 25_000, received = t0 + 24_000))
     }
 
     @Test fun ringing_state_ends_with_the_ring() {
@@ -113,9 +113,62 @@ class RingTest {
     }
 
     @Test fun group_ring_reasons_have_words() {
-        assertEquals("Meet up now", RingBook.reasonText(Ring.REASON_REGROUP))
+        assertEquals("Come to me", RingBook.reasonText(Ring.REASON_REGROUP))
         assertEquals("Check the chat", RingBook.reasonText(Ring.REASON_CHECK_CHAT))
-        assertEquals("Go to the meeting point", RingBook.reasonText(Ring.REASON_MEETING_POINT))
+        assertEquals("Go to the meeting spot", RingBook.reasonText(Ring.REASON_MEETING_POINT))
+        assertEquals("Where are you?", RingBook.reasonText(Ring.REASON_WHERE_ARE_YOU))
+        assertEquals("We're leaving", RingBook.reasonText(Ring.REASON_LEAVING))
         assertNull(RingBook.reasonText(Ring.REASON_NONE))
+        assertNull(RingBook.reasonText(6))
+    }
+
+    // 1.9.0 (R7, docs/MOSH_RING.md "Planned"): decodes reasons 4 and 5, and a reason on a one-to-one ring.
+    @Test fun reasons_4_and_5_golden_and_round_trip() {
+        val where = Ring("r1", Ring.RING, Ring.REASON_WHERE_ARE_YOU, Ring.REPLY_NONE, "g1", 0x0102030405060708)
+        assertEquals("01" + "027231" + "00" + "04" + "00" + "026731" + "0102030405060708",
+            MoshCodec.encode(where).data.joinToString("") { "%02x".format(it) })
+        assertEquals(where, MoshCodec.decode(MoshCodec.encode(where)))
+        val leaving = Ring("r1", Ring.RING, Ring.REASON_LEAVING, Ring.REPLY_NONE, "g1", 0x0102030405060708)
+        assertEquals("01" + "027231" + "00" + "05" + "00" + "026731" + "0102030405060708",
+            MoshCodec.encode(leaving).data.joinToString("") { "%02x".format(it) })
+        assertEquals(leaving, MoshCodec.decode(MoshCodec.encode(leaving)))
+    }
+
+    @Test fun one_to_one_ring_with_a_reason_round_trips() {
+        val r = Ring("r2", Ring.RING, Ring.REASON_WHERE_ARE_YOU, Ring.REPLY_NONE, "", 0x0102030405060708)
+        assertEquals("01" + "027232" + "00" + "04" + "00" + "00" + "0102030405060708",
+            MoshCodec.encode(r).data.joinToString("") { "%02x".format(it) })
+        assertEquals(r, MoshCodec.decode(MoshCodec.encode(r)))
+    }
+
+    @Test fun reason_6_and_up_is_rejected() {
+        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(Ring("r1", Ring.RING, 6, 0, "g1", 5))))
+        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(Ring("r1", Ring.RING, 6, 0, "", 5))))
+        assertNull(MoshCodec.decode(MoshCodec.encodeUnchecked(Ring("r1", Ring.RING, 255, 0, "", 5))))
+    }
+
+    @Test fun the_group_sheet_offers_the_boards_three_words() {
+        assertEquals(listOf("Where are you?", "Come to me", "We're leaving"), RingBook.GROUP_CHOICES.map { RingBook.reasonText(it) })
+    }
+
+    @Test fun in_1_9_0_the_sender_never_puts_4_or_5_on_the_wire() {
+        (0..5).forEach { choice ->
+            val s = RingBook.groupSend(choice)
+            assertTrue("choice $choice sends ${s.reason}", s.reason in 0..3)
+        }
+        assertEquals(RingBook.GroupSend(Ring.REASON_REGROUP, null), RingBook.groupSend(Ring.REASON_REGROUP))
+        assertEquals(RingBook.GroupSend(Ring.REASON_NONE, "Where are you?"), RingBook.groupSend(Ring.REASON_WHERE_ARE_YOU))
+        assertEquals(RingBook.GroupSend(Ring.REASON_NONE, "We're leaving"), RingBook.groupSend(Ring.REASON_LEAVING))
+        assertEquals(Ring.REASON_NONE, RingBook.ONE_TO_ONE_REASON)
+    }
+
+    @Test fun the_ring_page_says_who_and_why() {
+        assertEquals("Ben is ringing", RingBook.ringTitle(listOf("Ben")))
+        assertEquals("Jo and Sam are ringing", RingBook.ringTitle(listOf("Jo", "Sam")))
+        assertEquals("Jo and 2 others are ringing", RingBook.ringTitle(listOf("Jo", "Sam", "Kai")))
+        assertEquals("\u201cWhere are you?\u201d", RingBook.ringLine(null, Ring.REASON_WHERE_ARE_YOU))   // one-to-one, decoded from 1.9.0
+        assertEquals("Camp crew · \u201cCome to me\u201d", RingBook.ringLine("Camp crew", Ring.REASON_REGROUP))
+        assertEquals("Camp crew", RingBook.ringLine("Camp crew", Ring.REASON_NONE))
+        assertNull(RingBook.ringLine(null, Ring.REASON_NONE))
     }
 }
