@@ -194,7 +194,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         OpenedInviteDialog()
         when {
-            showHelp -> HelpScreen { showHelp = false }
+            showHelp -> HelpScreen(onClose = { showHelp = false }, onAddFriend = { showHelp = false; addFriend() })
             newGroup -> NewGroupScreen(chatViewModel.nickname.collectAsState().value, onBack = { newGroup = false }, onAddFriend = { newGroup = false; addFriend() }) { id ->
                 newGroup = false; groupOpen = id
             }

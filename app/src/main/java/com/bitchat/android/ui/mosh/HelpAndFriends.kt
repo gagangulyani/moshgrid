@@ -7,6 +7,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Phone
 import android.content.Intent
 import android.net.Uri
@@ -70,7 +71,7 @@ const val HOLD_SECONDS = 3
 
 /** Hold for 3 seconds to alert friends; repeats every 2 minutes until cancelled. */
 @Composable
-fun HelpScreen(onClose: () -> Unit) {
+fun HelpScreen(onClose: () -> Unit, onAddFriend: () -> Unit = {}) {
     val context = LocalContext.current
     var holding by remember { mutableStateOf(false) }
     var left by remember { mutableIntStateOf(HOLD_SECONDS) }
@@ -102,14 +103,16 @@ fun HelpScreen(onClose: () -> Unit) {
         var internetOnly by remember { mutableStateOf(bluetoothProblem(context)) }
         LaunchedEffect(Unit) { while (true) { locationOn = locationAvailable(context); internetOnly = bluetoothProblem(context); delay(2_000) } }
         val allow = rememberAllow()
-        AlertBeforePage(friends, alertPlace(locationOn, fix?.let { System.currentTimeMillis() - it.takenAtMs }), locationOn,
-            left.takeIf { holding }, { ring.value }, onHold = { holding = it }, onLocation = { openLocationSettings(context) }, onClose = onClose,
-            internetOnly = internetOnly, onInternetOnly = {
-                if (internetOnly == NOT_ALLOWED_LINE) allow(com.bitchat.android.mosh.Allowed.BLUETOOTH +
-                    com.bitchat.android.mosh.Allowed.LOCATION.takeIf { !com.bitchat.android.mosh.Allowed.location(context) }.orEmpty())
-                else if (internetOnly == NO_PRECISE_LINE) allow(com.bitchat.android.mosh.Allowed.LOCATION)
-                else openSettingFor(context, com.bitchat.android.mosh.Notices.Id.BLUETOOTH_OFF)
-            })
+        AlertBeforePage(friends, helpProblems(locationOn, fix?.let { System.currentTimeMillis() - it.takenAtMs }, internetOnly),
+            left.takeIf { holding }, { ring.value }, onHold = { holding = it }, onFix = { what ->
+                when {
+                    what == HelpProblem.Fix.LOCATION -> openLocationSettings(context)
+                    internetOnly == NOT_ALLOWED_LINE -> allow(com.bitchat.android.mosh.Allowed.BLUETOOTH +
+                        com.bitchat.android.mosh.Allowed.LOCATION.takeIf { !com.bitchat.android.mosh.Allowed.location(context) }.orEmpty())
+                    internetOnly == NO_PRECISE_LINE -> allow(com.bitchat.android.mosh.Allowed.LOCATION)
+                    else -> openSettingFor(context, com.bitchat.android.mosh.Notices.Id.BLUETOOTH_OFF)
+                }
+            }, onClose = onClose, onAddFriend = onAddFriend)
     }
 }
 
@@ -136,54 +139,87 @@ private fun openLocationSettings(context: android.content.Context) {
     runCatching { context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { MoshMonitor.failed("open_settings_failed", it) }
 }
 
-/** What an alert sent now says about where I am: a title and a line. [ageMs] is how old my last position is, null if there is none. */
-internal fun alertPlace(locationOn: Boolean, ageMs: Long?): Pair<String, String> {
-    val mins = ageMs?.let { it.coerceAtLeast(0) / 60_000 }
-    val age = mins?.let { if (it < 60) "$it min ago" else "${it / 60} h ago" }
-    return when {
-        !locationOn && mins == null -> "Your location is off" to "Friends won't see where you are"
-        !locationOn -> "Your location is off" to "Friends see where you were $age"
-        mins == null -> "Finding your location" to "Friends see it as soon as your phone has it"
-        mins >= 5 -> "Your location" to "Friends see where you were $age, then the new place"
-        else -> "Your location" to "Friends will see it"
+/** Something in the way, said before the hold (board HelpProblem): what, what it means, and the button that fixes it. */
+internal data class HelpProblem(val title: String, val line: String, val button: String, val fix: Fix) {
+    enum class Fix { LOCATION, BLUETOOTH }
+}
+
+/** [fixAgeMs]: how old my last position is, null if there is none. [bluetooth]: why Bluetooth can't carry it, null when it can. */
+internal fun helpProblems(locationOn: Boolean, fixAgeMs: Long?, bluetooth: String?): List<HelpProblem> = listOfNotNull(
+    if (locationOn) null else HelpProblem("Your location is off", fixAgeMs?.let { it.coerceAtLeast(0) / 60_000 }
+        ?.let { "Friends see where you were ${if (it < 60) "$it min" else "${it / 60} h"} ago" } ?: "Friends won't see where you are",
+        "Turn on", HelpProblem.Fix.LOCATION),
+    bluetooth?.let { HelpProblem(it, "Only works with signal", if (it == "Bluetooth is off") "Turn on" else "Allow", HelpProblem.Fix.BLUETOOTH) },
+)
+
+/** Who gets it (boards Help, HelpNobody). Friends I paused sharing with get Help too, so it says so. */
+internal fun helpAudience(friends: List<Pair<String, Boolean>>): Pair<String, String> {
+    if (friends.isEmpty()) return "Nobody would get this" to "No friend has added you back yet. In danger, call 112."
+    val names = friends.take(4).map { (name, paused) -> if (paused) "$name (paused)" else name }
+    val rest = friends.size - names.size
+    return "${friends.size} ${if (friends.size == 1) "friend" else "friends"} will see where you are" to when {
+        rest > 0 -> names.joinToString() + " and $rest more"
+        names.size == 1 -> names[0]
+        else -> names.dropLast(1).joinToString() + " and " + names.last()
     }
 }
 
-/** Who gets it: "Goes to 4 friends" and their names. Friends I paused sharing with get an alert too, so it says so. */
-internal fun alertAudience(friends: List<Pair<String, Boolean>>): Pair<String, String> {
-    if (friends.isEmpty()) return "Nobody gets this yet" to "No friend has added you back. In danger, call 112."
-    val names = friends.take(4).map { (name, paused) -> if (paused) "$name (paused)" else name }
-    val rest = friends.size - names.size
-    return "Goes to ${friends.size} ${if (friends.size == 1) "friend" else "friends"}" to
-        if (rest > 0) names.joinToString() + " and $rest more" else names.joinToString()
-}
-
 /**
- * Alert, before it is sent (owner's pick B, 2026-12-12): what friends get and who they are, the Hold button as big as
- * fits and low enough for a thumb. Call 112 is in the top bar. [left] counts down while holding. Scrolls only when it doesn't fit.
+ * Help, before it is sent (boards Help, HelpCount, HelpNobody, HelpProblem): who will see where I am, what is in the way,
+ * and the Hold button as big as fits and low enough for a thumb. Call 112 is in the top bar. [left] counts down while
+ * holding. With nobody to get it there is no Hold: Call 112 and Add a friend instead. Scrolls only when it doesn't fit.
  */
 @Composable
-internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, place: Pair<String, String>, locationOn: Boolean, left: Int?, progress: () -> Float,
-                             onHold: (Boolean) -> Unit, onLocation: () -> Unit, onClose: () -> Unit,
-                             internetOnly: String? = null, onInternetOnly: () -> Unit = {}) {
+internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, problems: List<HelpProblem>, left: Int?, progress: () -> Float,
+                             onHold: (Boolean) -> Unit, onFix: (HelpProblem.Fix) -> Unit, onClose: () -> Unit, onAddFriend: () -> Unit) {
     val cs = MaterialTheme.colorScheme
+    val (who, names) = helpAudience(friends)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        val holdSide = minOf(maxWidth - 88.dp, maxHeight - (if (internetOnly == null) 310.dp else 382.dp), 320.dp).coerceAtLeast(200.dp)
+        val holdSide = minOf(maxWidth - 88.dp, maxHeight - 250.dp - 74.dp * problems.size, 320.dp).coerceAtLeast(200.dp)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AlertHeader("Get help", onClose)
-                Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                    AlertRow(Icons.Outlined.LocationOn, place, warn = !locationOn) {
-                        if (!locationOn) TextButton(onClick = onLocation, modifier = Modifier.heightIn(min = 48.dp)) { Text("Turn on", fontWeight = FontWeight.Bold) }
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AlertHeader("Get help", onClose, "From friends, not the police")
+            if (friends.isEmpty()) {
+                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(92.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.People, null, Modifier.size(44.dp), tint = amberText())
                     }
-                    AlertRow(Icons.Outlined.People, alertAudience(friends), warn = friends.isEmpty())
-                    if (internetOnly != null) AlertRow(Icons.Outlined.BluetoothDisabled, "Goes by internet only" to internetOnly, warn = true) {
-                        TextButton(onClick = onInternetOnly, modifier = Modifier.heightIn(min = 48.dp)) { Text("Fix", fontWeight = FontWeight.Bold) }
+                    Text(who, fontSize = 28.sp, lineHeight = 33.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading() })
+                    Text(names, fontSize = 18.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+                    val context = LocalContext.current
+                    Button(onClick = { dial112(context) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MoshShapes.Pill,
+                        colors = ButtonDefaults.buttonColors(containerColor = MoshColors.Red, contentColor = Color.White)) {
+                        Icon(Icons.Outlined.Phone, null, Modifier.size(20.dp))
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+                        Text("Call 112", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
+                    Button(onClick = onAddFriend, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MoshShapes.Pill,
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.surfaceVariant, contentColor = cs.onSurface)) {
+                        Icon(Icons.Outlined.PersonAdd, null, Modifier.size(20.dp))
+                        androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+                        Text("Add a friend", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    }
+                }
+                return@Column
+            }
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp, start = 8.dp, end = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(who, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(names, fontSize = 16.5.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
+            if (problems.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(horizontal = 14.dp, vertical = 4.dp)) {
+                problems.forEach { p ->
+                    AlertRow(if (p.fix == HelpProblem.Fix.LOCATION) Icons.Outlined.LocationOn else Icons.Outlined.BluetoothDisabled, p.title to p.line, warn = true) {
+                        Button(onClick = { onFix(p.fix) }, modifier = Modifier.heightIn(min = 44.dp), shape = MoshShapes.Pill,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
+                            Text(p.button, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                 val track = MoshColors.Red.copy(alpha = 0.25f)
                 Box(
                     Modifier.size(holdSide)
@@ -199,9 +235,9 @@ internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, place: Pair<S
                 ) {
                     Column(Modifier.size(holdSide - 30.dp).clip(CircleShape).background(MoshColors.Red).padding(horizontal = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(if (left != null) "$left" else "Hold", fontSize = if (left != null) 96.sp else 42.sp,
-                            fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = if (left != null) 96.sp else 46.sp)
-                        Text(if (left != null) "Let go to stop" else "for $HOLD_SECONDS seconds", fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                        Text(if (left != null) "$left" else "Hold", fontSize = if (left != null) 96.sp else 54.sp,
+                            fontWeight = FontWeight.ExtraBold, color = Color.White, lineHeight = if (left != null) 96.sp else 58.sp)
+                        Text(if (left != null) "Let go to stop" else "for $HOLD_SECONDS seconds", fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                             color = Color.White, textAlign = TextAlign.Center)
                     }
                 }
@@ -355,7 +391,7 @@ internal fun withWords(note: String, words: String): String =
 
 /** The title, and Call 112 at the top right: far from the Hold and stop buttons, and always in the same place. */
 @Composable
-private fun AlertHeader(title: String, onBack: () -> Unit) {
+private fun AlertHeader(title: String, onBack: () -> Unit, subtitle: String? = null) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
@@ -363,7 +399,7 @@ private fun AlertHeader(title: String, onBack: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
-            Text("Goes to friends, not the police", fontSize = 14.sp, color = cs.onSurfaceVariant)
+            if (subtitle != null) Text(subtitle, fontSize = 14.sp, color = cs.onSurfaceVariant)
         }
         Call112()
     }

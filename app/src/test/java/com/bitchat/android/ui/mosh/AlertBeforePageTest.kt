@@ -8,6 +8,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
@@ -22,7 +23,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Alert before it is sent: honest about who gets it and where I am, and 112 kept apart from the Hold button. */
+/** Help before it is sent (boards Help, HelpCount, HelpNobody, HelpProblem): honest about who gets it and where I am, and 112 kept apart from the Hold button. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class AlertBeforePageTest {
@@ -38,26 +39,35 @@ class AlertBeforePageTest {
         })
         .around(compose)
 
-    private val friends = listOf("Ben" to false, "Priya" to false, "Jo" to true)
+    private val friends = listOf("Ben" to false, "Jo" to true, "Priya" to false, "Sam" to false)
 
-    @Test fun `place says what friends will really see`() {
-        assertEquals("Friends will see it", alertPlace(true, 30_000).second)
-        assertEquals("Friends see where you were 20 min ago, then the new place", alertPlace(true, 20 * 60_000L).second)
-        assertEquals("Finding your location", alertPlace(true, null).first)
-        assertEquals("Your location is off" to "Friends won't see where you are", alertPlace(false, null))
-        assertEquals("Friends see where you were 2 h ago", alertPlace(false, 125 * 60_000L).second)
+    @Test fun `who gets it, by name, paused ones too (board Help)`() {
+        assertEquals("4 friends will see where you are" to "Ben, Jo (paused), Priya and Sam", helpAudience(friends))
+        assertEquals("1 friend will see where you are" to "Ben", helpAudience(friends.take(1)))
+        assertEquals("2 friends will see where you are" to "Ben and Jo (paused)", helpAudience(friends.take(2)))
+        assertEquals("a, b, c, d and 2 more", helpAudience("abcdef".map { it.toString() to false }).second)
     }
 
-    @Test fun `audience names friends, paused ones too`() {
-        assertEquals("Goes to 3 friends" to "Ben, Priya, Jo (paused)", alertAudience(friends))
-        assertEquals("Goes to 1 friend" to "Ben", alertAudience(friends.take(1)))
-        assertEquals("a, b, c, d and 2 more", alertAudience("abcdef".map { it.toString() to false }).second)
-        assertEquals("Nobody gets this yet", alertAudience(emptyList()).first)
+    @Test fun `nobody would get it (board HelpNobody)`() {
+        assertEquals("Nobody would get this" to "No friend has added you back yet. In danger, call 112.", helpAudience(emptyList()))
+    }
+
+    @Test fun `what is in the way is said before the hold (board HelpProblem)`() {
+        assertEquals(emptyList<HelpProblem>(), helpProblems(locationOn = true, fixAgeMs = 30_000, bluetooth = null))
+        assertEquals(listOf(HelpProblem("Your location is off", "Friends won't see where you are", "Turn on", HelpProblem.Fix.LOCATION),
+            HelpProblem("Bluetooth is off", "Only works with signal", "Turn on", HelpProblem.Fix.BLUETOOTH)),
+            helpProblems(locationOn = false, fixAgeMs = null, bluetooth = "Bluetooth is off"))
+        assertEquals("Friends see where you were 20 min ago", helpProblems(false, 20 * 60_000L, null).single().line)
+        assertEquals("Friends see where you were 2 h ago", helpProblems(false, 125 * 60_000L, null).single().line)
+        assertEquals(HelpProblem("Bluetooth isn't allowed", "Only works with signal", "Allow", HelpProblem.Fix.BLUETOOTH),
+            helpProblems(true, 0, "Bluetooth isn't allowed").single())
     }
 
     @Test fun `hold starts on touch and stops on letting go`() {
         val holds = mutableListOf<Boolean>()
-        compose.setContent { AlertBeforePage(friends, alertPlace(true, 0), true, null, { 0f }, { holds += it }, {}, {}) }
+        compose.setContent { AlertBeforePage(friends, emptyList(), null, { 0f }, { holds += it }, {}, {}, {}) }
+        compose.onNodeWithText("4 friends will see where you are").assertIsDisplayed()
+        compose.onNodeWithText("From friends, not the police").assertIsDisplayed()
         val hold = compose.onNodeWithContentDescription("Get help. Hold for 3 seconds.").assertIsDisplayed()
         hold.performTouchInput { down(center) }
         compose.waitForIdle()
@@ -68,10 +78,28 @@ class AlertBeforePageTest {
         assertTrue(compose.onNodeWithText("Call 112").getUnclippedBoundsInRoot().bottom <= hold.getUnclippedBoundsInRoot().top)
     }
 
-    @Test fun `location off offers to turn it on`() {
-        var asked = 0
-        compose.setContent { AlertBeforePage(friends, alertPlace(false, null), false, null, { 0f }, {}, { asked++ }, {}) }
-        compose.onNodeWithText("Turn on").performClick()
-        assertEquals(1, asked)
+    @Test fun `holding shows the countdown and how to stop (board HelpCount)`() {
+        compose.setContent { AlertBeforePage(friends, emptyList(), 2, { 0.3f }, {}, {}, {}, {}) }
+        compose.onNodeWithText("2").assertIsDisplayed()
+        compose.onNodeWithText("Let go to stop").assertIsDisplayed()
+    }
+
+    @Test fun `a problem's button fixes that problem`() {
+        val fixed = mutableListOf<HelpProblem.Fix>()
+        compose.setContent { AlertBeforePage(friends, helpProblems(false, null, "Bluetooth is off"), null, { 0f }, {}, { fixed += it }, {}, {}) }
+        compose.onAllNodesWithText("Turn on")[1].performClick()
+        compose.onAllNodesWithText("Turn on")[0].performClick()
+        assertEquals(listOf(HelpProblem.Fix.BLUETOOTH, HelpProblem.Fix.LOCATION), fixed)
+        compose.onNodeWithContentDescription("Get help. Hold for 3 seconds.").assertIsDisplayed()
+    }
+
+    @Test fun `with nobody to get it there is no hold, only 112 and Add a friend`() {
+        var added = 0
+        compose.setContent { AlertBeforePage(emptyList(), emptyList(), null, { 0f }, {}, {}, {}, { added++ }) }
+        compose.onNodeWithText("Nobody would get this").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Get help. Hold for 3 seconds.").assertDoesNotExist()
+        compose.onNodeWithText("Add a friend").performClick()
+        assertEquals(1, added)
+        assertEquals(2, compose.onAllNodesWithText("Call 112").fetchSemanticsNodes().size)
     }
 }
