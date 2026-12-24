@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.drawscope.rotate as rotateDraw
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
@@ -376,27 +377,36 @@ internal fun FindScreen(
         }
         if (pickedFind != null) FindButtons(pickedFind, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         // Board Find: Map (or Compass on the map) and Meet me here, side by side. Nobody to meet yet: no Meet me here.
-        else if ((ready || view == FindView.MAP) && !noMap) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        else if ((ready || view == FindView.MAP) && !noMap) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()
+            // A group's Find has no tab bar under it: keep the row above the gesture bar.
+            .then(if (group != null) Modifier.navigationBarsPadding() else Modifier).padding(horizontal = 16.dp, vertical = 8.dp)) {
             val onMap = view == FindView.MAP
             val cs = MaterialTheme.colorScheme
-            val mapButton: @Composable () -> Unit = {
-                PillButton(if (onMap) "Compass" else "Map", cs.surface, cs.onSurface, Modifier.weight(1f),
+            val mapButton: @Composable (Modifier) -> Unit = { m ->
+                PillButton(if (onMap) "Compass" else "Map", cs.surface, cs.onSurface, m,
                     if (onMap) Icons.Outlined.Explore else Icons.Outlined.Map) { view = if (onMap) FindView.AROUND else FindView.MAP }
             }
             // Board FindSpotOn: with a meet-up on, "Meet-up" opens it instead.
-            val meetButton: @Composable () -> Unit = {
-                if (mp != null) PillButton("Meet-up", cs.primary, cs.onPrimary, Modifier.weight(1f), Icons.Outlined.PinDrop) { selected = MEETING }
-                else if (audience.isNotEmpty()) PillButton("Meet me here", cs.primary, cs.onPrimary, Modifier.weight(1f), Icons.Outlined.PinDrop) {
+            val meetButton: @Composable (Modifier) -> Unit = { m ->
+                if (mp != null) PillButton("Meet-up", cs.primary, cs.onPrimary, m, Icons.Outlined.PinDrop) { selected = MEETING }
+                else if (audience.isNotEmpty()) PillButton("Meet me here", cs.primary, cs.onPrimary, m, Icons.Outlined.PinDrop) {
                     moving = false; meetHere = true
                 }
             }
-            // Board FindGroup: Meet me here, Ring all (GroupRingSheet; its reasons are 6.6's), Map. Find: Map, Meet me here.
-            if (group != null) {
-                meetButton()
-                PillButton("Ring all", cs.surface, cs.onSurface, Modifier.weight(1f), Icons.Outlined.NotificationsActive) { ringAll = true }
-                mapButton()
-            } else { mapButton(); meetButton() }
+            val ringButton: @Composable (Modifier) -> Unit = { m ->
+                PillButton("Ring all", cs.surface, cs.onSurface, m, Icons.Outlined.NotificationsActive) { ringAll = true }
+            }
+            val gap = Arrangement.spacedBy(10.dp)
+            // Board FindGroup: Meet me here, Ring all (GroupRingSheet; its reasons are 6.6's), Map. Three in a row cut
+            // "Meet me here" on a normal phone: there it takes its own row above the other two. Find: Map, Meet me here.
+            if (group != null && maxWidth >= 440.dp) Row(Modifier.fillMaxWidth(), horizontalArrangement = gap) {
+                meetButton(Modifier.weight(1.35f)); ringButton(Modifier.weight(1.05f)); mapButton(Modifier.weight(0.85f))
+            } else if (group != null) Column(Modifier.fillMaxWidth(), verticalArrangement = gap) {
+                meetButton(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = gap) { ringButton(Modifier.weight(1f)); mapButton(Modifier.weight(1f)) }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = gap) {
+                mapButton(Modifier.weight(1f)); meetButton(Modifier.weight(1f))
+            }
         }
     }
     if (ringAll && group != null) GroupRingSheet(group.id, group.roster.name) { ringAll = false }
@@ -853,8 +863,9 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                         }
                     }
                     if (nameRows[i] > 0) Spacer(Modifier.height((nameRows[i] * 18).dp))
+                    // A long name ("Meeting point · here") overflows the 120 dp slot, centred, instead of losing its end.
                     Text(b.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 6.dp))
+                        modifier = Modifier.wrapContentWidth(unbounded = true).clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 6.dp))
                 }
             }
         }
