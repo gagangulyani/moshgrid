@@ -649,10 +649,8 @@ private fun CompassView(
     })
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The radar is the screen: as wide as the phone allows, leaving room for who is with you and who isn't showing.
-        val top = if (faces.withYou.isNotEmpty()) 60.dp else 0.dp
-        val bottom = if (groupOff != null) 120.dp else if (faces.missingLine != null) 56.dp else 8.dp
-        val side = minOf(maxWidth - 16.dp, maxHeight - top - bottom, 520.dp).coerceAtLeast(220.dp)
+        // The radar is the screen: as wide as the phone allows, never shrunk to fit the height (a short phone scrolls).
+        val side = minOf(maxWidth - 16.dp, 520.dp)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
             verticalArrangement = Arrangement.SpaceBetween) {
             if (faces.withYou.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -1456,6 +1454,18 @@ private fun FindingView(
         onMeet = onMeet, onStopped = onBack) else null
     // "Next to you": the whole screen turns the friend's colour (approved mockup, 2026-12-03).
     val flood = closeRange && signal?.band == com.bitchat.android.mosh.SignalBand.VERY_CLOSE
+    // A short phone can't show the full-size arrow, the distance and the buttons at once: there the buttons scroll
+    // up under the distance instead of the arrow shrinking (or the distance hiding below a pinned row).
+    val buttonsInScroll = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 600 &&
+        !(closeRange && peerID != null) && locationOn && target != null && me != null
+    val buttons: @Composable (Modifier) -> Unit = { m ->
+        if (friend != null) FindButtons(friend, m)
+        else if (onShowOnMap != null || onRemove != null) Row(m.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val low = MaterialTheme.colorScheme.surface; val lowInk = MaterialTheme.colorScheme.onSurface
+            if (onShowOnMap != null) PillButton("Map", low, lowInk, Modifier.weight(1f), Icons.Outlined.Map, onShowOnMap)
+            if (onRemove != null) PillButton(removeLabel, low, lowInk, Modifier.weight(1f), null, onRemove)
+        }
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides if (flood) onFriendColour(color) else androidx.compose.material3.LocalContentColor.current,
     ) {
@@ -1488,8 +1498,8 @@ private fun FindingView(
                 val heading = compass.headingDeg
                 val rel = if (heading != null) bearing - heading else bearing
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                // The arrow takes the room there is; distance and the line under it stay in view.
-                val arrowSize = (maxHeight - 190.dp).coerceIn(160.dp, minOf(maxWidth - 32.dp, 440.dp))
+                // One arrow size, never shrunk to fit the height: a short phone scrolls to the distance.
+                val arrowSize = minOf(maxWidth - 32.dp, 340.dp)
                 // Centred in the space above the buttons; scrolls when it doesn't fit.
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -1524,20 +1534,13 @@ private fun FindingView(
                             else "No compass on this phone: the arrow points as if up is north.",
                             fontSize = 14.sp, color = soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                     }
+                    if (buttonsInScroll) buttons(Modifier.padding(vertical = 12.dp))
                 }
                 }
             }
         }
         // Right beside them (the whole screen in their colour) the panel has its own two buttons.
-        if (locationOn && target != null && !flood) {
-            if (friend != null) FindButtons(friend, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-            else if (onShowOnMap != null || onRemove != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val low = MaterialTheme.colorScheme.surface; val lowInk = MaterialTheme.colorScheme.onSurface
-                if (onShowOnMap != null) PillButton("Map", low, lowInk, Modifier.weight(1f), Icons.Outlined.Map, onShowOnMap)
-                if (onRemove != null) PillButton(removeLabel, low, lowInk, Modifier.weight(1f), null, onRemove)
-            }
-        }
+        if (locationOn && target != null && !flood && !buttonsInScroll) buttons(Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
     }
     }
 }
