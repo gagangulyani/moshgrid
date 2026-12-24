@@ -2,6 +2,7 @@ package com.bitchat.android.ui.mosh
 
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,12 +48,14 @@ import androidx.compose.ui.unit.sp
 import com.bitchat.android.mosh.FriendStatus
 import com.bitchat.android.mosh.MoshRuntime
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * A friend's profile (WhatsApp's contact info): photo and name, Message / Find / Ring, where they
- * are, whether they see my location (the per-friend switch), groups we share, the safety code, and
- * Remove / Block at the bottom. The one profile page: Friends rows, the chat header and Find open it.
- * MoshGrid has no phone numbers, so none is shown.
+ * A friend's page (boards Profile, ProfileWaiting, RemoveFriend, BlockFriend): photo and name, how far and how fresh,
+ * Message / Find / Ring, whether they see where I am (the per-friend switch), groups we share, "Check it's really Jo",
+ * and Remove / Block. The one profile page: Chats rows, the chat header and Find open it. A friend who hasn't accepted
+ * yet gets "Send the link again" and "Cancel request" instead (Cancel runs [MoshRuntime.removeFriend]: it tells them and
+ * cancels what I sent, so a late yes adds nobody). MoshGrid has no phone numbers, so none is shown.
  */
 @Composable
 fun ProfilePage(
@@ -81,6 +84,8 @@ fun ProfilePage(
     val shared = groups.filter { g -> !g.closed && g.roster.members.any { it.noiseKeyHex == f.noiseKeyHex } }
     var removing by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val name = f.displayName
 
     Column(Modifier.fillMaxSize().background(cs.background).verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -90,66 +95,78 @@ fun ProfilePage(
         // Tap the photo to see it big. Without one there is only the letter, so nothing to open.
         val photo = profilePhoto(f.peerID)
         var photoOpen by remember { mutableStateOf(false) }
-        if (photo != null && photoOpen) ProfilePhotoView(f.displayName, photo) { photoOpen = false }
+        if (photo != null && photoOpen) ProfilePhotoView(name, photo) { photoOpen = false }
         Box(Modifier.clip(CircleShape).then(if (photo == null) Modifier else Modifier
             .clickable(role = Role.Button) { photoOpen = true }
-            .semantics { contentDescription = "Open ${f.displayName}'s photo" })) {
-            MoshAvatar(f.displayName, f.peerID, 112.dp)
+            .semantics { contentDescription = "See the photo of $name" })) {
+            MoshAvatar(name, f.peerID, 112.dp)
         }
-        Text(f.displayName, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-        Text(if (mutual) "Friend · you added each other" else "Waiting for them to add you",
-            fontSize = 14.sp, color = if (mutual) cs.onSurfaceVariant else amberText())
-
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProfileAction("Message", Icons.AutoMirrored.Outlined.Chat, Modifier.weight(1f), onMessage)
-            if (mutual) ProfileAction("Find", Icons.Outlined.NearMe, Modifier.weight(1f), onFind)
-            if (onRing != null && mutual) ProfileAction("Ring", Icons.Outlined.NotificationsActive, Modifier.weight(1f), onRing)
-        }
-
-        ProfileCard {
+        Text(name, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+        if (mutual) {
             val loc = locations[f.peerID]
-            val where = loc?.let { l ->
-                val mins = ((System.currentTimeMillis() - l.takenAtMs).coerceAtLeast(0) / 60_000)
-                val age = if (mins < 1) "just now" else if (mins < 60) "$mins min ago" else "${mins / 60} h ago"
-                "Their location, $age"
-            }
             val here = me
-            if (here != null && loc != null) Column(Modifier.padding(top = 12.dp)) { WayLine(here, loc, rememberHeadingState(), cs.onSurface, fontSize = 16.sp) }
-            ProfileLine(where ?: "No location from ${f.displayName} yet", loc?.let { l -> com.bitchat.android.mosh.FriendBattery.line(l.batteryPct) } ?: "When they share it, it shows here")
-            MoshSwitchRow("Share my location with ${f.displayName}",
-                when {
-                    f.peerID in paused -> "Paused. If you call for help, they still see where you are."
-                    !MoshRuntime.prefs.shareLocation -> "Off for everyone right now: turn on Share my location in You > Location."
-                    else -> "They see where you are."
-                },
-                f.peerID !in paused, onChange = { on -> MoshRuntime.prefs.setPaused(f.peerID, !on); paused = MoshRuntime.prefs.pausedFriends })
+            val line = if (loc != null && here != null) com.bitchat.android.mosh.ProfileCopy.away(
+                com.bitchat.android.mosh.distanceM(here.lat, here.lon, loc.lat, loc.lon), System.currentTimeMillis() - loc.takenAtMs)
+                else if (loc != null) "Sharing where they are" else "No place from $name yet"
+            Text(line ?: "", fontSize = 16.sp, color = cs.onSurfaceVariant)
+            // R14: a friend's low battery shows here.
+            loc?.let { l -> com.bitchat.android.mosh.FriendBattery.line(l.batteryPct) }?.let { Text(it, fontSize = 14.sp, color = amberText()) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ProfileAction("Message", Icons.AutoMirrored.Outlined.Chat, Modifier.weight(1f), onMessage)
+                ProfileAction("Find", Icons.Outlined.NearMe, Modifier.weight(1f), onFind)
+                if (onRing != null) ProfileAction("Ring", Icons.Outlined.NotificationsActive, Modifier.weight(1f), onRing)
+            }
+            ProfileCard {
+                MoshSwitchRow("$name can see where I am",
+                    if (!MoshRuntime.prefs.shareLocation) "Off for everyone right now. Calling for help always shows it"
+                    else "Calling for help always shows it",
+                    f.peerID !in paused, onChange = { on -> MoshRuntime.prefs.setPaused(f.peerID, !on); paused = MoshRuntime.prefs.pausedFriends })
+            }
+            // Board ProfileNearby (task 6.8): local only, from the Bluetooth connections MoshGrid already has.
+            var watching by remember(f.noiseKeyHex) { mutableStateOf(f.noiseKeyHex.lowercase() in MoshRuntime.prefs.nearbyWatch) }
+            ProfileCard {
+                MoshSwitchRow("Tell me when $name is nearby", "When $name comes into Bluetooth range", watching,
+                    onChange = { on -> MoshRuntime.prefs.setNearbyWatch(f.noiseKeyHex, on); watching = on })
+            }
+            if (shared.isNotEmpty()) ProfileCard { ProfileLine("Groups together", shared.joinToString { it.roster.name }) }
+            ProfileCard { ProfileLine("Check it's really $name", "Compare 6 words", onClick = onSafetyCode) }
+        } else {
+            // Board ProfileWaiting: when I asked, why it matters, and the two things to do about it.
+            val askedAt = remember(f.noiseKeyHex) {
+                com.bitchat.android.services.ContactIdentityResolver.bytesFromHex(f.noiseKeyHex)?.let { key ->
+                    runCatching { com.bitchat.android.favorites.FavoritesPersistenceService.shared.getFavoriteStatus(key)?.favoritedAt?.time }.getOrNull()
+                }
+            }
+            Text(com.bitchat.android.mosh.ProfileCopy.asked(askedAt, System.currentTimeMillis()), fontSize = 16.sp, color = amberText(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+            Text(com.bitchat.android.mosh.ProfileCopy.waitingWhy(name), fontSize = 15.sp, color = cs.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Send the link again", primary = true, icon = Icons.Outlined.Share) { scope.launch { shareMyInvite(context) } }
+                PillButton("Cancel request", primary = false) { MoshRuntime.removeFriend(context, f); onRemoved() }
+            }
         }
 
-        ProfileCard {
-            if (shared.isNotEmpty()) ProfileLine(shared.joinToString { it.roster.name }, if (shared.size == 1) "Group you're both in" else "Groups you're both in")
-            ProfileLine("Safety code", "Compare 6 words to be sure it's really them", onClick = onSafetyCode)
-        }
-
-        ProfileCard {
-            Text("Remove ${f.displayName}", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+        if (mutual) ProfileCard {
+            Text("Remove", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { removing = true }.padding(vertical = 14.dp))
-            if (onBlock != null) Text("Block ${f.displayName}", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+            if (onBlock != null) Text("Block", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { blocking = true }.padding(vertical = 14.dp))
         }
     }
 
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
-        title = { Text("Remove ${f.displayName}?") },
-        text = { Text("They stop getting your location, calls for help and meeting points. Groups you share stay. MoshGrid doesn't tell them, but they may notice: to only hide where you are, turn off \"Share my location\" here instead. To add them again, scan each other or send them your invite link.") },
-        confirmButton = { TextButton(onClick = { MoshRuntime.removeFriend(context, f); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
+        title = { Text(com.bitchat.android.mosh.ProfileCopy.removeTitle(name)) },
+        text = { Text(com.bitchat.android.mosh.ProfileCopy.removeBody(name)) },
+        confirmButton = { TextButton(onClick = { MoshRuntime.removeFriend(context, f); removing = false; onRemoved() }) { Text("Remove $name", color = cs.error) } },
         dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
     )
     if (blocking && onBlock != null) AlertDialog(
         onDismissRequest = { blocking = false },
-        title = { Text("Block ${f.displayName}?") },
-        text = { Text("You stop getting their messages, rings and requests, also in groups you share. They are removed as a friend. MoshGrid doesn't tell them, but they may notice.") },
-        confirmButton = { TextButton(onClick = { blocking = false; onBlock(); MoshRuntime.removeFriend(context, f); onRemoved() }) { Text("Block", color = cs.error) } },
+        title = { Text(com.bitchat.android.mosh.ProfileCopy.blockTitle(name)) },
+        text = { Text(com.bitchat.android.mosh.ProfileCopy.blockBody(name)) },
+        confirmButton = { TextButton(onClick = { blocking = false; onBlock(); MoshRuntime.removeFriend(context, f); onRemoved() }) { Text("Block $name", color = cs.error) } },
         dismissButton = { TextButton(onClick = { blocking = false }) { Text("Cancel") } },
     )
 }

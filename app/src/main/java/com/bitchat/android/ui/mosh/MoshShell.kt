@@ -199,7 +199,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 newGroup = false; groupOpen = id
             }
             groupOpen != null && groupInfo -> GroupInfoScreen(groupOpen!!, onBack = { groupInfo = false },
-                onFind = { peer -> groupInfo = false; groupOpen = null; goFind(peer, false) },
                 onDeleted = { groupInfo = false; groupOpen = null }, onProfile = { profileOpen = it }, startAdding = groupAdding)
             // The group's Find (board FindGroup): the Find page with only its members; Back returns to the group chat.
             groupOpen != null && groupCompass -> FindScreen(groupId = groupOpen!!, onBack = { groupCompass = false },
@@ -209,10 +208,10 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupAdding = false; groupInfo = true },
                 onAddPeople = { groupAdding = true; groupInfo = true },
                 onCompass = { groupCompass = true })
-            page == Page.FRIEND_CODE -> MoshPage("Add a friend", { page = null }) {
-                FriendCodePage(chatViewModel, codeScan, onWhatShared = { whatFrom = Page.FRIEND_CODE; page = Page.WHAT_SHARED },
-                    onSocials = { socialsFrom = Page.FRIEND_CODE; page = Page.SOCIALS })
-            }
+            // 1.9 (task 6.2): one code page with a Friend / Socials switch; Swap socials is the same page on Socials.
+            page == Page.FRIEND_CODE -> FriendCodePage(chatViewModel, codeScan, startSocials = false, onBack = { page = null },
+                onWhatShared = { whatFrom = Page.FRIEND_CODE; page = Page.WHAT_SHARED },
+                onMyLinks = { socialsFrom = null; page = Page.LINKS }, onPeopleMet = { socialsFrom = null; page = Page.MET })
             page == Page.REQUESTS -> MoshPage("Friend requests", { page = null }) {
                 RequestsPage(onWhatShared = { whatFrom = Page.REQUESTS; page = Page.WHAT_SHARED })
             }
@@ -240,9 +239,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                         com.bitchat.android.mosh.Allowed.LOCATION.takeIf { !facts.locationAllowed }.orEmpty())
                 }, onClose = { page = Page.NOTICES })
             }
-            page == Page.SOCIALS -> MoshPage("Swap socials", { page = socialsFrom }) {
-                ShareTab(chatViewModel, onEditLinks = { page = Page.LINKS }, onPeopleMet = { page = Page.MET }, showTitle = false)
-            }
+            page == Page.SOCIALS -> FriendCodePage(chatViewModel, startWithScan = false, startSocials = true, onBack = { page = socialsFrom },
+                onWhatShared = { whatFrom = Page.SOCIALS; page = Page.WHAT_SHARED },
+                onMyLinks = { page = Page.LINKS }, onPeopleMet = { page = Page.MET })
             page == Page.LINKS -> MoshPage("My links", { page = Page.SOCIALS }) { EditLinksPage() }
             page == Page.MET -> MoshPage("People I met", { page = Page.SOCIALS }) { PeopleMetPage() }
             page == Page.BROADCAST -> BroadcastPage(chatViewModel, onBack = { page = null })
@@ -384,7 +383,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     safetyFor?.let { peer ->
         Box(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
             androidx.activity.compose.BackHandler { safetyFor = null }
-            MoshPage("Safety code", { safetyFor = null }) {
+            MoshPage("Check it's really them", { safetyFor = null }) {
                 SafetyCodePage(peer, onRemove = {
                     MoshRuntime.friendFor(peer)?.let { MoshRuntime.removeFriend(context, it) }
                     safetyFor = null; profileOpen = null
