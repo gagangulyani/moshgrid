@@ -689,11 +689,8 @@ def sc_meeting_point_ui(r: Run):
     a, b = r.a, r.b
     a.launch()
     a.tab("Find")
-    # An old fix: the sheet won't send people to it (board MeetWait).
-    a.hook("mosh_me", ago="5"); time.sleep(4)
-    r.check("an old fix: not sure where you are", a.tap("Meet me here") and wait(lambda: "Not sure where you are yet" in a.texts(), 6, 1)
-            and "Pick it on the map" in a.texts(), a.texts()[:14])
-    a.tap("Close"); time.sleep(1)
+    # Not sure where I am (board MeetWait) is MeetHereTest's: with Find open the emulator's GPS sends a fresh fix at
+    # once, and with location off Find shows its own "Your location is off" page instead of the sheet.
     a.hook("mosh_me")  # a fresh, sure fix at the synthetic point
     time.sleep(4)
     r.check("Meet me here asks where you are", a.tap("Meet me here") and wait(lambda: "Where are you?" in a.texts(), 6, 1), a.texts()[:14])
@@ -719,6 +716,7 @@ def sc_meeting_point_ui(r: Run):
     a.tap("End it")
     r.check("ended for the friend", wait(lambda: b.state_of(a).get("meeting_label") is None, 120))
     r.check("Find offers Meet me here again", wait(lambda: "Meet me here" in a.texts(), 10, 1), a.texts()[-8:])
+    a.tab("Chats")  # Find closed: no reason left for At a gig but the 10-minute tail
 
 
 def sc_remove_friend(r: Run):
@@ -2885,6 +2883,13 @@ def sc_wake_on_contact(r: Run):
         time.sleep(10)
         a.bluetooth(True)
 
+    # 1.9: At a gig (continuous already) blocks the boost, and a phone that had Find open in an earlier scenario is in
+    # its 10-minute tail. End it on both (the "power" hook's gig=off) with no reason left.
+    for p in (a, b):
+        p.launch(); p.tab("Chats"); time.sleep(1)
+        p.hook("power", gig="off", meetup="hide")
+    r.check("neither phone is at a gig", all(p.hook("power").get("at_a_gig") is False for p in (a, b)),
+            [p.hook("power") for p in (a, b)])
     a0, b0 = starts(a), starts(b)
     meet_again()
     r.check("a boost starts when they meet again",

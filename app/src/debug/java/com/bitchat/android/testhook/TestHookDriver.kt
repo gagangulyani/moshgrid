@@ -712,6 +712,8 @@ object TestHookDriver {
             "power" -> {
                 val pm = com.bitchat.android.mesh.PowerManager.getInstance(context.applicationContext)
                 // 1.9 (2.8): At a gig is automatic. "gig=off" ends its 10-minute tail now (the release test can't wait).
+                // "meetup=hide": Hide for me on the meet-up an earlier scenario left (12 h), which keeps a gig reason.
+                if (intent.getStringExtra("meetup") == "hide") runCatching { com.bitchat.android.mosh.MoshRuntime.store.hideMeeting() }
                 if (intent.getStringExtra("gig") == "off") com.bitchat.android.mosh.AutoGigRunner.endTailForTest(context)
                 else com.bitchat.android.mosh.AutoGigRunner.tick(context)
                 val profile = pm.profile.value
