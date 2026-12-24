@@ -33,19 +33,39 @@ class AlertProofTest {
     @Test fun sent_is_never_called_received() {
         val p = people(mapOf("Ben" to MoshRoute.MESH_AND_NOSTR, "Jo" to MoshRoute.QUEUED, "Sam" to MoshRoute.NONE))
         assertEquals(listOf("Sent, not confirmed", "Waiting for signal", "Can't reach them yet"), p.map { it.words })
-        assertEquals("No answer yet", alertHeadline(p, null, null, HERE).first)
+        assertEquals("No answer yet" to "Friends see where you are. We keep trying.", alertHeadline(p, null, null, HERE))
+    }
+
+    @Test fun reached_but_no_answer_is_still_no_answer() {
+        // Board HelpOn: Ben's and Jo's phones have it, nobody has said they're coming.
+        val p = people(mapOf("Ben" to MoshRoute.MESH, "Jo" to MoshRoute.MESH, "Priya" to MoshRoute.QUEUED),
+            mapOf("Ben" to AlertSaid(AlertAnswer.REACHED, 1), "Jo" to AlertSaid(AlertAnswer.REACHED, 1)))
+        assertEquals("No answer yet" to "Friends see where you are. We keep trying.", alertHeadline(p, null, null, HERE))
+    }
+
+    @Test fun restarting_says_help_is_still_on() {
+        assertEquals("Sending…" to "MoshGrid is starting again. Help is still on.", alertHeadline(emptyList(), null, null, HERE, restarting = true))
     }
 
     @Test fun nobody_reachable_does_not_claim_success() {
-        assertEquals("Not sent yet", alertHeadline(people(mapOf("Ben" to MoshRoute.NONE)), null, null, HERE).first)
-        assertEquals("Nobody gets this yet", alertHeadline(emptyList(), null, null, HERE).first)
+        // Board HelpUnsent.
+        assertEquals("Not sent yet" to "No signal and no friend nearby. We keep trying. In danger, call 112.",
+            alertHeadline(people(mapOf("Ben" to MoshRoute.NONE, "Jo" to MoshRoute.QUEUED)), null, null, HERE))
+        assertEquals("Nobody would get this" to "No friend has added you back yet. In danger, call 112.", alertHeadline(emptyList(), null, null, HERE))
     }
 
     @Test fun whoever_is_coming_is_first_and_in_the_headline() {
         val p = people(mapOf("Ben" to MoshRoute.MESH, "Priya" to MoshRoute.MESH), mapOf("Ben" to AlertSaid(AlertAnswer.REACHED, 1), "Priya" to AlertSaid(AlertAnswer.COMING, 1)))
         assertEquals(listOf("Priya", "Ben"), p.map { it.name })
-        assertEquals("Priya is on the way" to "210 m from you, said so 1 min ago. Friends see where you are.", alertHeadline(p, 61_000, "210 m", HERE))
+        // Board HelpComing: "Ben is coming · 80 m ...".
+        assertEquals("Priya is coming" to "210 m away, said so 1 min ago. Friends see where you are.", alertHeadline(p, 61_000, "210 m", HERE))
         assertEquals("Said so just now. Your phone doesn't have your location yet.", alertHeadline(p, 0, null, alertPlaceNow(null)).second)
+        val two = people(mapOf("Ben" to MoshRoute.MESH, "Priya" to MoshRoute.MESH, "Jo" to MoshRoute.MESH),
+            mapOf("Ben" to AlertSaid(AlertAnswer.COMING, 1), "Priya" to AlertSaid(AlertAnswer.COMING, 1)))
+        assertEquals("Ben and Priya are coming", alertHeadline(two, null, null, HERE).first)
+        val three = people(mapOf("Ben" to MoshRoute.MESH, "Priya" to MoshRoute.MESH, "Jo" to MoshRoute.MESH),
+            mapOf("Ben" to AlertSaid(AlertAnswer.COMING, 1), "Priya" to AlertSaid(AlertAnswer.COMING, 1), "Jo" to AlertSaid(AlertAnswer.COMING, 1)))
+        assertEquals("Ben and 2 more are coming", alertHeadline(three, null, null, HERE).first)
     }
 
     @Test fun ready_made_words_join_what_is_written() {

@@ -265,7 +265,7 @@ private fun AlertOnPage(onClose: () -> Unit, onCancel: () -> Unit) {
     if (stopping) androidx.compose.material3.AlertDialog(onDismissRequest = { stopping = false },
         title = { Text("Are you OK?") }, text = { Text("Your friends are told you are.") },
         confirmButton = { TextButton(onClick = onCancel) { Text("Yes, I'm OK", fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = { stopping = false }) { Text("Keep it on") } })
+        dismissButton = { TextButton(onClick = { stopping = false }) { Text("No, keep it on") } })
     if (stillNeed) {
         StillNeedPage(onClose, onKeep = { MoshRuntime.help.keepOn(); com.bitchat.android.mosh.AlertProof.tick(context); stillNeed = false }, onStop = onCancel)
         return
@@ -333,7 +333,7 @@ internal fun AlertOnContent(people: List<AlertPerson>, headline: Pair<String, St
                 }
             }
             OutlinedTextField(value = note, onValueChange = { note = it.take(NOTE_MAX) },
-                placeholder = { Text("Red cap, left of the sound desk") },
+                placeholder = { Text("Red cap") },
                 supportingText = { if (sentNote.isNotBlank() && note.trim() == sentNote) Text(if (people.any { it.sent }) "Sent to your friends" else "Goes out as soon as there's signal") },
                 shape = MoshShapes.Card, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What should they look for?" })
             // Same alert, sent again with the new words.
@@ -362,17 +362,15 @@ private fun StopAlertButton(modifier: Modifier, onStop: () -> Unit) {
     }
 }
 
-/** After an hour, once. Not answering changes nothing: the alert stays on. */
+/** After an hour, once (board HelpHour). Not answering changes nothing: Help stays on. */
 @Composable
 private fun StillNeedPage(onClose: () -> Unit, onKeep: () -> Unit, onStop: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AlertHeader("Help is on", onClose)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Still need help?", fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
             Text("It stays on if you do nothing, and ends after 24 hours.", fontSize = 17.sp, textAlign = TextAlign.Center)
-            Text("After 24 hours it ends. Friends are told it timed out, not that you're OK.", fontSize = 15.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         }
         Button(onClick = onKeep, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MoshShapes.Pill,
             colors = ButtonDefaults.buttonColors(containerColor = MoshColors.Red, contentColor = Color.White)) {
@@ -473,19 +471,17 @@ internal fun alertPlaceNow(ageMs: Long?): String {
 /** The big line and the one under it. [saidAgoMs] and [away]: when the first one coming said so, and how far they are. */
 internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: String?, place: String, restarting: Boolean = false): Pair<String, String> {
     val coming = people.filter { it.answer == com.bitchat.android.mosh.AlertAnswer.COMING }
-    val reached = people.filter { it.answer != null }
     return when {
         restarting -> "Sending…" to "MoshGrid is starting again. Help is still on."
-        people.isEmpty() -> "Nobody gets this yet" to "No friend has added you back. In danger, call 112."
+        people.isEmpty() -> "Nobody would get this" to "No friend has added you back yet. In danger, call 112."
         coming.isNotEmpty() -> when (coming.size) {
-            1 -> "${coming[0].name} is on the way"
-            2 -> "${coming[0].name} and ${coming[1].name} are on the way"
-            else -> "${coming[0].name} and ${coming.size - 1} more are on the way"
-        } to listOfNotNull(away?.let { "$it from you" }, saidAgoMs?.let { "said so " + if (it < 60_000) "just now" else if (it < 3_600_000) "${it / 60_000} min ago" else "${it / 3_600_000} h ago" })
+            1 -> "${coming[0].name} is coming"
+            2 -> "${coming[0].name} and ${coming[1].name} are coming"
+            else -> "${coming[0].name} and ${coming.size - 1} more are coming"
+        } to listOfNotNull(away?.let { "$it away" }, saidAgoMs?.let { "said so " + if (it < 60_000) "just now" else if (it < 3_600_000) "${it / 60_000} min ago" else "${it / 3_600_000} h ago" })
             .joinToString(", ").replaceFirstChar { it.uppercase() } + ". " + place
-        reached.isNotEmpty() -> (if (reached.size == 1) "${reached[0].name}'s phone has it" else "${reached.size} phones have it") to
-            "Nobody has said they're coming yet. $place"
-        people.any { it.sent } -> "No answer yet" to "Sent. $place MoshGrid keeps trying."
-        else -> "Not sent yet" to "No signal and no friend nearby. MoshGrid keeps trying. In danger, call 112."
+        // Board HelpOn: a phone that has it is not an answer.
+        people.any { it.sent || it.answer != null } -> "No answer yet" to "$place We keep trying."
+        else -> "Not sent yet" to "No signal and no friend nearby. We keep trying. In danger, call 112."
     }
 }
