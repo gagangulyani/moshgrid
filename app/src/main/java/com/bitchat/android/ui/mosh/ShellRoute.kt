@@ -19,6 +19,9 @@ internal object ShellRoute {
         Entry.SOCIALS_SHORTCUT, Entry.SOCIALS_LINK -> Route(Page.SOCIALS)
     }
 
+    /** Where Back from Swap socials goes after a card or link opens it again: kept while it is already [open]. */
+    fun socialsBack(open: Page?, from: Page?): Page? = if (open == Page.SOCIALS) from else null
+
     /** The open tab is saved by name: one saved by 1.8 that no longer exists (Friends, Socials) restores as Chats. */
     fun tab(saved: String?): HomeTab = HomeTab.entries.firstOrNull { it.name == saved } ?: HomeTab.CHATS
 }

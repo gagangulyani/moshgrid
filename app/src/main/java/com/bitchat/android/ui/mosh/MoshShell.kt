@@ -102,8 +102,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // 1.9: the ways into the old Friends and Socials tabs open a page over Chats (ShellRoute).
     val go: (ShellRoute.Entry) -> Unit = { entry ->
         val r = ShellRoute.of(entry)
-        // A socials card someone just opened stays open over the page.
-        if (r.page == Page.SOCIALS) { closeOverlays(); socialsFrom = null } else closeAll()
+        // A socials card someone just opened stays open over the page. Opened again over Swap socials (a card or
+        // link while it is up), Back still goes where Swap socials came from.
+        if (r.page == Page.SOCIALS) { socialsFrom = ShellRoute.socialsBack(page, socialsFrom); closeOverlays() } else closeAll()
         savedTab = r.tab.name; codeScan = r.scan; page = r.page
     }
     LaunchedEffect(openFriends) { if (openFriends != null) go(ShellRoute.Entry.REQUESTS_NOTIFICATION) }

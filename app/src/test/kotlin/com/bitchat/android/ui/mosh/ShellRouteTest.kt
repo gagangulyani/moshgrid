@@ -35,4 +35,11 @@ class ShellRouteTest {
         assertEquals(HomeTab.FIND, ShellRoute.tab("FIND"))
         assertEquals(HomeTab.YOU, ShellRoute.tab("YOU"))
     }
+
+    @Test fun `a socials card opening over Swap socials keeps Back going to where Swap socials came from`() {
+        assertEquals(Page.FRIEND_CODE, ShellRoute.socialsBack(open = Page.SOCIALS, from = Page.FRIEND_CODE))
+        // Opened from anywhere else, Back from Swap socials lands on Chats.
+        assertEquals(null, ShellRoute.socialsBack(open = null, from = Page.FRIEND_CODE))
+        assertEquals(null, ShellRoute.socialsBack(open = Page.REQUESTS, from = Page.FRIEND_CODE))
+    }
 }
