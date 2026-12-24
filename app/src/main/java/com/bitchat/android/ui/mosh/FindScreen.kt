@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import com.bitchat.android.mosh.dotField
 import com.bitchat.android.mosh.contains
@@ -52,6 +53,8 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PinDrop
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Map
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -199,6 +202,7 @@ internal fun FindScreen(
     }
     val turnOnLocation = rememberTurnOnLocation { locationOn = locationUsable(context) }
     var meetHere by remember { mutableStateOf(false) }
+    var missingOpen by remember { mutableStateOf(false) }
     val (kept, audience) = friends.filter { it.status == FriendStatus.FRIEND }.partition { it.peerID in MoshRuntime.prefs.pausedFriends }
     val ends = android.text.format.DateFormat.getTimeFormat(context)
         .format(java.util.Date(now + com.bitchat.android.mosh.FriendStateStore.MEETING_MS))
@@ -233,7 +237,8 @@ internal fun FindScreen(
         }
         when (view) {
             FindView.AROUND -> Box(Modifier.weight(1f)) {
-                CompassView(faces, friends, locations, me, meeting, now, locationOn, turnOnLocation, onAddFriend) { selected = it }
+                CompassView(faces, friends, locations, me, meeting, now, locationOn, turnOnLocation, onAddFriend,
+                    onMissing = { missingOpen = true }, onOpenMap = { view = FindView.MAP }) { selected = it }
             }
             FindView.MAP -> {
                 val pins = buildPins(friends, locations, me, meeting, help, now, selected)
@@ -361,6 +366,7 @@ internal fun FindScreen(
                 Modifier.weight(1f), Icons.Outlined.PinDrop) { meetHere = true }
         }
     }
+    if (missingOpen) FindMissingSheet(faces.missing, now, onDismiss = { missingOpen = false }, onOpen = { selected = it }, onSend = onSend)
     if (meetHere) {
         val spot = com.bitchat.android.mosh.MeetHere.spot(me, now)
         val here = me
@@ -533,17 +539,81 @@ private fun rememberTurnOnLocation(onResult: () -> Unit): () -> Unit {
     }
 }
 
-/** Full-width centred message with one acid action, for empty and off states. */
+/**
+ * A state that fills the page (boards FindOff, FindEmpty, FindWait, FindMapNone): a round icon, a title, one line,
+ * then a lime button and/or a grey one.
+ */
 @Composable
-private fun CentreCard(title: String, text: String, action: String, onAction: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-        Text(text, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
-        Box(Modifier.heightIn(min = 52.dp).clip(MoshShapes.Pill).background(MaterialTheme.colorScheme.primary)
-            .clickable(role = Role.Button, onClick = onAction).padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
-            Text(action, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onPrimary)
+internal fun FindStateCard(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, text: String,
+                           modifier: Modifier = Modifier,
+                           primary: Pair<String, () -> Unit>? = null, primaryIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+                           secondary: Pair<String, () -> Unit>? = null, secondaryIcon: androidx.compose.ui.graphics.vector.ImageVector? = null) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        StateIcon(icon, tint)
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 18.dp))
+        Text(text, fontSize = 16.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 18.dp))
+        primary?.let { (label, go) -> PillButton(label, cs.primary, cs.onPrimary, Modifier.fillMaxWidth(), primaryIcon, go) }
+        if (primary != null && secondary != null) Spacer(Modifier.height(12.dp))
+        secondary?.let { (label, go) -> PillButton(label, cs.surface, cs.onSurface, Modifier.fillMaxWidth(), secondaryIcon, go) }
+    }
+}
+
+/**
+ * Board FindMissing: who isn't on the compass, why, and the one thing that helps. A friend's row opens their page;
+ * someone who hasn't accepted has none yet.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun FindMissingSheet(missing: List<com.bitchat.android.mosh.FindFaces.Missing>, now: Long, onDismiss: () -> Unit,
+                             onOpen: (String) -> Unit, onSend: (String, String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val invite = rememberInviteActions()
+    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Not showing", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.weight(1f).semantics { heading() })
+                Box(Modifier.size(48.dp).clip(CircleShape).background(cs.surfaceVariant).clickable(role = Role.Button, onClick = onDismiss)
+                    .semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cs.surface).padding(vertical = 4.dp)) {
+                missing.forEach { m ->
+                    val ring = rememberRingAction(m.peerID)
+                    val waiting = m.why == com.bitchat.android.mosh.FindFaces.Why.WAITING
+                    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
+                        .let { r -> if (waiting) r else r.clickable(role = Role.Button, onClickLabel = "Open ${m.name}") { onDismiss(); onOpen(m.peerID) } }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MoshAvatar(m.name, m.peerID, size = 44.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(m.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(m.line(now), fontSize = 14.sp, color = cs.onSurfaceVariant)
+                        }
+                        m.action?.let { label ->
+                            Box(Modifier.heightIn(min = 44.dp).clip(MoshShapes.Pill).background(cs.surfaceVariant)
+                                .clickable(role = Role.Button) {
+                                    when (m.why) {
+                                        com.bitchat.android.mosh.FindFaces.Why.WAITING -> invite.share()
+                                        com.bitchat.android.mosh.FindFaces.Why.QUIET -> ring?.invoke()
+                                        com.bitchat.android.mosh.FindFaces.Why.NO_PLACE -> {
+                                            onSend(m.peerID, com.bitchat.android.mosh.FindActions.ASK_PLACE_TEXT)
+                                            android.widget.Toast.makeText(context, "Asked ${m.name} in your chat", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                        com.bitchat.android.mosh.FindFaces.Why.PAUSED -> Unit
+                                    }
+                                }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -578,26 +648,26 @@ private fun CompassView(
     faces: com.bitchat.android.mosh.FindFaces.Faces, friends: List<Friend>, locations: Map<String, LocationUpdate>,
     me: LocationUpdate?, meeting: MeetingPoint?, now: Long, locationOn: Boolean, turnOnLocation: () -> Unit, onAddFriend: () -> Unit,
     /** A group's compass: its own "not on the compass" list replaces the line, and an empty compass still shows. */
-    groupOff: (@Composable () -> Unit)? = null, onMissing: (() -> Unit)? = null, onPick: (String) -> Unit,
+    groupOff: (@Composable () -> Unit)? = null, onMissing: (() -> Unit)? = null, onOpenMap: (() -> Unit)? = null,
+    onPick: (String) -> Unit,
 ) {
+    // Boards FindOff, FindEmpty, FindWait.
     when {
         !locationOn -> {
-            CentreCard("Your location is off", "The compass needs it to show which way your friends are.",
-                "Turn on location", turnOnLocation, Modifier.fillMaxSize())
+            FindStateCard(Icons.Outlined.PinDrop, MoshColors.Amber, "Your location is off",
+                "Find needs it to show which way your friends are.", Modifier.fillMaxSize(), primary = "Turn on location" to turnOnLocation)
             return
         }
         friends.isEmpty() && meeting == null && groupOff == null -> {
-            CentreCard("Nobody to find yet", "Friends appear here once you've added each other.", "Add a friend", onAddFriend,
-                Modifier.fillMaxSize())
+            FindStateCard(Icons.Outlined.Explore, MaterialTheme.colorScheme.primary, "Nobody to find yet",
+                "Friends show up here once you've added each other.", Modifier.fillMaxSize(),
+                primary = "Add a friend" to onAddFriend, primaryIcon = Icons.Outlined.PersonAdd)
             return
         }
         me == null -> {
-            Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center) {
-                Text("Finding where you are…", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("Stand in the open for a moment. The compass appears once your phone has a GPS fix.", fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            }
+            FindStateCard(Icons.Outlined.PinDrop, MaterialTheme.colorScheme.primary, "Finding where you are",
+                "Step outside or away from tall walls. It can take a minute.", Modifier.fillMaxSize(),
+                secondary = onOpenMap?.let { "Open the map" to it }, secondaryIcon = Icons.Outlined.Map)
             return
         }
     }
@@ -1438,9 +1508,9 @@ private fun FindingView(
         when {
             closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() },
                 modifier = Modifier.weight(1f), samePlace = together, distanceM = dist?.takeIf { !together && g is Guidance.Arrow })
-            !locationOn -> CentreCard("Your location is off",
-                "Turn it on so MoshGrid can point you to ${if (place) "the meeting point" else name}.",
-                "Turn on location", turnOnLocation, Modifier.weight(1f))
+            !locationOn -> FindStateCard(Icons.Outlined.PinDrop, MoshColors.Amber, "Your location is off",
+                "Turn it on so MoshGrid can point you to ${if (place) "the meeting point" else name}.", Modifier.weight(1f),
+                primary = "Turn on location" to turnOnLocation)
             target == null -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 // Board FindNoPlace.

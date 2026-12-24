@@ -73,4 +73,45 @@ class FindFacesTest {
         assertTrue(f.faces.isEmpty())
         assertEquals(listOf("Ben is with you"), f.withYou.map { it.label })
     }
+
+    // 2.3 (board FindMissing): why each one isn't showing, and the sheet's button.
+    private fun why(f: Friend, l: LocationUpdate?, heardAgoMs: Long?) = FindFaces.of(listOf(f), listOfNotNull(l?.let { f.peerID to it }).toMap(),
+        emptySet(), now, me, lastHeard = heardAgoMs?.let { mapOf(f.peerID to now - it) } ?: emptyMap()).missing.single()
+
+    @Test fun `waiting for them to accept, send the link again`() {
+        val m = why(kai, null, null)
+        assertEquals(FindFaces.Why.WAITING, m.why)
+        assertEquals("Hasn't accepted yet", m.line(now))
+        assertEquals("Send your link again", m.action)
+    }
+
+    @Test fun `heard lately but their place is over an hour old, they stopped sharing, nothing to tap`() {
+        val m = why(friend("Kai"), at(10.0, 10.0, 2 * 3_600_000L), 2 * 60_000L)
+        assertEquals(FindFaces.Why.PAUSED, m.why)
+        assertEquals("Kai stopped sharing where they are", m.line(now))
+        assertNull(m.action)
+    }
+
+    @Test fun `nothing heard for 15 minutes, quiet, ring them until Phase 8`() {
+        val m = why(friend("Kai"), at(10.0, 10.0, 2 * 3_600_000L), 25 * 60_000L)
+        assertEquals(FindFaces.Why.QUIET, m.why)
+        assertEquals("Nothing heard for 25 min", m.line(now))
+        assertEquals("Ring Kai", m.action)
+        assertEquals("Nothing heard for 2 h", why(friend("Kai"), null, 2 * 3_600_000L + 60_000L).line(now))
+    }
+
+    @Test fun `never a place, ask them`() {
+        val heard = why(friend("Kai"), null, 60_000L)
+        assertEquals(FindFaces.Why.NO_PLACE, heard.why)
+        assertEquals("No place from Kai yet", heard.line(now))
+        assertEquals("Ask Kai", heard.action)
+        assertEquals(FindFaces.Why.NO_PLACE, why(friend("Kai"), null, null).why)
+    }
+
+    @Test fun `a place under an hour old keeps them on the compass, quiet or not`() {
+        val f = FindFaces.of(listOf(friend("Kai")), mapOf("pKai" to at(10.0, 40.0, 50 * 60_000L)), emptySet(), now, me,
+            lastHeard = mapOf("pKai" to now - 50 * 60_000L))
+        assertEquals(1, f.faces.size)
+        assertTrue(f.missing.isEmpty())
+    }
 }
