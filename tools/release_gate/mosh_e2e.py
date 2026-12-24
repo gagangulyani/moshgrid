@@ -770,6 +770,11 @@ def sc_wipe(r: Run):
 
 def open_you_page(p: Phone, row: str):
     p.launch()
+    # A page left open (Back from Report a problem lands on Help improve) hides the tabs: back out to them first.
+    for _ in range(3):
+        if "You" in p.texts():
+            break
+        p.sh("input keyevent 4"); time.sleep(1)
     p.tab("You")
     time.sleep(1)
     # 1.7.5: You is grouped; the lower rows can sit below the fold on a small screen.
