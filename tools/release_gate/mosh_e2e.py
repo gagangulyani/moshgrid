@@ -396,6 +396,21 @@ def on_chats(tx: list[str]) -> bool:
     return "Chats" in tx and "New" in tx and "Find" in tx
 
 
+def open_requests(r: Run, p: Phone) -> bool:
+    """1.9 (board Main): Chats has no request rows. The bell has a dot ("Notifications, N need you"); its page lists the
+    request, and the row opens the Requests page with Accept. Checks Chats shows no Accept on the way."""
+    p.launch(); p.tab("Chats"); time.sleep(1.5)
+    tx = p.texts()
+    r.check("no request rows on Chats (board Main)", "Accept" not in tx, tx[:12])
+    if not r.check("the bell says a request needs you", wait(lambda: p.tap("Notifications, ", starts=True, within=1), 30, 2), p.texts()[:8]):
+        return False
+    row = wait(lambda: next((b for t, b, _ in p.nodes() if "to be friends" in t), None), 10, 1)
+    if not r.check("Notifications lists the request", row, p.texts()[:12]):
+        return False
+    p.tap_bounds(row)
+    return r.check("the Requests page offers Accept", wait(lambda: "Accept" in p.texts(), 10, 1), p.texts()[:12])
+
+
 def new_menu(p: Phone, row: str) -> bool:
     """1.9: Chats > New > [row] (Add a friend, New group, Message several friends)."""
     p.launch(); p.tab("Chats"); time.sleep(1)
@@ -1016,10 +1031,9 @@ def sc_invite_link(r: Run):
     r.check("A's phone shows a notification for B's request",
             wait(lambda: f"{b.name} wants to be friends" in a.sh("dumpsys notification --noredact"), 150, 10))
     r.check("the request notification has See who it is (board Shade)", "See who it is" in a.sh("dumpsys notification --noredact"))
-    a.launch(); a.tab("Chats")
-    r.check("A gets B's request on Chats", wait(lambda: "Accept" in a.texts(), 150, 10), a.texts()[:12])
+    r.check("A gets B's request behind the bell", open_requests(r, a))
     r.check("still not friends before Accept", not a.state_of(b).get("is_friend"))
-    r.check("Chats shows the request card", any("Used your link" in t for t in a.texts()))
+    r.check("Requests shows the request card", any("Used your link" in t for t in a.texts()), a.texts()[:12])
     r.check("A accepts once", accept_once(r, a, b.name))
     r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
     r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
@@ -1300,8 +1314,9 @@ def sc_added_in_person(r: Run):
             wait(lambda: "Rhea wants to be friends" in p.sh("dumpsys notification --noredact"), 20, 2))
     p.tab("Chats")
     time.sleep(2)
+    r.check("no settings or request strip on Chats", "View" not in p.texts(), p.texts()[:12])
+    open_requests(r, p)
     tx = p.texts()
-    r.check("no settings or request strip on Chats", "View" not in tx, tx[:12])
     r.check("request says they scanned my code", any("Scanned your code" in t for t in tx), tx[:16])
     r.check("Accept is offered", p.tap("Accept"))
     confirm_bluetooth_add_back(r, p)
@@ -1320,8 +1335,7 @@ def sc_added_back_before_name(r: Run):
     p.launch()
     res = p.hook("mosh_added", nameless="true", added="false")
     r.check("nameless request created", res.get("requests", 0) >= 1, res)
-    p.tab("Chats")
-    time.sleep(2)
+    open_requests(r, p)
     r.check("Accept is offered", p.tap("Accept"))
     confirm_bluetooth_add_back(r, p)
     time.sleep(2)
@@ -1997,8 +2011,8 @@ def sc_qr_add_over_internet(r: Run):
         r.check("B's scan adds A with no Bluetooth", res.get("added") is True, res)
         r.check("A's phone shows a notification: B wants to be friends",
                 wait(lambda: f"{b.name} wants to be friends" in a.sh("dumpsys notification --noredact"), 120, 5))
-        a.launch(); a.tab("Chats"); time.sleep(2)
-        r.check("A accepts on Chats, once", accept_once(r, a, b.name))
+        r.check("A opens the request from the bell", open_requests(r, a))
+        r.check("A accepts once", accept_once(r, a, b.name))
         r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
         r.check("A lands on Chats with B highlighted (1.7.5)", wait(lambda: any(t.startswith("Added. ") for t in a.texts()), 15, 1), a.texts()[:15])
         r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
@@ -2048,8 +2062,7 @@ def sc_short_invite_link(r: Run):
     b.tap(f"Ask {a.name}")  # 1.9 board InviteOpened
     r.check("A's phone shows a notification for B's request",
             wait(lambda: f"{b.name} wants to be friends" in a.sh("dumpsys notification --noredact"), 150, 10))
-    a.launch(); a.tab("Chats"); time.sleep(2)
-    r.check("A sees Accept on Chats", wait(lambda: "Accept" in a.texts(), 30, 3), a.texts()[:12])
+    r.check("A opens the request from the bell", open_requests(r, a))
     r.check("A accepts once", accept_once(r, a, b.name))
     r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
     r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
