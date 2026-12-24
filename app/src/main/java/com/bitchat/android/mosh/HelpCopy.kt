@@ -31,13 +31,16 @@ object HelpCopy {
     /**
      * Locked: only the name (lock screen rule: no distance, direction, place or note). [away]: "64 m", null when either
      * place is missing; [noPlace]: no place came with it; [minsAgo]: since it was last heard; [from]: [directionWords]
-     * from where the phone points, null without a compass.
+     * from where the phone points, null without a compass; [sameSpot]: within [SAME_PLACE_M].
      */
-    fun inHelp(name: String, locked: Boolean, away: String?, noPlace: Boolean, minsAgo: Long, note: String, from: String? = null): InHelp {
+    fun inHelp(name: String, locked: Boolean, away: String?, noPlace: Boolean, minsAgo: Long, note: String, from: String? = null,
+               sameSpot: Boolean = false): InHelp {
         val title = "$name needs help"
         if (locked) return InHelp(title, "Unlock to see where", null)
         val heard = if (minsAgo < 2) null else "heard $minsAgo min ago"
-        val sub = if (noPlace) "No place came with it" else listOfNotNull(away?.let { a -> "$a away" + (from?.let { ", " + whereWords(it) } ?: "") }, heard)
+        // Within a few metres a way to go means nothing: "Right here", as on the friend page.
+        val where = if (sameSpot && away != null) "Right here" else away?.let { a -> "$a away" + (from?.let { ", " + whereWords(it) } ?: "") }
+        val sub = if (noPlace) "No place came with it" else listOfNotNull(where, heard)
             .joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { null }
         return InHelp(title, sub, noteWords(note)?.let { "Look for $it" })
     }

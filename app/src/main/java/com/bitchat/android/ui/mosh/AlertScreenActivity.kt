@@ -235,7 +235,9 @@ class AlertScreenActivity : ComponentActivity() {
         val place = if (unknown) null else com.bitchat.android.mosh.LocationUpdate(alert.lat, alert.lon, alert.accuracyM, alert.raisedAtMs, 0)
         val from = heading.value.headingDeg?.let { h -> if (here != null && place != null)
             com.bitchat.android.mosh.directionWords(com.bitchat.android.mosh.bearingDeg(here.lat, here.lon, place.lat, place.lon) - h) else null }
-        val copy = com.bitchat.android.mosh.HelpCopy.inHelp(name, locked, helpAway(here, alert), unknown, mins, alert.note, from)
+        val same = here != null && place != null &&
+            com.bitchat.android.mosh.distanceM(here.lat, here.lon, place.lat, place.lon) <= com.bitchat.android.mosh.SAME_PLACE_M
+        val copy = com.bitchat.android.mosh.HelpCopy.inHelp(name, locked, helpAway(here, alert), unknown, mins, alert.note, from, sameSpot = same)
         AskPage(copy.title, copy.sub, note = copy.note,
             picture = { if (!locked && here != null && place != null) ComingPicture(name, peer, here, place, false, heading, it, wedge = Color(0xFF5A0D12)) else AlertPicture(name, peer, it) }) {
             val seeWhere = {
