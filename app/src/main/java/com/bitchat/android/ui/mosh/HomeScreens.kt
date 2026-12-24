@@ -32,8 +32,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -80,22 +78,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.bitchat.android.model.DeliveryStatus
 import com.bitchat.android.mosh.FriendStatus
 import com.bitchat.android.mosh.MoshRuntime
-import com.bitchat.android.mosh.MoshMonitor
-import com.bitchat.android.mosh.PathLabels
 import com.bitchat.android.services.ContactDirectory
-import com.bitchat.android.services.MessageRouter
-import com.bitchat.android.services.PathChooser
 import com.bitchat.android.ui.ChatViewModel
 import com.bitchat.android.ui.ConversationSummary
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -533,133 +522,6 @@ fun netStateFor(switchOn: Boolean, online: Boolean, ownRelayUp: Boolean, anyRela
     ownRelayUp -> NetState.CONNECTED
     anyRelayUp -> NetState.BACKUP
     else -> NetState.CONNECTING
-}
-
-/** Network: who is near, whether the internet works, one switch per route, and how each friend would be reached now. */
-@Composable
-fun NetworkScreen(chatViewModel: ChatViewModel) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = MoshRuntime.prefs
-    val nearby by chatViewModel.connectedPeers.collectAsState()
-    val friendsNear = remember(nearby) { val mine = MoshRuntime.mutualFriends().map { it.peerID }.toSet(); nearby.count { it in mine } }
-    var bluetooth by remember { mutableStateOf(prefs.bluetooth) }
-    var internet by remember { mutableStateOf(prefs.internet) }
-    val net = rememberNetState(internet)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        RowCard {
-            val others = nearby.size - friendsNear
-            NetworkLine(Icons.Outlined.People, nearby.isNotEmpty(), when (nearby.size) { 0 -> "No phones nearby"; 1 -> "1 phone nearby"; else -> "${nearby.size} phones nearby" }, when {
-                nearby.isEmpty() -> "Other MoshGrid phones show up here"
-                others == 0 -> if (friendsNear == 1) "A friend" else "All friends"
-                friendsNear == 0 -> if (others == 1) "Not a friend. It passes messages on" else "Not friends. They pass messages on"
-                else -> "$friendsNear ${if (friendsNear == 1) "is a friend" else "are friends"}, $others ${if (others == 1) "passes" else "pass"} messages on"
-            })
-            NetworkLine(Icons.Outlined.Public, net.good, net.title, net.detail)
-        }
-        RowHeading("Use")
-        RowCard {
-            MoshSwitchRow("Bluetooth", "Works with no signal", bluetooth) {
-                bluetooth = it; prefs.bluetooth = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
-            }
-            WifiAwareRow()
-            MoshSwitchRow("Internet", "Reaches friends far away", internet) {
-                internet = it; prefs.internet = it; com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
-            }
-        }
-        FriendPathsSection()
-    }
-}
-
-@Composable
-private fun NetworkLine(icon: androidx.compose.ui.graphics.vector.ImageVector, good: Boolean, title: String, detail: String) {
-    val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Icon(icon, contentDescription = null, tint = if (good) cs.primary else cs.onSurfaceVariant, modifier = Modifier.size(24.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(detail, fontSize = 14.sp, color = cs.onSurfaceVariant)
-        }
-    }
-}
-
-/** How each friend would be reached right now. Refreshes every 5 s while the page is open. */
-@Composable
-private fun FriendPathsSection() {
-    val cs = MaterialTheme.colorScheme
-    var rows by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                try {
-                    rows = withContext(Dispatchers.Default) {
-                        val router = MessageRouter.tryGetInstance()
-                        MoshRuntime.mutualFriends().map { f ->
-                            val order = router?.let { PathChooser.order(it.linkSnapshot(f.peerID, f.noiseKeyHex)) } ?: emptyList()
-                            Triple(f.peerID, f.displayName, PathLabels.label(order))
-                        }
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    MoshMonitor.failed("network_paths_failed", e)
-                }
-                delay(5_000)
-            }
-        }
-    }
-    if (rows.isEmpty()) return
-    RowHeading("How we reach your friends")
-    RowCard {
-        rows.forEach { (peer, name, label) ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                MoshAvatar(name, peer, 40.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text(label, fontSize = 14.sp, color = cs.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-/**
- * Wi-Fi Aware (longer range): on by default on phones that have it. Turning it on asks for the
- * Nearby Wi-Fi permission once; a denial leaves it on with "Needs Nearby Wi-Fi permission", and
- * tapping the row asks again. Never loops: it only asks when tapped.
- */
-@Composable
-private fun WifiAwareRow() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val aware = com.bitchat.android.wifiaware.WifiAwareController
-    val enabled by aware.enabled.collectAsState()
-    val supported by aware.supported.collectAsState()
-    val available by aware.available.collectAsState()
-    val resting by aware.resting.collectAsState()
-    val needed = remember { com.bitchat.android.onboarding.PermissionManager(context).wifiAwarePermissions() }
-    fun granted() = needed.all {
-        androidx.core.content.ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    }
-    var hasPermission by remember { mutableStateOf(granted()) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { hasPermission = granted(); onPauseOrDispose { } }
-    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
-        hasPermission = granted()
-        // The controller waits for the permission; nudge it now that it may have been granted.
-        if (hasPermission) runCatching { aware.startIfPossible() }
-    }
-    fun setOn(on: Boolean) = runCatching { com.bitchat.android.ui.debug.DebugSettingsManager.getInstance().setWifiAwareEnabled(on) }
-        .onFailure { com.bitchat.android.mosh.MoshMonitor.failed("wifi_aware_toggle_failed", it) }
-    val status = com.bitchat.android.wifiaware.WifiAwareStatusLine.of(supported, enabled, hasPermission, available, resting)
-    MoshSwitchRow("Wi-Fi nearby", status, checked = supported && enabled, enabled = supported) { on ->
-        setOn(on)
-        if (on && !hasPermission) ask.launch(needed.toTypedArray())
-    }
-    if (supported && enabled && !hasPermission) {
-        MoshActionRow("Allow Nearby Wi-Fi", "So MoshGrid can reach phones further away") { ask.launch(needed.toTypedArray()) }
-    }
 }
 
 /** All announcements from MoshGrid's maker, newest first (1.7.5). Only ones signed with the maker's key get here. */

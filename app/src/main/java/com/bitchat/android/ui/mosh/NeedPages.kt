@@ -70,36 +70,3 @@ internal fun NeedHelpPage(help: Map<String, HelpAlert>, me: LocationUpdate?, now
         }
     }
 }
-
-/** From the bell: what Android was not allowed, what each is for, and one button. Closes by itself once both are on. */
-@Composable
-internal fun FixPage(bluetooth: Boolean, location: Boolean, onAllow: () -> Unit, onClose: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    LaunchedEffect(bluetooth, location) { if (bluetooth && location) onClose() }
-    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Until both are on, MoshGrid only works with internet. Android needs the precise location for Bluetooth too.", fontSize = 17.sp,
-                modifier = Modifier.padding(horizontal = 6.dp))
-            MoshCard { Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                FixRow(Icons.Outlined.Bluetooth, "Bluetooth", "Reaches friends nearby without signal", bluetooth)
-                FixRow(Icons.Outlined.LocationOn, "Precise location", "Needed to find each other", location)
-            } }
-        }
-        PillButton("Allow", primary = true, onClick = onAllow)
-        PillButton("Not now", primary = false, onClick = onClose)
-    }
-}
-
-@Composable
-private fun FixRow(icon: ImageVector, name: String, why: String, on: Boolean) {
-    val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        IconBubble(icon, if (on) cs.primary else amberText())
-        Column(Modifier.weight(1f)) {
-            Text(name, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(why, fontSize = 14.sp, color = cs.onSurfaceVariant)
-        }
-        Text(if (on) "On" else "Off", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (on) cs.primary else amberText())
-    }
-}
