@@ -257,7 +257,7 @@ fun ChatsHome(
     val mutedAlways by chatViewModel.mutedChats.collectAsState()
     val mutedUntil by chatViewModel.mutedChatsUntil.collectAsState()
     val rows = remember(conversations, friends, groups, mutedAlways, mutedUntil) {
-        (buildRows(friends, conversations) { chatViewModel.chatMutedUntil(it) != null } + groupRows(groups)).sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
+        (buildRows(friends, conversations) { chatViewModel.chatMutedUntil(it) != null } + groupRows(groups) { com.bitchat.android.mosh.GroupMute.isMuted(context, it) }).sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
     }
     var chip by remember { mutableStateOf(ChatsListRules.Chip.ALL) }
     val searching = ChatsListRules.searchShown(rows.size)
@@ -370,7 +370,7 @@ private fun buildRows(friends: List<com.bitchat.android.mosh.Friend>, conversati
     return rows.sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
 }
 
-private fun groupRows(groups: List<com.bitchat.android.mosh.Group>): List<ChatRow> {
+private fun groupRows(groups: List<com.bitchat.android.mosh.Group>, isMuted: (com.bitchat.android.mosh.Group) -> Boolean): List<ChatRow> {
     val me = com.bitchat.android.mosh.MoshGroups.myKeyHex()
     return groups.map { g ->
         val last = g.messages.lastOrNull { it.kind == com.bitchat.android.mosh.GroupMessage.TEXT }
@@ -383,7 +383,7 @@ private fun groupRows(groups: List<com.bitchat.android.mosh.Group>): List<ChatRo
             com.bitchat.android.mosh.GroupDelivery.WAITING -> DeliveryStatus.Sending
         } else null
         ChatRow(g.id, g.id, g.roster.name, mutual = !g.closed, preview = last?.text, outgoing = mine, status = status,
-            at = g.lastAtMs, unread = g.unread, isGroup = true, sender = who, muted = g.muted)
+            at = g.lastAtMs, unread = g.unread, isGroup = true, sender = who, muted = isMuted(g))
     }
 }
 

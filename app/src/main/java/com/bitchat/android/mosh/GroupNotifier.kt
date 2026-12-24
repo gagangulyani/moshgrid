@@ -62,7 +62,7 @@ object GroupNotifier {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             if (nm.activeNotifications.none { it.id == id(g.id) }) return
             val last = g.messages.lastOrNull { !it.seen && it.kind == GroupMessage.TEXT && it.status.isEmpty() }
-            if (last == null || g.muted) { cancel(context, g.id); return }
+            if (last == null || GroupMute.isMuted(context, g)) { cancel(context, g.id); return }
             val from = g.roster.members.firstOrNull { it.noiseKeyHex == last.fromKeyHex }?.name ?: "Someone"
             show(context, g, from, last.text, quiet = true)
         }.onFailure { MoshMonitor.failed("notify_failed", it) }

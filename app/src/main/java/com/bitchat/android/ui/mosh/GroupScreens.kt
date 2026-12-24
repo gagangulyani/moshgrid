@@ -285,7 +285,13 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 ))
             }
         }
-        if (g.muted) Text("Notifications are muted for this group. Calls for help still ring.", fontSize = 13.sp,
+        val timedMutes by com.bitchat.android.services.ConversationListPreferences.getInstance(context).mutedUntilMap.collectAsState()
+        val muteLine = remember(g.muted, timedMutes) {
+            com.bitchat.android.mosh.MuteCopy.line(com.bitchat.android.mosh.GroupMute.until(context, g)) {
+                java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it))
+            }
+        }
+        if (muteLine != null) Text(muteLine, fontSize = 13.sp,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
         GroupRingStatus(groupId)
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -576,7 +582,8 @@ private fun ReceiptSheet(g: Group, m: StoredGroupMessage, onDismiss: () -> Unit)
 
 /** Group info: members (with Find for friends), and for the creator renaming and adding or removing people. */
 @Composable
-fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onDeleted: () -> Unit, onProfile: (String) -> Unit, startAdding: Boolean = false) {
+fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onDeleted: () -> Unit, onProfile: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val groups by MoshGroups.store.groups.collectAsState()
     val g = groups.firstOrNull { it.id == groupId } ?: run { LaunchedEffect(Unit) { onDeleted() }; return }
     val me = MoshGroups.myKeyHex()
@@ -588,7 +595,7 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onDeleted: () -> Unit, 
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
     var renaming by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(startAdding) }
+    var adding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<GroupMember?>(null) }
     var leaving by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onBack)
@@ -622,6 +629,10 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onDeleted: () -> Unit, 
     // Someone in the group who isn't my friend (board GroupStranger). "Ask to be friends" is 1.9.1 (owner's answer 5).
     var stranger by remember { mutableStateOf<GroupMember?>(null) }
     val heard by MoshRuntime.store.lastHeardMs.collectAsState()
+    // Board MuteFor, as in a one-to-one chat: "For 8 hours" or "Until I turn it back on".
+    var muting by remember { mutableStateOf(false) }
+    val timedMutes by com.bitchat.android.services.ConversationListPreferences.getInstance(context).mutedUntilMap.collectAsState()
+    val muted = remember(g.muted, timedMutes) { com.bitchat.android.mosh.GroupMute.isMuted(context, g) }
     Column(Modifier.fillMaxSize().background(cs.background)) {
         GroupTopBar(onBack) { Text("Group info", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -638,8 +649,10 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onDeleted: () -> Unit, 
                             com.bitchat.android.mosh.GroupInfoActions.Act.ADD_PEOPLE ->
                                 PillButton("Add people", primary = false, modifier = Modifier.weight(1f), icon = Icons.Outlined.PersonAdd) { adding = true }
                             com.bitchat.android.mosh.GroupInfoActions.Act.MUTE ->
-                                PillButton(if (g.muted) "Unmute" else "Mute", primary = false, modifier = Modifier.weight(1f),
-                                    icon = if (g.muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff) { MoshGroups.store.setMuted(groupId, !g.muted) }
+                                PillButton(com.bitchat.android.mosh.MuteCopy.menuLabel(muted), primary = false, modifier = Modifier.weight(1f),
+                                    icon = if (muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff) {
+                                    if (muted) com.bitchat.android.mosh.GroupMute.unmute(context, groupId) else muting = true
+                                }
                         } }
                     }
                 }
@@ -695,6 +708,7 @@ fun GroupInfoScreen(groupId: String, onBack: () -> Unit, onDeleted: () -> Unit, 
         }
     }
 
+    if (muting) MuteForSheet(g.roster.name, { muting = false }) { until -> com.bitchat.android.mosh.GroupMute.mute(context, groupId, until) }
     stranger?.let { m -> StrangerSheet(m, g.roster.name, onRemove = if (isCreator) ({ stranger = null; removing = m }) else null) { stranger = null } }
     if (renaming) {
         var name by remember { mutableStateOf(g.roster.name) }

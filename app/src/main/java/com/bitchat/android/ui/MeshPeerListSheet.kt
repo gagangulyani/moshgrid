@@ -2212,30 +2212,8 @@ fun PrivateChatSheet(
                                 ))
                             }
                             // Board MuteFor: a sheet with the two lengths.
-                            if (muting) com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = { muting = false }) {
-                                Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 22.dp, end = 16.dp, top = 18.dp, bottom = 24.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(verticalAlignment = Alignment.Top) {
-                                        Column(Modifier.weight(1f).padding(top = 6.dp)) {
-                                            Text(com.bitchat.android.mosh.MuteCopy.title(moshFriend?.displayName ?: displayName), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                                            Text(com.bitchat.android.mosh.MuteCopy.NOTE, fontSize = 16.sp, color = colorScheme.onSurfaceVariant)
-                                        }
-                                        Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(colorScheme.surfaceVariant)
-                                            .clickable(role = androidx.compose.ui.semantics.Role.Button) { muting = false }
-                                            .semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(22.dp))
-                                        }
-                                    }
-                                    com.bitchat.android.mosh.MuteCopy.CHOICES.forEach { (label, length) ->
-                                        Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colorScheme.onSurface,
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(com.bitchat.android.ui.mosh.MoshShapes.Card)
-                                                .clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                                                    muting = false
-                                                    viewModel.muteChat(peerID, length?.let { System.currentTimeMillis() + it })
-                                                }
-                                                .padding(vertical = 16.dp))
-                                    }
-                                }
+                            if (muting) com.bitchat.android.ui.mosh.MuteForSheet(moshFriend?.displayName ?: displayName, { muting = false }) { until ->
+                                viewModel.muteChat(peerID, until)
                             }
                             if (clearing) {
                                 val (title, body, ok) = com.bitchat.android.mosh.ChatRemovalCopy.of(com.bitchat.android.mosh.ChatRemoval.CLEAR,

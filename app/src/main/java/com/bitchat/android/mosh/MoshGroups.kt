@@ -268,7 +268,7 @@ object MoshGroups {
                     val shown = g.messages.any { it.id == p.messageId && it.fromKeyHex == fromKey && it.kind == GroupMessage.TEXT }
                     if (_open.value == p.groupId) markSeen(p.groupId)
                     else if (wasNew && p.kind == GroupMessage.DELETE) GroupNotifier.refresh(context, g)
-                    else if (wasNew && shown && !g.muted) GroupNotifier.show(context, g, sender.name, p.text)
+                    else if (wasNew && shown && !GroupMute.isMuted(context, g)) GroupNotifier.show(context, g, sender.name, p.text)
                 }
             }
             is GroupReceipt -> store.applyReceipt(fromKey, p)
