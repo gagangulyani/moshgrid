@@ -590,7 +590,7 @@ def sc_notification_opens_find(r: Run):
         if hits:
             a.tap_bounds(hits[0], 3)
         tx = a.texts()
-        r.check(f"from {start}: opens Find on {b.name}", any(t.startswith(f"Finding {b.name}") for t in tx), tx[:6])
+        r.check(f"from {start}: opens Find on {b.name}", wait(lambda: on_arrow_page(a, b.name), 6, 1), tx[:8])
     b.hook("mosh_help", action="cancel")
     wait(lambda: not help_seen(r, a, b), 120)
 
@@ -683,30 +683,24 @@ def sc_messages_both_ways(r: Run):
     r.check("B did not crash", b.sh(f"pidof {PKG}").strip() == pid and b.crashes() == 0)
 
 def sc_meeting_point_ui(r: Run):
-    """Long-press sets a meeting point for friends; Clear asks first and clears for everyone."""
+    """Meet me here sets a meeting point at A's spot for friends; its page's Clear asks first and clears for everyone.
+    1.9: the map's hold-to-set is gone (R4); until 2.5's sheet, Meet me here asks "Meet at your spot?"."""
     a, b = r.a, r.b
     a.launch()
     a.tab("Find")
-    a.tap("Map")
-    mb = wait(lambda: [bb for t, bb, _ in a.nodes() if t.startswith("Showing a Map")], 10)
-    if not r.check("map shown", mb):
-        return
-    cx, cy = (mb[0][0] + mb[0][2]) // 2, (mb[0][1] + mb[0][3]) // 2
-    a.sh(f"input swipe {cx} {cy} {cx} {cy} 1200")
+    a.hook("mosh_me")  # a fresh, sure fix at the synthetic point, which Meet me here needs
     time.sleep(2)
-    a.tap("Name it")
-    a.type_text("Gate9")
-    time.sleep(1)
-    a.tap("Set for all friends")
+    r.check("Meet me here asks first", a.tap("Meet me here") and wait(lambda: "Meet at your spot?" in a.texts(), 6, 1), a.texts()[:12])
+    a.tap("Show them this spot")
     time.sleep(2)
-    a.tap("List")
-    time.sleep(2)
-    r.check("meeting point set", any(t.startswith("Gate9") for t in a.texts()), [t for t in a.texts()][:12])
-    r.check("friend receives it", wait(lambda: b.state_of(a).get("meeting_label") == "Gate9", 120))
+    r.check("meeting point set", wait(lambda: "Meeting point" in a.texts(), 10, 1), a.texts()[:12])
+    r.check("friend receives it", wait(lambda: b.state_of(a).get("meeting_label") == "Meeting point", 120))
+    a.tap("Meeting point")
+    r.check("its page offers Clear", wait(lambda: "Clear" in a.texts(), 6, 1), a.texts()[-8:])
     a.tap("Clear", last=True)
     r.check("Clear asks first", "Clear the meeting point?" in a.texts())
     a.tap("Keep it")
-    r.check("'Keep it' keeps it", any(t.startswith("Gate9") for t in a.texts()))
+    r.check("'Keep it' keeps it", "Clear" in a.texts() and b.state_of(a).get("meeting_label") == "Meeting point")
     a.tap("Clear", last=True)
     a.tap("Clear for everyone")
     r.check("cleared for the friend", wait(lambda: b.state_of(a).get("meeting_label") is None, 120))
@@ -1051,7 +1045,7 @@ def sc_add_friend_one_screen(r: Run):
         "Add a friend", "New group", "Message several friends")), 5, 1), p.texts()[:14])
     check("New > Add a friend", p.tap("Add a friend"), on_chats)
     p.tab("Find"); time.sleep(1.5)
-    check("Find menu", p.tap("More options") and p.tap("Add a friend", last=True), lambda tx: "Find" in tx and "New" not in tx)
+    r.check("Find has no menu (board Find)", "More options" not in p.texts(), p.texts()[:10])
     p.tab("You"); time.sleep(1)
     r.check("You opens your name and photo", p.tap("Edit name and photo") and wait(lambda: "Your name" in p.texts() and "Save" in p.texts(), 5, 1), p.texts()[:12])
     p.sh("input keyevent 4")
@@ -1614,9 +1608,11 @@ def sc_find_found(r: Run):
         if not opened:
             return
         a.hook("close_demo", name=b.name, seconds="60")
-        r.check("A's Finding page is close range", wait(lambda: f"Light up {b.name}'s phone" in a.texts(), 20, 1), a.texts()[:20])
-        r.check("A sees Found B", f"Found {b.name}" in a.texts(), a.texts()[:20])
-        a.tap(f"Light up {b.name}'s phone")
+        # 1.9 (boards FindClose, FindNext): close, "Light up B's phone"; right beside B, "Light up their phone" and "Found B".
+        r.check("A's arrow page is close range", wait(lambda: any(x in a.texts() for x in (f"Light up {b.name}'s phone", "Light up their phone")),
+                20, 1), a.texts()[:20])
+        a.tap(f"Light up {b.name}'s phone") or a.tap("Light up their phone")
+        r.check("A sees Found B right beside B", wait(lambda: f"Found {b.name}" in a.texts(), 70, 2), a.texts()[:20])
         r.check("B is asked to flash", wait(lambda: b.hook("flash_state").get("asked") is True, 90, 3))
         acc = b.hook("flash_accept", peer=a.peer_id)
         r.check("B flashes", acc.get("accepted") is True and b.hook("flash_state").get("flashing_here") is True, acc)
@@ -1684,21 +1680,48 @@ def sc_improve_sends(r: Run):
         server.wait(10)
 
 
+def find_face(a: Phone, b: Phone):
+    """B on A's Find page (1.9, no List): B's face on the compass ("B · 40 m", "B needs help"), the "B is with you" chip,
+    or B's row in the "not showing" sheet. Returns the bounds to tap, or None."""
+    ns = a.nodes()
+    hit = next((bx for t, bx, _ in ns if t.startswith(f"{b.name} · ") or t in (f"{b.name} is with you", f"{b.name} needs help")), None)
+    if hit is not None:
+        return hit
+    line = next((bx for t, bx, _ in ns if t.endswith("isn't showing") or t.endswith("aren't showing")), None)
+    if line is None:
+        return None
+    a.tap_bounds(line, 1.5)
+    # The sheet's row reads "B" (or B's name and its line merged into one node).
+    return next((bx for t, bx, _ in a.nodes() if t == b.name or (t.startswith(b.name) and "showing" not in t and t[len(b.name):][:1] in (",", "\n", " "))), None)
+
+
+def on_arrow_page(p: Phone, name: str) -> bool:
+    """The arrow page for [name] (1.9: the header is their name, not "Finding X"), in any of its states."""
+    tx = p.texts()
+    return name in tx and any(x in tx for x in ("Ring", "Message", f"Ring {name}", f"Message {name}", f"Found {name}"))
+
+
 def open_find_on(a: Phone, b: Phone, tell: bool = True) -> bool:
-    """A: Find, List, then B's row (the Finding page for B). [tell]: then "Tell B I'm coming", which is what asks B to
-    stay put (1.8.1). Both test phones can be at the same spot, where the button gives way to "look up": then by hook."""
-    a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List"); time.sleep(1.5)
-    row = next((bx for t, bx, _ in a.nodes() if t == b.name), None)
-    if row is None:
+    """A: Find, then B's face (the arrow page for B). [tell]: then "Tell B I'm coming", which is what asks B to
+    stay put (1.8.1). Both test phones can be at the same spot, where the button gives way to "look up": then by hook.
+    No fix on A shows "Finding where you are" and no faces: A gets the synthetic point by hook first."""
+    a.launch(); a.tab("Find"); time.sleep(1.5)
+    if "Finding where you are" in a.texts():
+        a.hook("mosh_me"); time.sleep(4)
+    face = wait(lambda: find_face(a, b), 12, 2)
+    if face is None:
         return False
-    a.tap_bounds(row); time.sleep(3)
+    a.tap_bounds(face); time.sleep(3)
+    if not on_arrow_page(a, b.name):
+        return False
     if tell and not (f"Tell {b.name} I'm coming" in a.texts() and a.tap(f"Tell {b.name} I'm coming")):
         a.hook("session_start", peer=b.peer_id)
     return True
 
 
 def sc_friend_battery(r: Run):
-    """1.8 (W5.4): a friend's battery from their location update shows on Find's list and on their profile; low in amber words."""
+    """1.8 (W5.4): a friend's battery from their location update shows on their arrow page (1.9; was Find's list) and on their
+    profile; low in amber words."""
     a, b = r.a, r.b
 
     def level(pct: int):
@@ -1714,8 +1737,10 @@ def sc_friend_battery(r: Run):
         b.hook("mosh_send", peer=a.peer_id, kind="location", battery="9")
         # A newer one than A already had, not an old one left by an earlier scenario.
         r.check("A has B's new location", wait(lambda: (a.state_of(b).get("location_at") or 0) > before, 60))
-        a.launch(); a.tab("Find"); time.sleep(1.5); a.tap("List")
-        r.check("Find's list shows B's low battery", wait(lambda: any("battery low, 9%" in t for t in a.texts()), 30), a.texts())
+        # 1.9 (R14): the arrow page shows it (Find's List is gone).
+        r.check("A opens B's arrow page", open_find_on(a, b, tell=False), a.texts()[:12])
+        r.check("B's arrow page shows the low battery", wait(lambda: any("battery low, 9%" in t.lower() for t in a.texts()), 30), a.texts())
+        a.sh("input keyevent 4"); time.sleep(1)
         r.check("B's profile shows the battery", open_friend_page(a, b) and wait(lambda: "Battery low, 9%" in a.texts(), 10), a.texts())
         # (A level of 0, "couldn't read it", showing nothing is a unit test.)
         a.sh("input keyevent 4"); a.sh("input keyevent 4")
@@ -1733,7 +1758,8 @@ def sc_find_stay_put(r: Run):
         r.check("looking alone tells B nothing", f"{a.name} is coming to find you" not in b.sh("dumpsys notification --noredact")
                 and not a.hook("session_state", peer=b.peer_id).get("finding"))
         a.tab("Find"); time.sleep(1.5)
-        r.check("tapping Find again leaves B's compass", "Compass" in a.texts() and f"Finding {b.name}" not in a.texts(), a.texts()[:6])
+        r.check("tapping Find again leaves B's arrow page", wait(lambda: any(t.startswith("Compass: friends around you") for t in a.texts())
+                and not on_arrow_page(a, b.name), 6, 1), a.texts()[:8])
         r.check("A tells B", open_find_on(a, b))
         r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
         b.hook("session_answer", peer=a.peer_id, stay="true")
@@ -1759,8 +1785,8 @@ def sc_find_stay_put(r: Run):
 
 def sc_find_alert_resend(r: Run):
     """1.8 (W3): A's first ask to B is lost (debug hook drops it) and A leaves the Finding page at once. B still gets
-    "A is coming to find you" from a later copy, A's page shows the alert reached B, B is alerted once, and only
-    A's "Stop finding" takes B's alert away. B's alert outlives the 2-minute ring while A searches."""
+    "A is coming to find you" from a later copy, A's page shows it reached B's phone, B is alerted once, and only
+    A's "Stop" (1.9; was "Stop finding") takes B's alert away. B's alert outlives the 2-minute ring while A searches."""
     a, b = r.a, r.b
     ask = f"{a.name} is coming to find you"
     def b_asked():
@@ -1787,9 +1813,9 @@ def sc_find_alert_resend(r: Run):
         time.sleep(max(0.0, 130 - (time.time() - asked_at)))
         r.check("B's alert is still there after 2 minutes", b_asked())
         open_find_on(a, b)
-        r.check("A's page says the alert reached B", wait(lambda: f"Alert reached {b.name}'s phone" in a.texts(), 10, 1), a.texts()[:10])
-        r.check("A taps Stop finding", a.tap("Stop finding"))
-        r.check("A's Finding page closes", wait(lambda: "Stop finding" not in a.texts(), 10, 1))
+        r.check("A's page says it reached B's phone", wait(lambda: f"{b.name}'s phone got it" in a.texts(), 10, 1), a.texts()[:10])
+        r.check("A taps Stop", a.tap("Stop"))
+        r.check("A's arrow page closes", wait(lambda: not on_arrow_page(a, b.name), 10, 1))
         r.check("Stop takes B's alert away", wait(lambda: not b_asked(), 20, 2))
         r.check("A's Finding B notification is gone", f"Finding {b.name}" not in a.sh("dumpsys notification --noredact"))
     finally:
@@ -1916,26 +1942,24 @@ def sc_find_one_ring(r: Run):
 
 
 def sc_find_ring_again(r: Run):
-    """1.8 (W3.4): on the Finding page "Ring again" shows a minute after the search started; it starts a new search
-    (new id) and B is asked again. Not offered again inside the next minute."""
+    """1.8 (W3.4): a minute after the search started, the arrow page's Ring (1.9: one Ring button in the row; it was
+    "Ring again") starts a new search (new id) and B is asked again. Inside the next minute it is a plain ring."""
     a, b = r.a, r.b
     try:
         r.check("A opens Find on B", open_find_on(a, b))
         r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
         first = a.hook("session_state", peer=b.peer_id).get("session", "")
         r.check("A has a search", bool(first))
-        r.check("no Ring again in the first minute", "Ring again" not in a.texts(), a.texts()[-8:])
+        r.check("the row has Ring while telling B", "Ring" in a.texts() and "Stop" in a.texts(), a.texts()[-8:])
         time.sleep(62)
-        r.check("Ring again shows after a minute", wait(lambda: "Ring again" in a.texts(), 10, 1), a.texts()[-8:])
-        a.tap("Ring again"); time.sleep(2)
+        r.check("A taps Ring a minute in", a.tap("Ring")); time.sleep(2)
         second = a.hook("session_state", peer=b.peer_id).get("session", "")
         r.check("it is a new search", bool(second) and second != first, (first, second))
         r.check("B is asked again, for the new search", wait(lambda: b.hook("session_state", peer=a.peer_id).get("pending_ask") == second, 90, 3),
                 b.hook("session_state", peer=a.peer_id))
-        r.check("not offered again right away", "Ring again" not in a.texts(), a.texts()[-8:])
     finally:
-        if "Stop finding" in a.texts():
-            a.tap("Stop finding"); time.sleep(2)
+        if "Stop" in a.texts():
+            a.tap("Stop"); time.sleep(2)
         else:
             a.sh("input keyevent 4"); time.sleep(2)
 
@@ -2090,11 +2114,11 @@ def sc_group_compass(r: Run):
     tx = a.texts()
     r.check("a compass opens, titled with the group", "E2Egang" in tx and any(t.endswith("on the compass") for t in tx), tx[:16])
     r.check("no member list sheet", "Only friends who added you share where they are." not in tx)
-    # On the compass the label is "B · 40 m"; listed under it, "B · not sharing" / "B · last seen ...".
-    r.check("B is on the compass or listed under it", any(t.startswith(f"{b.name} · ") for t in tx), tx[:20])
-    r.check("tapping B opens B's Finding page", a.tap(f"{b.name} · ", starts=True))
+    # On the compass the label is "B · 40 m" (or the chip "B is with you"); listed under it, "B · not sharing" / "B · last seen ...".
+    r.check("B is on the compass or listed under it", any(t.startswith(f"{b.name} · ") or t == f"{b.name} is with you" for t in tx), tx[:20])
+    r.check("tapping B opens B's arrow page", a.tap(f"{b.name} · ", starts=True) or a.tap(f"{b.name} is with you"))
     time.sleep(2)
-    r.check("Finding page for B", wait(lambda: f"Finding {b.name}" in a.texts(), 10, 2), a.texts()[:10])
+    r.check("arrow page for B", wait(lambda: on_arrow_page(a, b.name), 10, 2), a.texts()[:10])
     a.sh("input keyevent 4"); time.sleep(1.5)
     r.check("Back returns to the group compass", any(t.endswith("on the compass") for t in a.texts()), a.texts()[:10])
     a.sh("input keyevent 4"); time.sleep(1.5)
@@ -2770,18 +2794,14 @@ def sc_wifi_distance_off(r: Run):
 
 
 def sc_at_a_gig(r: Run):
-    """At a gig (W9): the switch on Find turns on continuous scanning and 20 s announces, shows its end time,
-    survives an app restart, and turns off again."""
+    """At a gig (W9): continuous scanning and 20 s announces, an end time 4 h on, survives an app restart, and off again.
+    1.9: the switch left Find (board Find); until 2.8 makes it automatic, the "power" hook turns it on and off."""
     p = r.a
     try:
         p.launch(); p.tab("Find"); time.sleep(1.5)
-        tx = p.texts()
-        r.check("switch is there, off, and says it costs battery",
-                "At a gig" in tx and any("Uses more battery" in t for t in tx), tx[:16])
-        r.check("At a gig is tapped", p.tap("At a gig", last=True))
+        r.check("no At a gig switch on Find", not any(t.startswith("At a gig") for t in p.texts()), p.texts()[:16])
+        p.hook("power", gig="on")
         time.sleep(2)
-        tx = p.texts()
-        r.check("row shows the end time", any(t.startswith("At a gig until ") for t in tx), tx[:16])
         st = p.hook("power")
         r.check("scan never pauses and announces every 20 s",
                 st.get("continuous_scan") is True and st.get("announce_ms") == 20000, st)
@@ -2796,17 +2816,14 @@ def sc_at_a_gig(r: Run):
         p.launch()
         time.sleep(3)
         r.check("still on after the app restarts", (p.hook("power").get("gig_until") or 0) == until)
-        p.launch(); p.tab("Find"); time.sleep(1.5)
-        r.check("turned off by hand", p.tap("At a gig until", last=True, starts=True))
+        p.hook("power", gig="off")
         time.sleep(2)
         st = p.hook("power")
         r.check("off: back to the normal schedule", not st.get("gig_until") and st.get("announce_ms") != 20000, st)
     finally:
         # Never leave A at a gig for the scenarios after this one.
         if p.hook("power").get("gig_until"):
-            p.launch(); p.tab("Find"); time.sleep(1.5)
-            p.tap("At a gig until", last=True, starts=True)
-        p.sh("input keyevent 4")
+            p.hook("power", gig="off")
 
 
 def sc_wake_on_contact(r: Run):
@@ -3036,7 +3053,10 @@ AREAS = [
     (("OfflineMaps", "SavedMapPairs", "OpenFreeMapHttp", "OfflineMapMath", "CitySave"), ["offline_light_map"]),
     (("FindScreen", "CloseRange", "MoshFlash", "Flash", "LabelStack", "Location", "Meeting", "FindSession", "FindResults", "MoshImprove"),
      ["friend_battery", "improve_sends", "location_sharing", "meeting_point_ui", "find_flash", "find_found", "find_stay_put", "find_one_ring", "find_alert_resend", "find_walk_direction", "notification_opens_find", "group_compass",
-      "find_ring_again"]),
+      "find_ring_again", "at_a_gig", "add_friend_one_screen"]),
+    # 1.9 Phase 2: the Find page's faces and the arrow page's buttons.
+    (("FindFaces", "FindActions"), ["find_found", "find_stay_put", "find_alert_resend", "find_ring_again", "friend_battery",
+                                    "notification_opens_find", "group_compass", "meeting_point_ui"]),
     (("nostr/", "MessageRouter", "Outbox", "Relay", "Network", "SendRule", "InternetHealth", "PathChooser", "LinkQuality"),
      ["internet_only", "fallback_to_internet", "relay_outage", "back_to_bluetooth", "no_signal_queues", "unread_counts",
       "internet_switch", "send_again_no_duplicate", "retry_after_reconnect", "internet_not_answering", "bluetooth_rejoin"]),

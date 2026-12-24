@@ -702,6 +702,8 @@ object TestHookDriver {
             // Debug only (1.8 E2E): "At a gig" state and the Bluetooth schedule it sets.
             "power" -> {
                 val pm = com.bitchat.android.mesh.PowerManager.getInstance(context.applicationContext)
+                // 1.9 Phase 2: the At a gig switch left Find; "gig" on/off stands in for it until it is automatic (2.8).
+                when (intent.getStringExtra("gig")) { "on" -> pm.startAtAGig(); "off" -> pm.stopAtAGig() }
                 val profile = pm.profile.value
                 ok("power").put("gig_until", pm.atAGigUntil.value ?: 0L)
                     .put("continuous_scan", profile.ble.continuousScan)
