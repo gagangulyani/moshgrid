@@ -175,6 +175,8 @@ internal fun FindScreen(
     val context = LocalContext.current
     val venues = remember { loadVenues(context) }
     FindOnScreen()
+    // A light asked for from the map's card stops when Find goes, as it does when the arrow page closes.
+    DisposableEffect(Unit) { onDispose { com.bitchat.android.mosh.MoshFlash.outgoing.value.keys.forEach { com.bitchat.android.mosh.MoshFlash.stopAsking(it) } } }
     val me by MoshRuntime.myLocation.collectAsState()
     val sharedLocations by MoshRuntime.store.locations.collectAsState()
     val alertsNow by MoshRuntime.store.activeHelp.collectAsState()
