@@ -52,3 +52,17 @@ A friend's Alert is answered with the same RING message. `ringId` is the Alert's
 
 Only a current friend's answer to the Alert that is on now counts. "On my way" is never taken back by a later
 "received". Phones from 1.5 to 1.8.0 ignore all three: they match no ring.
+
+## Planned (1.9.0 and 1.9.1): more ring reasons
+
+Board words: "Where are you?", "Come to me", "We're leaving", and a reason on a one-to-one ring too.
+Plan: `docs/superpowers/plans/2026-12-24-redesign-1.9.md`, task 6.6 and ruling R7.
+
+- reason codes: 4 where are you, 5 we're leaving. "Come to me" is today's 1 (regroup). Words for 2 and 3 become
+  "Check the chat" and "Go to the meeting spot".
+- **1.9.0 decodes** reasons 0..5 (today `p.reason in 0..3`, `MoshPayloads.kt:340`) and a reason with an empty groupId,
+  and shows it on the ring page. 6 and up are still rejected (fail closed). **1.9.0 sends only 0..3**: "Where are you?"
+  and "We're leaving" go as a plain ring (0) plus a chat line with the words; one-to-one rings still send 0.
+- **1.9.1 sends** 4, 5 and one-to-one reasons. 1.8 phones drop a ring with reason 4 or 5 (fail closed); how 1.9.1 tells a
+  1.9 phone from a 1.8 one (or keeps the 1.9.0 fallback for everyone) is decided in 1.9.1's plan, not yet designed.
+- Golden vectors: `RingTest` adds reason 4, reason 5 and a one-to-one reason; reason 6 is rejected.
