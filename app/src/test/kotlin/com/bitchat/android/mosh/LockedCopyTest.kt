@@ -23,5 +23,6 @@ class LockedCopyTest {
         assertEquals("64 m away · heard 7 min ago", HelpCopy.inHelp("Priya", false, "64 m", false, 7, "").sub)
         assertEquals("No place came with it", HelpCopy.inHelp("Priya", false, null, true, 0, "").sub)
         assertNull(HelpCopy.inHelp("Priya", false, null, false, 0, " ").note)
+        assertEquals("Look for: DJ booth", HelpCopy.inHelp("Priya", false, null, false, 0, "DJ booth").note)
     }
 }

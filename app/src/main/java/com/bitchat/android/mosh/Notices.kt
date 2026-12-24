@@ -116,7 +116,7 @@ object Notices {
     /** A friend's Help in one line (boards ChatsHelp, HelpTwo): "64 m · red cap", and how old once it is 3 min. */
     fun helpLine(away: String?, noPlace: Boolean, note: String, minsAgo: Long): String? = listOfNotNull(
         if (noPlace) "No place came with it" else away,
-        note.trim().takeIf { it.isNotEmpty() }?.replaceFirstChar { it.lowercase() },
+        HelpCopy.noteWords(note),
         when { minsAgo < 3 -> null; minsAgo < 60 -> "$minsAgo min ago"; else -> "${minsAgo / 60} h ago" },
     ).joinToString(" · ").ifEmpty { null }
 

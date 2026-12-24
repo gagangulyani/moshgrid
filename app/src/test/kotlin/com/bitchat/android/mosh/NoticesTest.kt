@@ -65,6 +65,9 @@ class NoticesTest {
         assertEquals("64 m · red cap", Notices.helpLine("64 m", false, "Red cap", 0))
         assertEquals("No place came with it", Notices.helpLine(null, true, "", 1))
         assertEquals("No place came with it · by the bar · 2 h ago", Notices.helpLine(null, true, "By the bar", 120))
+        // A word in capitals keeps them.
+        assertEquals("64 m · E2E note 0", Notices.helpLine("64 m", false, "E2E note 0", 0))
+        assertEquals("64 m · DJ booth", Notices.helpLine("64 m", false, "DJ booth", 0))
     }
 
     @Test fun `a closed alert stays closed when another friend's changes`() {

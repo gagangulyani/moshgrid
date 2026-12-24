@@ -15,6 +15,10 @@ object HelpCopy {
     val STILL_NEED = "Still need help?" to "It stays on if you do nothing, and ends after 24 hours."
     const val ALREADY_ENDED = "That call for help has ended."
 
+    /** Their note inside a line: "Red cap" reads "red cap", but a word in capitals ("DJ booth", "E2E") keeps them. */
+    fun noteWords(note: String): String? = note.trim().takeIf { it.isNotEmpty() }
+        ?.let { s -> if (s.substringBefore(' ').drop(1).any { it.isUpperCase() || it.isDigit() }) s else s.replaceFirstChar { it.lowercase() } }
+
     /** A friend's Help over everything (boards InHelp, InHelpLocked): title, the line under it, and the note. */
     data class InHelp(val title: String, val sub: String?, val note: String?)
 
@@ -28,6 +32,6 @@ object HelpCopy {
         val heard = if (minsAgo < 2) null else "heard $minsAgo min ago"
         val sub = if (noPlace) "No place came with it" else listOfNotNull(away?.let { "$it away" }, heard).joinToString(" · ")
             .replaceFirstChar { it.uppercase() }.ifEmpty { null }
-        return InHelp(title, sub, note.trim().takeIf { it.isNotEmpty() }?.let { "Look for: " + it.replaceFirstChar { c -> c.lowercase() } })
+        return InHelp(title, sub, noteWords(note)?.let { "Look for: $it" })
     }
 }

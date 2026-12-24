@@ -320,7 +320,7 @@ def prepare(r: Run):
     befriend(r)
 
 
-READY_PAGE = "So friends' Alerts reach your pocket"
+READY_PAGE = "So friends' calls for help reach your pocket"
 
 
 def close_ready_page(p: Phone):
@@ -369,11 +369,11 @@ def help_seen(r: Run, receiver: Phone, sender: Phone):
 
 
 def open_help(p: Phone):
-    """Find tab, then the Help button ('Help. Alert your friends', or 'Help. Your alert to friends is on' while it is on)."""
+    """Find tab, then the Help button ('Help. Call your friends for help', or 'Help. Your call for help is on' while it is on)."""
     p.launch()
     p.tab("Find")
     time.sleep(1)
-    return p.tap("Help. Your alert to friends is on", starts=True) or p.tap("Help. Alert your friends")
+    return p.tap("Help. Your call for help is on", starts=True) or p.tap("Help. Call your friends for help")
 
 
 def open_chat(p: Phone, friend: Phone):
@@ -434,7 +434,8 @@ def sc_no_signal_queues(r: Run):
     r.check("route is QUEUED, not sent", routes.get(b.peer_id) == "QUEUED", routes)
     open_help(a)
     tx = a.texts()
-    r.check("Help screen says waiting for signal", any("Waiting for signal" in t for t in tx) and "Alert sent" not in tx,
+    r.check("Help screen says waiting for signal, not sent", any("Waiting for signal" in t for t in tx) and "Not sent yet" in tx
+            and "No answer yet" not in tx,
             [t for t in tx if "sent" in t.lower() or "Waiting" in t])
     a.tap("Close")
     time.sleep(15)
@@ -533,30 +534,31 @@ def sc_friend_phone_dies(r: Run):
 
 
 def sc_own_help_banner(r: Run):
-    """Own Alert shows on the Friends tab and on the Help button; cancelling in the UI clears it for the friend."""
+    """Own Help shows in the bell and on the Help button; cancelling in the UI clears it for the friend."""
     a, b = r.a, r.b
     a.hook("mosh_help", action="raise")
     a.launch()
     a.tab("Find")
     time.sleep(1)
     tx = a.texts()
-    r.check("Find shows 'Your alert to friends is on' on its button", any("Your alert to friends is on" in t for t in tx),
+    r.check("Find shows 'Your call for help is on' on its button", any("Your call for help is on" in t for t in tx),
             [t for t in tx if "help" in t.lower()][:4])
     a.tab("Chats")
     time.sleep(1)
     tx = a.texts()
     # The red dot on the Friends tab has words only for TalkBack, which uiautomator doesn't read: the bell says it in text.
-    r.check("the bell on Chats says my alert is on", a.tap("Notifications", starts=True)
-            and wait(lambda: "Your alert is on" in a.texts(), 10, 1), tx[:6])
+    r.check("the bell on Chats says Help is on", a.tap("Notifications", starts=True)
+            and wait(lambda: "Help is on" in a.texts(), 10, 1), tx[:6])
     a.sh("input keyevent 4")
     r.check("receiver banner names the friend", wait(lambda: (b.launch(2) or True) and any(t.startswith(f"{a.name} needs help") for t in b.texts()), 90),
             [t for t in b.texts() if "help" in t.lower()][:3])
     open_help(a)
     r.check("A's page says B's phone has it", wait(lambda: any("Reached their phone" in t for t in a.texts()), 60), a.texts()[:8])
-    a.tap("I'm OK, stop the alert")
+    r.check("A's page: Help is on, I'm OK now", "Help is on" in a.texts() and a.tap("I'm OK now"))
+    r.check("it asks first: Are you OK?", wait(lambda: "Your friends are told you are." in a.texts(), 5, 1), a.texts()[:8])
     a.tap("Yes, I'm OK")
     time.sleep(2)
-    r.check("'I'm OK, stop the alert' stops Help", a.hook("mosh_help", action="status").get("alert_id") is None)
+    r.check("'I'm OK now' stops Help", a.hook("mosh_help", action="status").get("alert_id") is None)
     r.check("receiver Help cleared", wait(lambda: not help_seen(r, b, a), 120))
 
 def sc_alert_over_ready_page(r: Run):
@@ -601,7 +603,7 @@ def sc_back_navigation(r: Run):
     open_help(a)
     a.sh("input keyevent 4")
     time.sleep(2)
-    r.check("back closes Help screen, app stays", PKG in a.top_activity() and "Alert. Hold for 3 seconds." not in a.texts())
+    r.check("back closes Help screen, app stays", PKG in a.top_activity() and "Get help. Hold for 3 seconds." not in a.texts())
     tabs = [t for t, _, _ in a.nodes() if t in ("Chats", "Find", "You", "Friends", "Socials")]
     r.check("three tabs: Chats, Find, You (no Friends, no Socials)", {"Chats", "Find", "You"} <= set(tabs)
             and "Friends" not in tabs and "Socials" not in tabs, tabs)
@@ -1446,6 +1448,9 @@ def sc_full_screen_alerts(r: Run):
         t = b.texts()
         r.check("it says who needs help", any("needs help" in x for x in t), t)
         r.check("locked: no note shown", not any("test fs1" in x for x in t), t)
+        # Lock screen rule (board InHelpLocked): the name only, no distance or direction.
+        r.check("locked: only 'Unlock to see where'", "Unlock to see where" in t and not any(" m away" in x for x in t), t)
+        r.check("locked: I'm coming, See where, Silence", all(x in t for x in ("I'm coming", "See where", "Silence")), t)
         a.hook("mosh_send", peer=b.peer_id, kind="help_cancel", token="fs1")
         r.check("the Alert screen closes when they cancel", wait(lambda: "AlertScreenActivity" not in _top_activity(b), 90, 3),
                 _top_activity(b))
@@ -2043,7 +2048,8 @@ def sc_alert_shortcut(r: Run):
     a, b = r.a, r.b
     open_chat(a, b)
     a.sh(f"am start -a com.moshgrid.action.ALERT -n {PKG}/com.bitchat.android.MainActivity"); time.sleep(3)
-    r.check("the Alert screen opens over the chat", "Alert. Hold for 3 seconds." in a.texts(), a.texts()[:10])
+    r.check("the Get help screen opens over the chat", "Get help. Hold for 3 seconds." in a.texts() and "From friends, not the police" in a.texts(),
+            a.texts()[:10])
     time.sleep(5)
     r.check("nothing was sent without the hold", not help_seen(r, b, a))
     a.tap("Back"); time.sleep(1)
@@ -2053,7 +2059,7 @@ def sc_alert_shortcut(r: Run):
 def sc_alert_hold_to_send(r: Run):
     """1.7: the Alert button through the UI. Letting go after 1 s sends nothing; holding 3 s alerts B."""
     a, b = r.a, r.b
-    label = "Alert. Hold for 3 seconds."
+    label = "Get help. Hold for 3 seconds."
 
     def hold(ms: int) -> bool:
         hits = [bb for t, bb, _ in a.nodes() if t == label]
@@ -2183,7 +2189,9 @@ def sc_help_list(r: Run):
         r.check("banner opens the list", a.tap("See all"))
         time.sleep(1.5)
         tx = a.texts()
-        r.check("list shows both notes and Find", "Look for: E2E note 0" in tx and "Look for: E2E note 1" in tx and sum(t.startswith("Find ") for t in tx) >= 2, tx[:20])
+        r.check("page title: 2 friends need help", "2 friends need help" in tx, tx[:6])
+        r.check("list shows both notes and Find", any("E2E note 0" in t for t in tx) and any("E2E note 1" in t for t in tx)
+                and sum(t == "Find" for t in tx) >= 2, tx[:20])
         a.sh("input keyevent 4")
     finally:
         a.hook("fake_help_two", clear="true")
@@ -2799,7 +2807,7 @@ def sc_turn_off_stays_off(r: Run):
             p.sh("input swipe 540 1800 540 600 300"); time.sleep(1)
             r.check("You has Turn off", p.tap("Turn off"))
         tx = p.texts()
-        r.check("asks first, in plain words", "Turn off MoshGrid?" in tx and any("won't get their messages or Alerts" in t for t in tx), tx[:12])
+        r.check("asks first, in plain words", "Turn off MoshGrid?" in tx and any("won't get their messages or calls for help" in t for t in tx), tx[:12])
         r.check("Turn off is tapped", p.tap("Turn off", last=True))
         r.check("service gone after Turn off", wait(lambda: not service_running(), 15, 1))
         r.check("no MoshGrid notification left", wait(lambda: f"pkg={PKG}" not in p.sh("dumpsys notification --noredact"), 10, 1))
@@ -3086,8 +3094,8 @@ def main():
 AREAS = [
     (("MoshRings", "Ring", "AlertScreen", "TakeOver", "MoshShell"), ["ring_over_internet", "group_ring", "full_screen_alerts",
                                                                      "ring_in_use"]),
-    (("Help", "Alert", "HelpNotifier", "shortcuts.xml"), ["alert_shortcut", "alert_over_ready_page", "alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
-                                          "no_false_alarm_after_replay", "full_screen_alerts"]),
+    (("Help", "Alert", "HelpNotifier", "shortcuts.xml", "NeedPages"), ["alert_shortcut", "alert_over_ready_page", "alert_hold_to_send", "own_help_banner", "notification_opens_find", "help_list",
+                                          "no_false_alarm_after_replay", "full_screen_alerts", "back_navigation", "no_signal_queues"]),
     (("MessageComponents", "ReplyUi", "ChatUIUtils", "MessageMarkup", "ReplyQuote", "MeshPeerListSheet", "MessageActions",
       "AnnotatedClickableText", "media/"), ["messages_both_ways", "message_long_press", "chat_formatting", "chat_long_press",
                                             "chat_page", "message_status", "unread_counts", "photo_over_internet", "voice_over_internet",
@@ -3120,7 +3128,7 @@ AREAS = [
     (("FriendBattery", "ProfilePage"), ["friend_battery"]),
     (("AtAGig", "SignalCutoff"), ["at_a_gig", "messages_both_ways", "wake_on_contact"]),
     # 1.9 Phase 2: automatic At a gig, Meet me here, a meet-up, group meet-ups.
-    (("AutoGig",), ["at_a_gig", "wake_on_contact", "wipe"]),
+    (("AutoGig", "MoshTicker"), ["at_a_gig", "wake_on_contact", "wipe"]),
     (("MeetHere", "SpotLines", "MeetAudience"), ["meeting_point_ui", "group_compass", "internet_only"]),
     (("MoshPrefs",), ["wipe"]),
     (("PreciseDistance", "WifiAwareController", "CloseRange"), ["wifi_distance_off"]),

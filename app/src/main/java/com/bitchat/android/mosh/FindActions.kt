@@ -62,7 +62,7 @@ object FindActions {
     fun headLine(s: State, note: String?, nowMs: Long): String? = when {
         // Said, not confirmed: nothing tells me their phone got it.
         s.theirHelp && s.coming -> "You told ${s.name} you're coming"
-        s.theirHelp -> "Needs help" + (note?.trim()?.takeIf { it.isNotEmpty() }?.let { " · " + it.replaceFirstChar { c -> c.lowercase() } } ?: "")
+        s.theirHelp -> "Needs help" + (note?.let(HelpCopy::noteWords)?.let { " · $it" } ?: "")
         s.ask != null -> FindSessionBook.statusLine(s.name, s.ask, nowMs)
         s.compassUnsure && !s.onMap -> "Direction isn't sure yet"
         else -> null
