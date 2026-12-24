@@ -18,12 +18,16 @@ class LockedCopyTest {
     }
 
     @Test fun `unlocked, how far and what to look for (board InHelp)`() {
-        assertEquals(HelpCopy.InHelp("Priya needs help", "64 m away", "Look for: red cap"),
+        assertEquals(HelpCopy.InHelp("Priya needs help", "64 m away", "Look for red cap"),
             HelpCopy.inHelp("Priya", false, "64 m", false, 1, "Red cap"))
         assertEquals("64 m away · heard 7 min ago", HelpCopy.inHelp("Priya", false, "64 m", false, 7, "").sub)
         assertEquals("No place came with it", HelpCopy.inHelp("Priya", false, null, true, 0, "").sub)
         assertNull(HelpCopy.inHelp("Priya", false, null, false, 0, " ").note)
-        assertEquals("Look for: DJ booth", HelpCopy.inHelp("Priya", false, null, false, 0, "DJ booth").note)
+        assertEquals("Look for DJ booth", HelpCopy.inHelp("Priya", false, null, false, 0, "DJ booth").note)
+        // Board InHelp: "64 m away, ahead of you" once a direction is known; "Look for a red cap" has no colon.
+        assertEquals("64 m away, ahead of you", HelpCopy.inHelp("Priya", false, "64 m", false, 0, "", from = "ahead of you").sub)
+        assertEquals("64 m away, ahead of you · heard 7 min ago", HelpCopy.inHelp("Priya", false, "64 m", false, 7, "", from = "ahead of you").sub)
+        assertEquals("Unlock to see where", HelpCopy.inHelp("Priya", true, "64 m", false, 0, "", from = "ahead of you").sub)
     }
 
     private fun clean(vararg lines: String?) =

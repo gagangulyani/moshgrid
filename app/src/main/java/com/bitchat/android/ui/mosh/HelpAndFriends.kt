@@ -282,9 +282,13 @@ private fun AlertOnPage(onClose: () -> Unit, onCancel: () -> Unit) {
     val first = people.firstOrNull { it.answer == com.bitchat.android.mosh.AlertAnswer.COMING }
     val away = first?.let { p -> me?.let { m -> places[p.peerID]?.takeIf { now - it.takenAtMs < com.bitchat.android.mosh.STALE_LOCATION_MS }
         ?.let { com.bitchat.android.mosh.distanceWords(com.bitchat.android.mosh.distanceM(m.lat, m.lon, it.lat, it.lon)) } } }
+    // Board HelpComing: "80 m, from your left", once the compass says where the phone points.
+    val heading by rememberHeadingState()
+    val from = if (away == null) null else first?.let { p -> me?.let { m -> places[p.peerID]?.let { t -> heading.headingDeg?.let { h ->
+        com.bitchat.android.mosh.HelpCopy.fromWords(com.bitchat.android.mosh.directionWords(com.bitchat.android.mosh.bearingDeg(m.lat, m.lon, t.lat, t.lon) - h)) } } } }
     var sentNote by remember { mutableStateOf(MoshRuntime.help.activeNote) }
     AlertOnContent(people, alertHeadline(people, first?.let { said[it.peerID] }?.let { now - it.atMs }, away, alertPlaceNow(me?.let { now - it.takenAtMs }),
-        restarting = routes.isEmpty() && MoshRuntime.mutualFriends().isNotEmpty()), sentNote,
+        restarting = routes.isEmpty() && MoshRuntime.mutualFriends().isNotEmpty(), from = from), sentNote,
         onTell = { MoshRuntime.help.raise(it); routes = MoshRuntime.help.lastRoutes; sentNote = it }, onClose = onClose, onStop = { stopping = true })
 }
 
@@ -473,7 +477,7 @@ internal fun alertPlaceNow(ageMs: Long?): String {
 }
 
 /** The big line and the one under it. [saidAgoMs] and [away]: when the first one coming said so, and how far they are. */
-internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: String?, place: String, restarting: Boolean = false): Pair<String, String> {
+internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: String?, place: String, restarting: Boolean = false, from: String? = null): Pair<String, String> {
     val coming = people.filter { it.answer == com.bitchat.android.mosh.AlertAnswer.COMING }
     return when {
         restarting -> "Sending…" to "MoshGrid is starting again. Help is still on."
@@ -482,7 +486,7 @@ internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: St
             1 -> "${coming[0].name} is coming"
             2 -> "${coming[0].name} and ${coming[1].name} are coming"
             else -> "${coming[0].name} and ${coming.size - 1} more are coming"
-        } to listOfNotNull(away?.let { "$it away" }, saidAgoMs?.let { "said so " + if (it < 60_000) "just now" else if (it < 3_600_000) "${it / 60_000} min ago" else "${it / 3_600_000} h ago" })
+        } to listOfNotNull(away?.let { a -> from?.let { "$a, $it" } ?: "$a away" }, saidAgoMs?.let { "said so " + if (it < 60_000) "just now" else if (it < 3_600_000) "${it / 60_000} min ago" else "${it / 3_600_000} h ago" })
             .joinToString(", ").replaceFirstChar { it.uppercase() } + ". " + place
         // Board HelpOn: a phone that has it is not an answer.
         people.any { it.sent || it.answer != null } -> "No answer yet" to "$place We keep trying."

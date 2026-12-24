@@ -84,7 +84,7 @@ class FindActionsTest {
 
     @Test fun `the line under the name`() {
         assertEquals("Direction isn't sure yet", FindActions.headLine(st().copy(compassUnsure = true), null, now))
-        assertEquals("Needs help · red cap", FindActions.headLine(st().copy(theirHelp = true), "Red cap", now))
+        assertEquals("Needs help · look for red cap", FindActions.headLine(st().copy(theirHelp = true), "Red cap", now))
         assertEquals("Needs help", FindActions.headLine(st().copy(theirHelp = true), null, now))
         // Board HelpGoing, without "Can't make it" (1.9.1): once I said I'm on my way, the line says so.
         assertEquals("You told Jo you're coming", FindActions.headLine(st().copy(theirHelp = true, coming = true), "Red cap", now))
@@ -117,5 +117,10 @@ class FindActionsTest {
         assertEquals(listOf("Ring", "Message", "Light up"), row(s))
         assertEquals("On the way to you", FindActions.headLine(s, null, now))
         assertEquals("I had to move", FindActions.MOVED_TEXT)
+    }
+
+    @Test fun `while Jo comes to me the arrow page says where Jo comes from (board Waiting)`() {
+        assertEquals("Coming from ahead, slightly left", FindActions.wayLine("ahead, slightly left", findingMe = true))
+        assertEquals("Ahead, slightly left", FindActions.wayLine("ahead, slightly left", findingMe = false))
     }
 }

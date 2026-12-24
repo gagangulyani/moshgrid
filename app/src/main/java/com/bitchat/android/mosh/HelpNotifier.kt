@@ -189,7 +189,7 @@ object HelpNotifier {
             .setContentText(copy.text)
             .apply {
                 if (coming) setSubText("You said you're on your way")
-                else addAction(0, "On my way", PendingIntent.getBroadcast(context, notificationId(fromPeerID),
+                else addAction(0, HelpCopy.COMING, PendingIntent.getBroadcast(context, notificationId(fromPeerID),
                     Intent(context, AlertActionReceiver::class.java).putExtra(EXTRA_PEER, fromPeerID).putExtra(EXTRA_ALERT, alert.alertId),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             }

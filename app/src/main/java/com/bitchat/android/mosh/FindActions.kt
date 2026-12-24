@@ -66,12 +66,15 @@ object FindActions {
     fun headLine(s: State, note: String?, nowMs: Long): String? = when {
         // Said, not confirmed: nothing tells me their phone got it.
         s.theirHelp && s.coming -> "You told ${s.name} you're coming"
-        s.theirHelp -> "Needs help" + (note?.let(HelpCopy::noteWords)?.let { " · $it" } ?: "")
-        s.findingMe -> CallCopy.waiting(s.name, null, null, locked = true).sub
+        s.theirHelp -> "Needs help" + (note?.let(HelpCopy::noteWords)?.let { " · look for $it" } ?: "")
+        s.findingMe -> CallCopy.waiting(s.name, null, null, locked = false).sub
         s.ask != null -> FindSessionBook.statusLine(s.name, s.ask, nowMs)
         s.compassUnsure && !s.onMap -> "Direction isn't sure yet"
         else -> null
     }
+
+    /** The arrow page's direction line; while they come to me (board Waiting) it says where they come from. */
+    fun wayLine(words: String, findingMe: Boolean): String = if (findingMe) "Coming from $words" else words.replaceFirstChar { it.uppercase() }
 
     /** Board FindOld: "12 min ago, so Sam may have moved". */
     fun staleLine(name: String, ageMs: Long): String =

@@ -1639,7 +1639,7 @@ private fun FindingView(
                             unsure -> "Move your phone in a figure 8"
                             rough && heading != null -> "Roughly ${directionWords(rel)}"
                             rough -> "Roughly to the ${compassWords(bearing)}"
-                            heading != null -> directionWords(rel).replaceFirstChar { it.uppercase() }
+                            heading != null -> com.bitchat.android.mosh.FindActions.wayLine(directionWords(rel), friend?.state?.findingMe == true)
                             else -> "To the ${compassWords(bearing)}"
                         },
                         fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),

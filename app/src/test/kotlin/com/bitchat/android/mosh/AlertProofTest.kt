@@ -105,4 +105,22 @@ class AlertProofTest {
     }
 
     private companion object { const val HERE = "Friends see where you are." }
+
+    @Test fun `someone coming says from where once a direction is known (board HelpComing)`() {
+        val p = people(mapOf("Ben" to MoshRoute.MESH), mapOf("Ben" to AlertSaid(AlertAnswer.COMING, 1)))
+        assertEquals("Ben is coming" to "80 m, from your left, said so 2 min ago. $HERE", alertHeadline(p, 120_000L, "80 m", HERE, from = "from your left"))
+        assertEquals("80 m away, said so 2 min ago. $HERE", alertHeadline(p, 120_000L, "80 m", HERE).second)
+    }
+
+    @Test fun `direction words read as where they come from`() {
+        assertEquals("from your left", com.bitchat.android.mosh.HelpCopy.fromWords("to your left"))
+        assertEquals("from ahead", com.bitchat.android.mosh.HelpCopy.fromWords("ahead"))
+        assertEquals("from behind you, to the right", com.bitchat.android.mosh.HelpCopy.fromWords("behind you, to the right"))
+        assertEquals("ahead of you", com.bitchat.android.mosh.HelpCopy.whereWords("ahead"))
+        assertEquals("to your right", com.bitchat.android.mosh.HelpCopy.whereWords("to your right"))
+    }
+
+    @Test fun `one word for going to a friend's help, in the notification and on the full screen`() {
+        assertEquals("I'm coming", com.bitchat.android.mosh.HelpCopy.COMING)
+    }
 }

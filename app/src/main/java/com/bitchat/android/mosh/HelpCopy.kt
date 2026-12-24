@@ -14,6 +14,12 @@ object HelpCopy {
     val RAN_OUT = "Help ended after 24 hours" to "Friends are told it timed out"
     val STILL_NEED = "Still need help?" to "It stays on and ends after 24 hours"
     const val ALREADY_ENDED = "That call for help has ended."
+    /** Going to a friend's help: the notification's button and the full screen's. */
+    const val COMING = "I'm coming"
+    /** [directionWords] as where someone comes from ("to your left": "from your left"). */
+    fun fromWords(words: String): String = "from " + words.removePrefix("to ")
+    /** [directionWords] after a distance ("64 m away, ahead of you"). */
+    fun whereWords(words: String): String = if (words == "ahead") "ahead of you" else words
 
     /** Their note inside a line: "Red cap" reads "red cap", but a word in capitals ("DJ booth", "E2E") keeps them. */
     fun noteWords(note: String): String? = note.trim().takeIf { it.isNotEmpty() }
@@ -24,14 +30,15 @@ object HelpCopy {
 
     /**
      * Locked: only the name (lock screen rule: no distance, direction, place or note). [away]: "64 m", null when either
-     * place is missing; [noPlace]: no place came with it; [minsAgo]: since it was last heard.
+     * place is missing; [noPlace]: no place came with it; [minsAgo]: since it was last heard; [from]: [directionWords]
+     * from where the phone points, null without a compass.
      */
-    fun inHelp(name: String, locked: Boolean, away: String?, noPlace: Boolean, minsAgo: Long, note: String): InHelp {
+    fun inHelp(name: String, locked: Boolean, away: String?, noPlace: Boolean, minsAgo: Long, note: String, from: String? = null): InHelp {
         val title = "$name needs help"
         if (locked) return InHelp(title, "Unlock to see where", null)
         val heard = if (minsAgo < 2) null else "heard $minsAgo min ago"
-        val sub = if (noPlace) "No place came with it" else listOfNotNull(away?.let { "$it away" }, heard).joinToString(" · ")
-            .replaceFirstChar { it.uppercase() }.ifEmpty { null }
-        return InHelp(title, sub, noteWords(note)?.let { "Look for: $it" })
+        val sub = if (noPlace) "No place came with it" else listOfNotNull(away?.let { a -> "$a away" + (from?.let { ", " + whereWords(it) } ?: "") }, heard)
+            .joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { null }
+        return InHelp(title, sub, noteWords(note)?.let { "Look for $it" })
     }
 }

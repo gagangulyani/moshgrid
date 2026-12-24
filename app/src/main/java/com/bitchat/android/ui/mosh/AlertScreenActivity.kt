@@ -233,7 +233,9 @@ class AlertScreenActivity : ComponentActivity() {
         val mins = (now - alert.raisedAtMs).coerceAtLeast(0) / 60_000
         // Locked: who, not the note or where (same as the lock-screen notification).
         val place = if (unknown) null else com.bitchat.android.mosh.LocationUpdate(alert.lat, alert.lon, alert.accuracyM, alert.raisedAtMs, 0)
-        val copy = com.bitchat.android.mosh.HelpCopy.inHelp(name, locked, helpAway(here, alert), unknown, mins, alert.note)
+        val from = heading.value.headingDeg?.let { h -> if (here != null && place != null)
+            com.bitchat.android.mosh.directionWords(com.bitchat.android.mosh.bearingDeg(here.lat, here.lon, place.lat, place.lon) - h) else null }
+        val copy = com.bitchat.android.mosh.HelpCopy.inHelp(name, locked, helpAway(here, alert), unknown, mins, alert.note, from)
         AskPage(copy.title, copy.sub, note = copy.note,
             picture = { if (!locked && here != null && place != null) ComingPicture(name, peer, here, place, false, heading, it, wedge = Color(0xFF5A0D12)) else AlertPicture(name, peer, it) }) {
             val seeWhere = {
@@ -242,7 +244,7 @@ class AlertScreenActivity : ComponentActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
             // Their phone says so, then Find shows the way.
-            AskButton("I'm coming", Icons.AutoMirrored.Filled.DirectionsWalk) {
+            AskButton(com.bitchat.android.mosh.HelpCopy.COMING, Icons.AutoMirrored.Filled.DirectionsWalk) {
                 com.bitchat.android.mosh.AlertProof.sayComing(this@AlertScreenActivity, peer); seeWhere()
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
