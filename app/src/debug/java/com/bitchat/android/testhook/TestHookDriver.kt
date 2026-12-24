@@ -170,7 +170,7 @@ object TestHookDriver {
                 ok("theme").put("value", pref.name)
             }
             "mosh_demo" -> moshDemo(context, intent.getStringExtra("lat")?.toDoubleOrNull() ?: 0.5, intent.getStringExtra("lon")?.toDoubleOrNull() ?: 0.25, intent.getStringExtra("help") == "true", intent.getStringExtra("meeting"),
-                intent.getStringExtra("count")?.toIntOrNull() ?: 0)
+                intent.getStringExtra("count")?.toIntOrNull() ?: 0, intent.getStringExtra("meeting_by"))
             "mosh_help" -> moshHelp(context, intent.requiredString("action"))
             // Debug only: move my synthetic position (metres north/east of the public venue point) for screen recordings.
             // Debug only: drive the demo group for screen recordings (sent, receipts, a reply).
@@ -977,7 +977,8 @@ object TestHookDriver {
      * Debug only: synthetic friends with synthetic positions around a public venue point, for
      * screenshots and UI checks without a second phone. Keys are random; names are made up.
      */
-    private fun moshDemo(context: Context, lat: Double, lon: Double, help: Boolean, meeting: String? = null, count: Int = 0): JSONObject {
+    private fun moshDemo(context: Context, lat: Double, lon: Double, help: Boolean, meeting: String? = null, count: Int = 0,
+                         meetingBy: String? = null): JSONObject {
         FavoritesPersistenceService.initialize(context)
         val identity = com.bitchat.android.identity.SecureIdentityStateManager(context)
         com.bitchat.android.mosh.MoshRuntime.init(context)
@@ -1023,9 +1024,12 @@ object TestHookDriver {
             }
         }
         com.bitchat.android.mosh.MoshRuntime.updateMyLocation(com.bitchat.android.mosh.LocationUpdate(lat, lon, 5f, now, 80))
-        // A meeting point 90 m north-west, for screenshots of Find.
-        if (meeting != null) com.bitchat.android.mosh.MoshRuntime.setMeetingPoint(com.bitchat.android.mosh.MeetingPoint(
-            "demo-meet", lat + 64.0 / 111_320.0, lon - 64.0 / (111_320.0 * Math.cos(Math.toRadians(lat))), meeting, now, "me", cleared = false))
+        // A meeting point 90 m north-west, for screenshots of Find. [meetingBy]: a demo friend set it (board FindSpot).
+        val spot = com.bitchat.android.mosh.MeetingPoint(
+            "demo-meet", lat + 64.0 / 111_320.0, lon - 64.0 / (111_320.0 * Math.cos(Math.toRadians(lat))), meeting ?: "", now, "me", cleared = false)
+        val by = meetingBy?.let { n -> com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == n }?.peerID }
+        if (meeting != null && by != null) com.bitchat.android.mosh.MoshRuntime.store.apply(by, spot.copy(pointId = "demo-meet-by", setAtMs = maxOf(now, (com.bitchat.android.mosh.MoshRuntime.store.latestMeeting?.setAtMs ?: 0L) + 1)))
+        else if (meeting != null) com.bitchat.android.mosh.MoshRuntime.setMeetingPoint(spot)
         demoGroup(now)
         com.bitchat.android.mosh.ProfilePhotos.setMine(demoPhoto(0xFFB39DDB.toInt(), 0xFF4527A0.toInt()))
         return ok("mosh_demo").put("friends", made)

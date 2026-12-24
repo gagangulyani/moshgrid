@@ -222,8 +222,9 @@ internal fun FindScreen(
     // Finding someone fills the screen; back returns to the view it was opened from.
     androidx.activity.compose.BackHandler(enabled = selected != null) { selected = null }
     if (selected == MEETING && mp != null) {
-        MeetingView(mp, friends, me, now, locationOn, turnOnLocation, helpOn, onHelp,
-            onShowOnMap = { mapPick = MEETING; view = FindView.MAP; selected = null }) { selected = null }
+        MeetingView(mp, friends, me, locations, now, locationOn, turnOnLocation, helpOn, onHelp,
+            onShowOnMap = { mapPick = MEETING; view = FindView.MAP; selected = null }, onSend = onSend,
+            onMove = { meetLabel = mp.label; pickedSpot = null; selected = null; pickingSpot = true }) { selected = null }
         return
     }
     if (target != null) {
@@ -306,7 +307,8 @@ internal fun FindScreen(
                         lightStreetOk = pins.any { com.bitchat.android.mosh.SavedMapPairs.lightCovers(saved.map { m -> m.box to m.lightReady }, it.lat, it.lon) } ||
                             (internet && !savedHere && com.bitchat.android.mosh.TakeOver.isOnline(context)),
                         onStreetMapFailed = { if (venue == null) { if (streetFailed) savedFailed = true else streetFailed = true } },
-                        onMarkerTap = { mapPick = it }, onMapTap = { mapPick = null })
+                        // Board FindMapSpot: the spot opens its page (SpotMine / FindSpot).
+                        onMarkerTap = { if (it == MEETING) selected = MEETING else mapPick = it }, onMapTap = { mapPick = null })
                     if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
                     else if (streetMap && !internet && pins.isNotEmpty() && !savedHere)
                         MapChip("This area isn't saved", Modifier.align(Alignment.TopStart).padding(12.dp))
@@ -328,10 +330,9 @@ internal fun FindScreen(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                     // You and the meeting point keep a small card; a friend gets the arrow page's buttons below the map.
-                    picked?.takeIf { it.kind == MarkerKind.ME || it.kind == MarkerKind.MEETING }?.let { m ->
+                    picked?.takeIf { it.kind == MarkerKind.ME }?.let { m ->
                         MarkerCard(m, me, null, heading, now,
-                            Modifier.align(Alignment.BottomCenter), onClose = { mapPick = null },
-                            onCompass = if (m.kind == MarkerKind.MEETING) ({ selected = MEETING }) else null, onMessage = null)
+                            Modifier.align(Alignment.BottomCenter), onClose = { mapPick = null }, onCompass = null, onMessage = null)
                     }
                     // Maps are built in for festival grounds only (downloading one would tell a server where you are).
                     // Anywhere else there is nothing to draw but dots, so the page says so (board FindMapNone).
@@ -347,14 +348,17 @@ internal fun FindScreen(
         }
         if (pickedFind != null) FindButtons(pickedFind, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         // Board Find: Map (or Compass on the map) and Meet me here, side by side. Nobody to meet yet: no Meet me here.
-        else if ((ready || view == FindView.MAP) && mapPick == null && !noMap) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        else if ((ready || view == FindView.MAP) && !noMap) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val onMap = view == FindView.MAP
             PillButton(if (onMap) "Compass" else "Map", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
                 Modifier.weight(1f), if (onMap) Icons.Outlined.Explore else Icons.Outlined.Map) {
                 view = if (onMap) FindView.AROUND else FindView.MAP
             }
-            if (audience.isNotEmpty()) PillButton("Meet me here", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary,
+            // Board FindSpotOn: with a meet-up on, "Meet-up" opens it instead.
+            if (mp != null) PillButton("Meet-up", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary,
+                Modifier.weight(1f), Icons.Outlined.PinDrop) { selected = MEETING }
+            else if (audience.isNotEmpty()) PillButton("Meet me here", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary,
                 Modifier.weight(1f), Icons.Outlined.PinDrop) { meetHere = true }
         }
     }
@@ -482,7 +486,7 @@ fun GroupCompassScreen(groupId: String, onBack: () -> Unit, onMessage: (String) 
     val split = com.bitchat.android.mosh.GroupCompass.split(g, com.bitchat.android.mosh.MoshGroups.myKeyHex(), friends, locations, now)
     val mp = meeting
     if (selected == MEETING && mp != null) {
-        MeetingView(mp, friends, me, now, locationOn, turnOnLocation, helpOn, onHelp, onShowOnMap = null) { selected = null }
+        MeetingView(mp, friends, me, locations, now, locationOn, turnOnLocation, helpOn, onHelp, onShowOnMap = null, onSend = onSend, onMove = null) { selected = null }
         return
     }
     val target = friends.firstOrNull { it.peerID == selected }
@@ -702,8 +706,10 @@ private fun CompassView(
             closeSlot = slot, closeSlots = closeIds.size, closeDirectionDeg = closeDirections[f.peerID],
             label = if (slot != null && !f.help) "${f.name} · close" else f.label, help = f.help)
     } + listOfNotNull(meeting?.let {
-        Blip(MEETING, "Meeting point", MoshColors.Acid, distanceM(my.lat, my.lon, it.lat, it.lon),
-            com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, it.lat, it.lon), stale = false, place = true, label = "Meeting point")
+        val d = distanceM(my.lat, my.lon, it.lat, it.lon)
+        // Board FindSpotOn: "Big tree · 90 m".
+        Blip(MEETING, it.label, MoshColors.Acid, d, com.bitchat.android.mosh.bearingDeg(my.lat, my.lon, it.lat, it.lon), stale = false,
+            place = true, label = com.bitchat.android.mosh.SpotLines.face(it.label.ifBlank { com.bitchat.android.mosh.MeetHere.DEFAULT_LABEL }, d))
     })
     val soft = MaterialTheme.colorScheme.onSurfaceVariant
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -926,7 +932,7 @@ private fun MapMarkerLabel(m: MapMarker, picked: Boolean, heading: androidx.comp
     val label = when (m.kind) {
         MarkerKind.ME -> "You"
         MarkerKind.HELP -> "${m.name} needs help"
-        MarkerKind.MEETING -> m.name
+        MarkerKind.MEETING -> me?.let { com.bitchat.android.mosh.SpotLines.face(m.name, distanceM(it.lat, it.lon, m.lat, m.lon)) } ?: m.name
         // Board FindMap: "Priya · 64 m", as on the compass (an old place is faded); without my place, how old theirs is.
         MarkerKind.FRIEND -> me?.let { "${m.name} · " + metres(distanceM(it.lat, it.lon, m.lat, m.lon)) }
             ?: if (m.stale) "${m.name} · ${ago(now - m.atMs)}" else m.name
@@ -1290,35 +1296,79 @@ private fun BigDistance(d: Double, approx: Boolean = false) {
     }, fontSize = size.sp, fontWeight = FontWeight.ExtraBold, lineHeight = size.sp, letterSpacing = (-2).sp, maxLines = 1, softWrap = false)
 }
 
-/** The way to the meeting point: who set it, when it ends, and, when a friend set it, taking it off my phone. */
+/**
+ * A meet-up is on (boards SpotMine, SpotEnd, FindSpot, SpotThere): the way to the spot, who set it and until when.
+ * Mine: End the meet-up (asks first), Move it, Map. A friend's: Tell Ben I'm coming (a chat line, R2), Map, Hide for me.
+ * Within [com.bitchat.android.mosh.SpotLines.HERE_M] of it: "You're here", who is with you, Done.
+ * [onSend]: a chat line to a friend (peer, text); [onMove]: the pin picker on this spot.
+ */
 @Composable
-private fun MeetingView(mp: MeetingPoint, friends: List<Friend>, me: LocationUpdate?, now: Long, locationOn: Boolean, turnOnLocation: () -> Unit,
-                        helpOn: Boolean, onHelp: (() -> Unit)?, onShowOnMap: (() -> Unit)?, onBack: () -> Unit) {
+private fun MeetingView(mp: MeetingPoint, friends: List<Friend>, me: LocationUpdate?, locations: Map<String, LocationUpdate>, now: Long,
+                        locationOn: Boolean, turnOnLocation: () -> Unit, helpOn: Boolean, onHelp: (() -> Unit)?, onShowOnMap: (() -> Unit)?,
+                        onSend: (String, String) -> Unit, onMove: (() -> Unit)?, onBack: () -> Unit) {
     val context = LocalContext.current
+    val lines = com.bitchat.android.mosh.SpotLines
     val clock = android.text.format.DateFormat.getTimeFormat(context)
+    val until = clock.format(java.util.Date(mp.setAtMs + com.bitchat.android.mosh.FriendStateStore.MEETING_MS))
     val mine = MoshRuntime.store.ownLatestMeeting?.pointId == mp.pointId
-    val setter = if (mine) "you" else friends.firstOrNull { it.peerID == mp.setBy }?.displayName ?: "a friend"
-    var clearing by remember { mutableStateOf(false) }
-    FindingView(mp.label.ifBlank { "Meeting point" }, me, LocationUpdate(mp.lat, mp.lon, 0f, mp.setAtMs, 0), now, MoshColors.Acid,
+    val setter = if (mine) null else friends.firstOrNull { it.peerID == mp.setBy }
+    var ending by remember { mutableStateOf(false) }
+    val label = mp.label.ifBlank { com.bitchat.android.mosh.MeetHere.DEFAULT_LABEL }
+    // Who is near the spot: fresh places only (an old one says nothing about now).
+    val near = friends.filter { it.status == FriendStatus.FRIEND }.mapNotNull { f ->
+        locations[f.peerID]?.takeIf { now - it.takenAtMs <= com.bitchat.android.mosh.STALE_AFTER_MS }
+            ?.let { f.displayName to distanceM(mp.lat, mp.lon, it.lat, it.lon) }
+    }
+    val cs = MaterialTheme.colorScheme
+    val here = me != null && lines.isHere(distanceM(me.lat, me.lon, mp.lat, mp.lon))
+    FindingView(label, me, LocationUpdate(mp.lat, mp.lon, 0f, mp.setAtMs, 0), now, MoshColors.Acid,
         locationOn, turnOnLocation, place = true, onMessage = null, helpOn = helpOn, onHelp = onHelp, onShowOnMap = onShowOnMap,
-        placeLine = "Set by $setter at ${clock.format(java.util.Date(mp.setAtMs))}. Ends at " +
-            "${clock.format(java.util.Date(mp.setAtMs + com.bitchat.android.mosh.FriendStateStore.MEETING_MS))}.",
-        // Mine: Clear (it was on Find's List, gone in 1.9; "End the meet-up" replaces it in 2.6). A friend's: Hide for me.
-        onRemove = if (mine) ({ clearing = true }) else ({ MoshRuntime.store.hideMeeting(); com.bitchat.android.mosh.MeetingNotifier.cancel(context); onBack() }),
-        removeLabel = if (mine) "Clear" else "Hide for me",
-        onBack = onBack)
-    if (clearing) AlertDialog(
-        onDismissRequest = { clearing = false },
-        title = { Text("Clear the meeting point?") },
-        text = { Text("It disappears for all your friends.") },
-        confirmButton = {
-            TextButton(onClick = {
-                MoshRuntime.setMeetingPoint(mp.copy(setAtMs = System.currentTimeMillis(), setBy = "me", cleared = true))
-                clearing = false; onBack()
-            }) { Text("Clear for everyone") }
+        placeHead = if (mine) lines.mine(until) else lines.setBy(setter?.displayName ?: "a friend", until),
+        hereLine = if (here) lines.there(near) else null,
+        placeButtons = { m ->
+            Column(m.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    here -> PillButton("Done", cs.primary, cs.onPrimary, Modifier.fillMaxWidth(), null, onBack)
+                    mine -> {
+                        PillButton("End the meet-up", cs.surface, cs.onSurface, Modifier.fillMaxWidth(), null) { ending = true }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (onMove != null) FindRowButton("Move it", Icons.Outlined.PinDrop, Modifier.weight(1f), onMove)
+                            if (onShowOnMap != null) FindRowButton("Map", Icons.Outlined.Map, Modifier.weight(1f), onShowOnMap)
+                        }
+                    }
+                    else -> {
+                        if (setter != null) PillButton(lines.tellLabel(setter.displayName), cs.primary, cs.onPrimary, Modifier.fillMaxWidth(),
+                            Icons.AutoMirrored.Filled.DirectionsWalk) {
+                            onSend(setter.peerID, lines.comingText(label))
+                            android.widget.Toast.makeText(context, "Told ${setter.displayName} in your chat", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (onShowOnMap != null) FindRowButton("Map", Icons.Outlined.Map, Modifier.weight(1f), onShowOnMap)
+                            FindRowButton("Hide for me", Icons.Outlined.Close, Modifier.weight(1f)) {
+                                MoshRuntime.store.hideMeeting(); com.bitchat.android.mosh.MeetingNotifier.cancel(context); onBack()
+                            }
+                        }
+                    }
+                }
+            }
         },
-        dismissButton = { TextButton(onClick = { clearing = false }) { Text("Keep it") } },
-    )
+        onBack = onBack)
+    if (ending) {
+        val p = MoshRuntime.prefs
+        val gets = com.bitchat.android.mosh.MeetAudience.recipients(p.meetAudience, MoshRuntime.mutualFriends().map { it.peerID }, p.pausedFriends)
+        AlertDialog(
+            onDismissRequest = { ending = false },
+            title = { Text("End the meet-up?") },
+            text = { Text(lines.endBody(gets.mapNotNull { id -> friends.firstOrNull { it.peerID == id }?.displayName })) },
+            confirmButton = {
+                TextButton(onClick = {
+                    MoshRuntime.setMeetingPoint(mp.copy(setAtMs = System.currentTimeMillis(), setBy = "me", cleared = true))
+                    ending = false; onBack()
+                }) { Text("End it") }
+            },
+            dismissButton = { TextButton(onClick = { ending = false }) { Text("Keep it") } },
+        )
+    }
 }
 
 /** One friend's [FindActions] state and what each button does, shared by the arrow page and the map's card. */
@@ -1459,11 +1509,12 @@ private fun FindingView(
     onSend: ((String) -> Unit)? = null,
     /** "Meet me here", offered once they said they can't wait. */
     onMeet: (() -> Unit)? = null,
-    /** Meeting point: who set it and when it ends. */
-    placeLine: String? = null,
-    /** Meeting point: Clear mine, or take a friend's off my phone. */
-    onRemove: (() -> Unit)? = null,
-    removeLabel: String = "Hide for me",
+    /** Meet-up: who set it and until when, under its name. */
+    placeHead: String? = null,
+    /** Meet-up: within reach of the spot, who is with you (board SpotThere); null while on the way. */
+    hereLine: String? = null,
+    /** Meet-up: its buttons (End the meet-up, Move it, Map; or Tell Ben I'm coming, Map, Hide for me; or Done). */
+    placeButtons: (@Composable (Modifier) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val compass = rememberHeading()
@@ -1524,17 +1575,13 @@ private fun FindingView(
         !(closeRange && peerID != null) && locationOn && target != null && me != null
     val buttons: @Composable (Modifier) -> Unit = { m ->
         if (friend != null) FindButtons(friend, m)
-        else if (onShowOnMap != null || onRemove != null) Row(m.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val low = MaterialTheme.colorScheme.surface; val lowInk = MaterialTheme.colorScheme.onSurface
-            if (onShowOnMap != null) PillButton("Map", low, lowInk, Modifier.weight(1f), Icons.Outlined.Map, onShowOnMap)
-            if (onRemove != null) PillButton(removeLabel, low, lowInk, Modifier.weight(1f), null, onRemove)
-        }
+        else placeButtons?.invoke(m)
     }
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalContentColor provides if (flood) onFriendColour(color) else androidx.compose.material3.LocalContentColor.current,
     ) {
     Column(Modifier.fillMaxSize().background(if (flood) color else MaterialTheme.colorScheme.background)) {
-        FindHeader(title, if (place) null else peerID, friend?.let { com.bitchat.android.mosh.FindActions.headLine(it.state, it.note, now) },
+        FindHeader(title, if (place) null else peerID, if (place) placeHead else friend?.let { com.bitchat.android.mosh.FindActions.headLine(it.state, it.note, now) },
             helpOn, onHelp, flood, onBack)
         when {
             closeRange && peerID != null -> CloseRangePanel(peerID, name, color, compass, signal, flood, onFound = { found = true; onBack() },
@@ -1551,6 +1598,15 @@ private fun FindingView(
                 Text("It shows here as soon as $name's phone is reached.", fontSize = 16.sp, color = soft, textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 8.dp, bottom = 18.dp))
                 friend?.let { FindButtons(it, stacked = true) }
+            }
+            // Board SpotThere: at the spot, no arrow, who is with you.
+            place && hereLine != null -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                StateIcon(Icons.Outlined.PinDrop, color)
+                Text("You're here", fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 48.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 18.dp))
+                Text(hereLine, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = soft, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp))
             }
             me == null -> Column(Modifier.weight(1f).fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
@@ -1588,7 +1644,6 @@ private fun FindingView(
                         },
                         fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp),
                     )
-                    if (place) Text(placeLine ?: "Set on the map", fontSize = 15.sp, color = soft, textAlign = TextAlign.Center)
                     // R14: a friend's low battery shows here (Find's list that showed it is gone).
                     if (com.bitchat.android.mosh.FriendBattery.isLow(target.batteryPct)) com.bitchat.android.mosh.FriendBattery.line(target.batteryPct)?.let {
                         Text(it, fontSize = 15.sp, color = amberText(), textAlign = TextAlign.Center)
