@@ -83,17 +83,20 @@ internal fun WaitingRequests(requests: List<com.bitchat.android.mosh.InviteReque
 
 private const val SHOWN_REQUESTS = 3
 
-/** Board 1a: every waiting request, newest first. */
+/** Board Requests: every waiting request, newest first. Its title says how many ([requestsTitle]). */
+internal fun requestsTitle(n: Int) = when (n) { 0 -> "Friend requests"; 1 -> "1 wants to be friends"; else -> "$n want to be friends" }
+
 @Composable
 fun RequestsPage(onWhatShared: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val requests by MoshInvites.requests.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Newest first. Only add back people you know.", fontSize = 15.sp, color = cs.onSurfaceVariant)
         if (requests.isEmpty()) Text("No requests right now.", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         else Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(horizontal = 14.dp, vertical = 6.dp)) {
-            requests.sortedByDescending { it.atMs }.forEach { RequestRow(it) }
+            requests.sortedByDescending { it.atMs }.forEach { androidx.compose.runtime.key(it.noiseKeyHex) { RequestRow(it) } }
         }
+        // Board Requests: the one rule, under the list.
+        Text("Friends can see where you are. Accept only people you know.", fontSize = 15.sp, color = cs.onSurfaceVariant)
         InfoLink("What does adding back share?", onWhatShared)
     }
 }
