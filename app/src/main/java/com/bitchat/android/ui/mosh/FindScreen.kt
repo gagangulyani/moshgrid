@@ -292,7 +292,8 @@ internal fun FindScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
             GroupAvatar(group.roster.name, group.id, 40.dp); Spacer(Modifier.width(12.dp))
-            Text(group.roster.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(group.roster.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         } else MoshTitle("Find") {
             if (onHelp != null) HelpButton(helpOn, Modifier.padding(end = 4.dp), onClick = onHelp)
