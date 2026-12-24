@@ -261,15 +261,14 @@ object MoshFindSession {
     }
 
     private fun notifyAsk(context: Context, from: String, calm: Boolean = false) {
-        val name = nameOf(from)
+        val copy = NoteCopy.coming(nameOf(from))
         val id = askId(from)
         // My own Alert is on (a friend's older MoshGrid still asks): show it, don't ring.
         val loud = !calm && MoshRuntime.help.activeAlertId == null && !book.askQuietly(from) && MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
         val n = NotificationCompat.Builder(context, if (loud) ensureCallChannel(context) else ensureChannel(context))
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("$name is coming to find you")
-            .setContentText("Stay where you are? $name gets your location every few seconds until they find you.")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("Stay where you are? $name gets your location every few seconds until they find you, for 15 minutes at most."))
+            .setContentTitle(copy.title)
+            .setContentText(copy.text)
             .setPriority(if (loud) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setCategory(if (loud) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(if (loud) TakeOver.pending(context, TakeOver.KIND_SEEK, from, id, book.pendingAsk(from)) else openFind(context, from, id))
@@ -277,9 +276,11 @@ object MoshFindSession {
             .setOnlyAlertOnce(calm)
             .setSilent(MoshRuntime.help.activeAlertId != null)
             .setTimeoutAfter((book.askUntil(from) - System.currentTimeMillis()).coerceAtLeast(1L))
-            .addAction(NotificationCompat.Action(0, "Stay here", action(context, from, ACTION_STAY, id, book.pendingAsk(from))))
-            .addAction(NotificationCompat.Action(0, "Not now", action(context, from, ACTION_NOT_NOW, id + 1, book.pendingAsk(from))))
+            // Board Shade: one "Answer", which opens the ask's page (InComing) with Stay here / Not now on it.
+            .addAction(NotificationCompat.Action(0, "Answer", TakeOver.pending(context, TakeOver.KIND_SEEK, from, id, book.pendingAsk(from))))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(context, if (loud) CALL_CHANNEL_ID else CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(copy.publicTitle).build())
             // Its own group per friend: Android 15+ bundles ungrouped ones and then doesn't take the screen (TakeOver).
             .setGroup(TakeOver.GROUP_SEEK + from)
             .apply { if (loud) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_SEEK, from, id, book.pendingAsk(from)), true) }
@@ -291,12 +292,12 @@ object MoshFindSession {
 
     /** 1.8: "Finding Jo" while my search runs, also with the Finding page closed. Stop ends it; tapping opens Find on Jo. */
     private fun notifySeeking(context: Context, peer: String) {
-        val name = nameOf(peer)
+        val copy = NoteCopy.finding(nameOf(peer))
         val id = seekId(peer)
         val n = NotificationCompat.Builder(context, ensureFindingChannel(context))
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Finding $name")
-            .setContentText("$name is asked to stay put. Ends when you tap Stop, or in 15 minutes.")
+            .setContentTitle(copy.title)
+            .setContentText(copy.text)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -306,6 +307,8 @@ object MoshFindSession {
             .addAction(NotificationCompat.Action(0, "Stop", action(context, peer, ACTION_STOP_SEEKING, id + 1, book.mine(peer)?.sessionId)))
             .setGroup(GROUP_FINDING)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(context, FINDING_CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(copy.publicTitle).build())
             .build()
         try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "session_notify_blocked") }
     }
@@ -342,12 +345,12 @@ object MoshFindSession {
     }
 
     private fun notifyStaying(context: Context, from: String) {
-        val name = nameOf(from)
+        val copy = NoteCopy.staying(nameOf(from))
         val id = stayId(from)
         val n = NotificationCompat.Builder(context, ensureChannel(context))
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Staying put for $name")
-            .setContentText("$name gets your location every few seconds. Ends when they find you, or in 15 minutes.")
+            .setContentTitle(copy.title)
+            .setContentText(copy.text)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -355,6 +358,8 @@ object MoshFindSession {
             .setTimeoutAfter(FindSessionBook.MAX_MS)
             .addAction(NotificationCompat.Action(0, "Stop", action(context, from, ACTION_STOP, id + 1, book.staying(from))))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(copy.publicTitle).build())
             .build()
         try { NotificationManagerCompat.from(context).notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(context, "session_notify_blocked") }
     }

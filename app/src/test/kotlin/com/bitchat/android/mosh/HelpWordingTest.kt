@@ -13,7 +13,7 @@ class HelpWordingTest {
         assertEquals("Priya stopped asking for help", HelpCopy.stopped("Priya").first)
         assertEquals("Priya's call for help ended", HelpCopy.ended("Priya").first)
         assertEquals("Help ended after 24 hours", HelpCopy.RAN_OUT.first)
-        assertEquals("It stays on if you do nothing, and ends after 24 hours.", HelpCopy.STILL_NEED.second)
+        assertEquals("It stays on and ends after 24 hours", HelpCopy.STILL_NEED.second)
         assertEquals("Friends who need help", HelpCopy.CHANNEL)
         listOf(HelpCopy.stopped("Jo"), HelpCopy.ended("Jo"), HelpCopy.RAN_OUT, HelpCopy.STILL_NEED).forEach { clean(it.first); clean(it.second) }
         listOf(HelpCopy.CHANNEL, HelpCopy.CHANNEL_INFO, HelpCopy.ENDS_CHANNEL, HelpCopy.ENDS_CHANNEL_INFO, HelpCopy.ALREADY_ENDED).forEach(::clean)

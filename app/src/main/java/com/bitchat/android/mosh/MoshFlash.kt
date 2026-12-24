@@ -159,7 +159,7 @@ object MoshFlash {
      * Settings, or this friend silenced for the hour, gives a normal notification instead.
      */
     private fun notifyAsk(context: Context, from: String, f: FindFlash) {
-        val name = nameOf(from)
+        val copy = NoteCopy.flash(nameOf(from))
         val myAlertOn = MoshRuntime.help.activeAlertId != null
         val loud = !myAlertOn && MoshRuntime.prefs.letFriendsRing && !MoshRings.isSilenced(from)
         val channel = if (loud) ensureCallChannel(context) else ensureQuietChannel(context)
@@ -174,8 +174,8 @@ object MoshFlash {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("$name is nearby, looking for you")
-            .setContentText("Light up your screen so $name can spot you.")
+            .setContentTitle(copy.title)
+            .setContentText(copy.text)
             .setColor(0xFF000000.toInt() or f.color)
             .setPriority(if (loud) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setCategory(if (loud) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
@@ -187,6 +187,8 @@ object MoshFlash {
             .addAction(NotificationCompat.Action(0, "Light up my screen", flash))
             .addAction(NotificationCompat.Action(0, "Not now", notNow))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(copy.publicTitle).build())
             // The prompt screen asks first: a full-screen intent must never light the phone up by itself.
             .apply { if (loud) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_FLASH, from, id), true) }
             .build()

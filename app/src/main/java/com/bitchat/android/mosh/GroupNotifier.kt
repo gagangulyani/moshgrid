@@ -35,16 +35,19 @@ object GroupNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val unread = g.unread
+            val copy = NoteCopy.group(g.roster.name, from, MessageMarkup.preview(text), unread)
             val n = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(g.roster.name)
-                .setContentText(MessageMarkup.preview(text).let { t -> if (unread > 1) "$from: $t ($unread new)" else "$from: $t" })
+                .setContentTitle(copy.title)
+                .setContentText(copy.text)
+                // A chat message keeps its whole text when opened in the shade (R12).
+                .setStyle(NotificationCompat.BigTextStyle().bigText(MessageMarkup.preview(text).let { t -> if (unread > 1) "$from: $t ($unread new)" else "$from: $t" }))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .setSilent(quiet)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle("New group message").build())
+                    .setContentTitle(copy.publicTitle).build())
                 .build()
             NotificationManagerCompat.from(context).notify(id(g.id), n)
         }.onFailure { MoshMonitor.failed("notify_failed", it) }

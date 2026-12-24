@@ -104,15 +104,19 @@ object MeetingNotifier {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val name = MoshRuntime.friends.displayName(from) ?: "A friend"
+            val away = MoshRuntime.myLocation.value?.let { distanceWords(distanceM(it.lat, it.lon, p.lat, p.lon)) }
+            val copy = NoteCopy.meet(name, p.label, away)
             val n = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("$name set a place to meet")
-                .setContentText(if (p.label.isBlank()) "Tap for the way there." else "${p.label}. Tap for the way there.")
+                .setContentTitle(copy.title)
+                .setContentText(copy.text)
                 .setContentIntent(open).setAutoCancel(true).setSilent(true)
+                // Board Shade: "See where" opens Find on the spot, like a tap. ("Coming" needs a new receiver: not in 1.9.0.)
+                .addAction(0, "See where", open)
                 .setTimeoutAfter((p.setAtMs + FriendStateStore.MEETING_MS - now).coerceAtLeast(1_000))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle("A friend set a place to meet").build())
+                    .setContentTitle(copy.publicTitle).build())
                 .build()
             try { NotificationManagerCompat.from(context).notify(ID, n) } catch (_: SecurityException) { }
         }.onFailure { MoshMonitor.failed("notify_failed", it) }
