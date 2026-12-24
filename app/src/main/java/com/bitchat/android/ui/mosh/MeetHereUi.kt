@@ -57,31 +57,26 @@ internal fun MeetHereSheet(
     com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val sure = picked || spot == MeetHere.Spot.GOOD
+            val head = MeetHere.head(spot, locationOn, picked)
             Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(when {
-                        picked -> "What's it near?"
-                        !locationOn -> "Your location is off"
-                        sure -> "Where are you?"
-                        else -> "Not sure where you are yet"
-                    }, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
-                    Text(when {
-                        sure -> "Friends get the way to this spot."
-                        !locationOn -> "Turn it on, or pick the spot yourself."
-                        else -> "A wrong spot is worse than none. Wait a moment, or pick the spot yourself."
-                    }, fontSize = 15.sp, color = cs.onSurfaceVariant)
+                    Text(head.title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
+                    Text(head.line, fontSize = 15.sp, color = cs.onSurfaceVariant)
                 }
                 Box(Modifier.size(48.dp).clip(CircleShape).background(cs.surfaceVariant).clickable(role = Role.Button, onClick = onDismiss)
                     .semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(22.dp))
                 }
             }
-            if (!sure) {
+            if (head.wait.isNotEmpty()) {
                 // Board MeetWait.
-                PillButton("Pick it on the map", cs.primary, cs.onPrimary, Modifier.fillMaxWidth(), Icons.Outlined.Map, onPickOnMap)
-                if (locationOn) PillButton("Try again", cs.surfaceVariant, cs.onSurface, Modifier.fillMaxWidth(), null, onTryAgain)
-                else PillButton("Turn on location", cs.surfaceVariant, cs.onSurface, Modifier.fillMaxWidth(), Icons.Outlined.PinDrop, onTurnOnLocation)
+                head.wait.forEach { d ->
+                    when (d) {
+                        MeetHere.Do.PICK_ON_MAP -> PillButton("Pick it on the map", cs.primary, cs.onPrimary, Modifier.fillMaxWidth(), Icons.Outlined.Map, onPickOnMap)
+                        MeetHere.Do.TRY_AGAIN -> PillButton("Try again", cs.surfaceVariant, cs.onSurface, Modifier.fillMaxWidth(), null, onTryAgain)
+                        MeetHere.Do.TURN_ON_LOCATION -> PillButton("Turn on location", cs.surfaceVariant, cs.onSurface, Modifier.fillMaxWidth(), Icons.Outlined.PinDrop, onTurnOnLocation)
+                    }
+                }
                 return@Column
             }
             if (picked) Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surfaceVariant).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),

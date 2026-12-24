@@ -59,3 +59,31 @@ class MeetHereTest {
         assertFalse(MeetingNotifier.tells(p.copy(cleared = true), 1_000, null))
     }
 }
+
+/** Board MeetWait: no spot good enough to send yet, so the sheet only offers ways to get one. */
+class MeetWaitTest {
+    private val wait = listOf(MeetHere.Do.PICK_ON_MAP, MeetHere.Do.TRY_AGAIN)
+
+    @Test fun `an old or missing or rough fix waits, with Pick it on the map and Try again`() {
+        listOf(MeetHere.Spot.OLD, MeetHere.Spot.NONE, MeetHere.Spot.ROUGH).forEach { s ->
+            val h = MeetHere.head(s, locationOn = true, picked = false)
+            org.junit.Assert.assertEquals("Not sure where you are yet", h.title)
+            org.junit.Assert.assertEquals("A wrong spot is worse than none. Wait a moment, or pick the spot yourself.", h.line)
+            org.junit.Assert.assertEquals(wait, h.wait)
+        }
+    }
+
+    @Test fun `location off offers Turn on location instead of Try again`() {
+        val h = MeetHere.head(MeetHere.Spot.OLD, locationOn = false, picked = false)
+        org.junit.Assert.assertEquals("Your location is off", h.title)
+        org.junit.Assert.assertEquals("Turn it on, or pick the spot yourself.", h.line)
+        org.junit.Assert.assertEquals(listOf(MeetHere.Do.PICK_ON_MAP, MeetHere.Do.TURN_ON_LOCATION), h.wait)
+    }
+
+    @Test fun `a good fix or a picked spot sends, no waiting`() {
+        org.junit.Assert.assertEquals(MeetHere.Head("Where are you?", "Friends get the way to this spot.", emptyList()),
+            MeetHere.head(MeetHere.Spot.GOOD, true, false))
+        org.junit.Assert.assertEquals(MeetHere.Head("What's it near?", "Friends get the way to this spot.", emptyList()),
+            MeetHere.head(MeetHere.Spot.NONE, false, picked = true))
+    }
+}

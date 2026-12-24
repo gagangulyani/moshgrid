@@ -25,6 +25,21 @@ object MeetHere {
         else -> Spot.GOOD
     }
 
+    enum class Do { PICK_ON_MAP, TRY_AGAIN, TURN_ON_LOCATION }
+    /** The sheet's heading, the line under it, and, when there is no spot to send yet (board MeetWait), its buttons. */
+    data class Head(val title: String, val line: String, val wait: List<Do>)
+
+    fun head(spot: Spot, locationOn: Boolean, picked: Boolean): Head {
+        val sure = picked || spot == Spot.GOOD
+        return when {
+            sure -> Head(if (picked) "What's it near?" else if (!locationOn) "Your location is off" else "Where are you?",
+                "Friends get the way to this spot.", emptyList())
+            !locationOn -> Head("Your location is off", "Turn it on, or pick the spot yourself.", listOf(Do.PICK_ON_MAP, Do.TURN_ON_LOCATION))
+            else -> Head("Not sure where you are yet", "A wrong spot is worse than none. Wait a moment, or pick the spot yourself.",
+                listOf(Do.PICK_ON_MAP, Do.TRY_AGAIN))
+        }
+    }
+
     /** Who sees the spot, who doesn't and why, and until when (boards MeetHere, MeetGroup). */
     fun who(friends: List<String>, paused: List<String>, until: String): String =
         "${names(friends)} ${if (friends.size == 1) "sees" else "see"} this spot until $until." + when (paused.size) {
