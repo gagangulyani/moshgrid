@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PinDrop
+import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -300,6 +301,12 @@ internal fun FindScreen(
             if (onHelp != null) HelpButton(helpOn, onClick = onHelp)
         } else MoshTitle("Find") {
             if (onHelp != null) HelpButton(helpOn, Modifier.padding(end = 4.dp), onClick = onHelp)
+        }
+        // Board NearbyIn (task 6.8): a friend I asked to hear about just came into Bluetooth range.
+        if (pickedFriend == null && group == null) {
+            val nearPeer by com.bitchat.android.mosh.MoshNearby.strip.collectAsState()
+            friends.firstOrNull { it.peerID == nearPeer }?.let { f -> NearbyStrip(f.displayName, f.peerID) {
+                com.bitchat.android.mosh.MoshNearby.dismissStrip(); selected = f.peerID } }
         }
         when (view) {
             FindView.AROUND -> Box(Modifier.weight(1f)) {
@@ -1385,7 +1392,8 @@ internal fun rememberFriendFind(
         name, ask = ask, canTell = com.bitchat.android.mosh.MoshFindSession.canTell(peerID), theirHelp = alert != null,
         coming = coming, locationAgeMs = target?.let { (now - it.takenAtMs).coerceAtLeast(0) }, close = close, lightOn = lightOn,
         compassUnsure = compassUnsure, onMap = onMap,
-        canRingAgain = ask != null && com.bitchat.android.mosh.FindSessionBook.canRingAgain(ask, now))
+        canRingAgain = ask != null && com.bitchat.android.mosh.FindSessionBook.canRingAgain(ask, now),
+        findingMe = com.bitchat.android.mosh.MoshFindSession.isFindingMe(peerID))
     return FriendFind(state, alert?.note) { d ->
         val io = kotlinx.coroutines.Dispatchers.Default
         when (d) {
@@ -1409,6 +1417,11 @@ internal fun rememberFriendFind(
             com.bitchat.android.mosh.FindActions.Do.RING_AGAIN -> scope.launch(io) { com.bitchat.android.mosh.MoshFindSession.ringAgain(peerID) }
             com.bitchat.android.mosh.FindActions.Do.MEET -> onMeet?.invoke()
             com.bitchat.android.mosh.FindActions.Do.CALL_112 -> dial112(context)
+            // R9: ends the search on their phone too, and says why in the chat.
+            com.bitchat.android.mosh.FindActions.Do.MOVED -> {
+                com.bitchat.android.mosh.MoshFindSession.stopStaying(context, peerID)
+                onSend?.invoke(com.bitchat.android.mosh.FindActions.MOVED_TEXT)
+            }
         }
     }
 }
@@ -1423,6 +1436,7 @@ private fun findIcon(d: com.bitchat.android.mosh.FindActions.Do): androidx.compo
     com.bitchat.android.mosh.FindActions.Do.COMPASS -> Icons.Outlined.Explore
     com.bitchat.android.mosh.FindActions.Do.RING, com.bitchat.android.mosh.FindActions.Do.RING_AGAIN -> Icons.Outlined.NotificationsActive
     com.bitchat.android.mosh.FindActions.Do.CALL_112 -> Icons.Outlined.Phone
+    com.bitchat.android.mosh.FindActions.Do.MOVED -> null
 }
 
 /**
@@ -1436,7 +1450,8 @@ internal fun FindButtons(f: FriendFind, modifier: Modifier = Modifier, stacked: 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val main = a.main
         if (main != null) {
-            val quiet = main.action == com.bitchat.android.mosh.FindActions.Do.STOP || main.action == com.bitchat.android.mosh.FindActions.Do.LIGHT_OFF
+            val quiet = main.action == com.bitchat.android.mosh.FindActions.Do.STOP || main.action == com.bitchat.android.mosh.FindActions.Do.LIGHT_OFF ||
+                main.action == com.bitchat.android.mosh.FindActions.Do.MOVED
             PillButton(main.label, if (quiet) cs.surface else cs.primary, if (quiet) cs.onSurface else cs.onPrimary,
                 Modifier.fillMaxWidth(), findIcon(main.action)) { f.onDo(main.action) }
         }
@@ -1787,3 +1802,20 @@ internal fun nearestBlip(x: Double, y: Double, dots: List<Pair<String, Pair<Doub
 
 /** A friend's name for the meet-up sheet: from all friends, not only the ones this Find page shows. */
 private fun friendName(peerID: String): String = MoshRuntime.friends.displayName(peerID) ?: "A friend"
+
+
+/** Board NearbyIn: "Jo is nearby · Bluetooth", and Find. No distance: Bluetooth alone doesn't give one we trust. */
+@Composable
+private fun NearbyStrip(name: String, peerID: String, onFind: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(MoshShapes.Tile).background(cs.primaryContainer)
+        .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        MoshAvatar(name, peerID, 36.dp)
+        Column(Modifier.weight(1f)) {
+            Text("$name is nearby", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer)
+            Text("Bluetooth", fontSize = 13.sp, color = cs.onPrimaryContainer)
+        }
+        PillButton("Find", cs.primary, cs.onPrimary, Modifier, Icons.Outlined.NearMe, onFind)
+    }
+}

@@ -5,7 +5,7 @@ package com.bitchat.android.mosh
  * for the one thing worth doing now, then a row of smaller ones. The same rules on both, so they never disagree.
  */
 object FindActions {
-    enum class Do { TELL, STOP, MESSAGE, LIGHT, LIGHT_OFF, ASK_PLACE, ON_MY_WAY, USE_MAP, RING, RING_AGAIN, MAP, COMPASS, MEET, CALL_112 }
+    enum class Do { TELL, STOP, MESSAGE, LIGHT, LIGHT_OFF, ASK_PLACE, ON_MY_WAY, USE_MAP, RING, RING_AGAIN, MAP, COMPASS, MEET, CALL_112, MOVED }
 
     data class Button(val action: Do, val label: String)
 
@@ -30,6 +30,8 @@ object FindActions {
         val compassUnsure: Boolean = false,
         val onMap: Boolean = false,
         val canRingAgain: Boolean = false,
+        /** Board Waiting: they are coming to me and I said I'd stay put. */
+        val findingMe: Boolean = false,
     ) {
         val stale: Boolean get() = (locationAgeMs ?: 0L) > STALE_AFTER_MS
     }
@@ -46,6 +48,8 @@ object FindActions {
             // Their phone stays silent while their Help is on: no ring, no light, no stay put.
             s.theirHelp -> Actions(if (s.coming) null else Button(Do.ON_MY_WAY, "I'm on my way"),
                 listOfNotNull(Button(Do.CALL_112, "Call 112"), message, map))
+            // They are coming to me and asked me to stay put (board Waiting).
+            s.findingMe -> Actions(Button(Do.MOVED, MOVED_TEXT), listOf(Button(Do.RING, "Ring"), message, Button(Do.LIGHT, "Light up")))
             // Close by Bluetooth wins over no place or an old one: they are right around me.
             s.close -> Actions(if (s.lightOn) Button(Do.LIGHT_OFF, "Turn off the light") else Button(Do.LIGHT, "Light up $n's phone"), row)
             s.locationAgeMs == null -> Actions(Button(Do.ASK_PLACE, "Ask $n"), listOf(Button(Do.RING, "Ring $n")))
@@ -63,6 +67,7 @@ object FindActions {
         // Said, not confirmed: nothing tells me their phone got it.
         s.theirHelp && s.coming -> "You told ${s.name} you're coming"
         s.theirHelp -> "Needs help" + (note?.let(HelpCopy::noteWords)?.let { " · $it" } ?: "")
+        s.findingMe -> CallCopy.waiting(s.name, null, null, locked = true).sub
         s.ask != null -> FindSessionBook.statusLine(s.name, s.ask, nowMs)
         s.compassUnsure && !s.onMap -> "Direction isn't sure yet"
         else -> null
@@ -77,4 +82,7 @@ object FindActions {
 
     /** What "Ask Sam" and "Ask Sam for a new place" send: a normal chat message (Ruling R3, no new payload). */
     const val ASK_PLACE_TEXT = "Can you send where you are?"
+
+    /** What "I had to move" sends with ending the stay put (R9): a normal chat line. */
+    const val MOVED_TEXT = "I had to move"
 }
