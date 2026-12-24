@@ -132,6 +132,14 @@ object MoshGroups {
             g.roster.members.any { peerOf(it) == peerID } && peerID !in g.left.mapNotNull { k -> ContactIdentityResolver.bytesFromHex(k)?.let { NoisePeerIdentity.derivePeerID(it) } }
         } == true
 
+    /** How many phones a group ring would reach: everyone in [groupId] but me and those who left (board RingGroup). */
+    fun otherMembers(groupId: String): Int {
+        if (!isInitialised) return 0
+        val g = store.groups.value.firstOrNull { it.id == groupId && !it.closed } ?: return 0
+        val me = myKeyHex()
+        return g.roster.members.count { it.noiseKeyHex != me && it.noiseKeyHex !in g.left }
+    }
+
     /** Sends [p] to every member of [groupId] but me and those who left. Returns the peer IDs it went out to. */
     fun sendToMembers(groupId: String, p: MoshPayload): List<String> {
         if (!isInitialised) return emptyList()
