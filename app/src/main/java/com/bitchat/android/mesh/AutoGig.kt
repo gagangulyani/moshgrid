@@ -34,12 +34,15 @@ object AutoGig {
     data class State(val day: Long = Long.MIN_VALUE, val usedMs: Long = 0L, val on: Boolean = false,
                      val lastReasonMs: Long? = null, val lastTickMs: Long? = null)
 
-    /** One look at the reasons at [nowMs] on local [day]. A clock set back neither gives time back nor starts a new day. */
+    /**
+     * One look at the reasons at [nowMs] on local [day]. A clock set back gives no time back: a saved day later than
+     * [day] (the clock was ahead, or is set back) becomes [day] with what was used kept, so the next real day re-arms.
+     */
     fun step(s: State, nowMs: Long, day: Long, reason: Boolean, battery: Int): State {
         val ran = if (s.on && s.lastTickMs != null) (nowMs - s.lastTickMs).coerceAtLeast(0L) else 0L
         var used = s.usedMs + ran
         var d = s.day
-        if (day > d) { d = day; used = 0L }
+        if (day > d) { d = day; used = 0L } else if (day < d) d = day
         val last = if (reason) nowMs else s.lastReasonMs?.takeIf { nowMs >= it }
         val wanted = reason || (last != null && nowMs - last <= TAIL_MS)
         val on = wanted && used < BUDGET_MS && AtAGig.canStart(battery)
