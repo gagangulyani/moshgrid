@@ -34,7 +34,7 @@ class StopAlertTest {
         assertFalse(tell(nowMs = now + 4 * 60 * min))
 
     @Test fun `two short texts, back on or still off`() {
-        assertEquals("MoshGrid was stopped for 2 h" to "Friends couldn't find you. Tap to fix", StopAlert.text(StopAlert.Kind.WAS_OFF, stop))
+        assertEquals("MoshGrid was off for 2 h" to "Friends couldn't find you. Tap to fix", StopAlert.text(StopAlert.Kind.WAS_OFF, stop))
         assertEquals("MoshGrid is off" to "Friends can't find you. Tap to turn on", StopAlert.text(StopAlert.Kind.IS_OFF, stop))
     }
 

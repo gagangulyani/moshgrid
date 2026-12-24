@@ -93,4 +93,22 @@ class NoteCopyTest {
             if (Character.isLowSurrogate(c)) assertTrue("half an emoji: $t", i > 0 && Character.isHighSurrogate(t[i - 1]))
         }
     }
+
+    @Test fun `two long names keep the verb`() {
+        for ((a, b) in listOf("Maximiliana" to "Bartholomew", "Jo" to "Bartholomew-Oosterhout", "Christopher" to "Sam")) {
+            val t = NoteCopy.ring(listOf(a, b), null).title
+            assertTrue(t, t.endsWith(" are ringing"))
+            assertTrue(t, t.codePointCount(0, t.length) <= NoteCopy.TITLE_MAX)
+        }
+        assertTrue(NoteCopy.ring(listOf("Jo", "Bartholomew-Oosterhout"), null).title.startsWith("Jo and Bartho"))
+    }
+
+    @Test fun `MoshGrid was off, for every length, fits the title`() {
+        for (m in listOf(15L, 59L, 60L, 23 * 60L, 24 * 60L)) {
+            val t = NoteCopy.stopped(m).title
+            assertTrue("$m: $t", t.codePointCount(0, t.length) <= NoteCopy.TITLE_MAX)
+        }
+        assertEquals("MoshGrid was off for 59 min", NoteCopy.stopped(59).title)
+        assertEquals("MoshGrid was off for 2 h", NoteCopy.stopped(120).title)
+    }
 }

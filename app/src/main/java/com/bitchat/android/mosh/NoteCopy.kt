@@ -34,6 +34,21 @@ object NoteCopy {
         return head(n, room - 1 - end).trimEnd() + DOTS + tail(n, end).trimStart()
     }
 
+    /** [words] with two names in it, the longer one shortened first, so the words around them ("are ringing") stay whole. */
+    fun two(a: String, b: String, max: Int = TITLE_MAX, words: (String, String) -> String): String {
+        val x = a.trim().replace(Regex("\\s+"), " "); val y = b.trim().replace(Regex("\\s+"), " ")
+        val whole = words(x, y)
+        if (len(whole) <= max) return whole
+        val room = max - len(words("", ""))
+        val half = room / 2
+        val (rx, ry) = when {
+            len(x) <= half -> len(x) to room - len(x)
+            len(y) <= room - half -> room - len(y) to len(y)
+            else -> half to room - half
+        }
+        return words(name(x, rx), name(y, ry))
+    }
+
     /** [words] with [name] in it, the name shortened so the whole fits [max]. */
     fun named(name: String, max: Int = TITLE_MAX, words: (String) -> String): String {
         val whole = words(name.trim())
@@ -80,13 +95,18 @@ object NoteCopy {
     fun ring(names: List<String>, line: String?): Note {
         val title = when (names.size) {
             0, 1 -> named(names.firstOrNull() ?: "A friend") { "$it is ringing" }
-            2 -> cut("${name(names[0], 10)} and ${name(names[1], 10)} are ringing", TITLE_MAX)
+            2 -> two(names[0], names[1]) { a, b -> "$a and $b are ringing" }
             else -> named(names[0]) { "$it and ${names.size - 1} others are ringing" }
         }
         return Note(title, cut(line ?: "Tap to open the chat", TEXT_MAX), if (names.size > 1) "Friends are ringing" else "A friend is ringing")
     }
 
     // MoshGrid itself.
+    /** MoshGrid was stopped by the phone for [minutes] (as the bell's "MoshGrid was off for 2 h"). Names nobody. */
+    fun stopped(minutes: Long): Note {
+        val title = cut("MoshGrid was off for ${StopAlert.duration(minutes)}", TITLE_MAX)
+        return Note(title, "Friends couldn't find you. Tap to fix", title)
+    }
     fun service(friendsSeeing: Int, sharing: Boolean, lookingFor: List<String> = emptyList()): Note = when {
         lookingFor.isNotEmpty() -> Note(
             if (lookingFor.size == 1) named(lookingFor[0]) { "Looking for $it" } else "Looking for ${lookingFor.size} friends",

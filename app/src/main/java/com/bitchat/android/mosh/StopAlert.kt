@@ -43,7 +43,7 @@ object StopAlert {
     }
 
     fun text(kind: Kind, s: StopLog.Stop): Pair<String, String> = when (kind) {
-        Kind.WAS_OFF -> "MoshGrid was stopped for ${duration(s.minutes)}" to "Friends couldn't find you. Tap to fix"
+        Kind.WAS_OFF -> NoteCopy.stopped(s.minutes).let { it.title to it.text.orEmpty() }
         Kind.IS_OFF -> "MoshGrid is off" to "Friends can't find you. Tap to turn on"
     }
 
