@@ -147,8 +147,9 @@ fun ProfilePage(
             }
         }
 
-        if (mutual) ProfileCard {
-            Text("Remove", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+        // A friend who hasn't accepted yet can still be blocked; Cancel request above is their Remove (board ProfileWaiting).
+        if (mutual || onBlock != null) ProfileCard {
+            if (mutual) Text("Remove", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { removing = true }.padding(vertical = 14.dp))
             if (onBlock != null) Text("Block", color = cs.error, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { blocking = true }.padding(vertical = 14.dp))
