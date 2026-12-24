@@ -1295,7 +1295,8 @@ private fun MeetingView(mp: MeetingPoint, friends: List<Friend>, me: LocationUpd
         placeButtons = { m ->
             Column(m.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when {
-                    here -> PillButton("Done", cs.primary, cs.onPrimary, Modifier.fillMaxWidth(), null, onBack)
+                    // My own spot keeps End and Move it while I stand on it (Meet me here puts me there at once).
+                    here && !mine -> PillButton("Done", cs.primary, cs.onPrimary, Modifier.fillMaxWidth(), null, onBack)
                     mine -> {
                         PillButton("End the meet-up", cs.surface, cs.onSurface, Modifier.fillMaxWidth(), null) { ending = true }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
