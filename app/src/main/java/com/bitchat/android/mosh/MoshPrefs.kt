@@ -114,6 +114,11 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getLong("auto_gig_used_ms", 0L)
         set(v) = prefs.edit().putLong("auto_gig_used_ms", v).apply()
 
+    /** 1.9 Looking for (8.2): one line per friend looked for ([LookingFor.encode]); stays until Stop. */
+    var lookingFor: Set<String>
+        get() = prefs.getStringSet("looking_for", emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet("looking_for", v).apply()
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()
