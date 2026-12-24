@@ -31,7 +31,6 @@ import com.bitchat.android.mosh.dotField
 import com.bitchat.android.mosh.contains
 import com.bitchat.android.mosh.radarFraction
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +60,6 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material3.Icon
@@ -73,7 +71,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -191,7 +188,6 @@ internal fun FindScreen(
     var view by lastView
     // Who is picked on the map. Kept here, so opening the compass and going back returns to them on the map.
     var mapPick by remember { mutableStateOf<String?>(null) }
-    var longPress by remember { mutableStateOf<LatLng?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     var locationOn by remember { mutableStateOf(locationUsable(context)) }
     LaunchedEffect(Unit) {
@@ -231,8 +227,29 @@ internal fun FindScreen(
     val faces = com.bitchat.android.mosh.FindFaces.of(friends, locations, nextToYou, now, me, lastHeard, help.keys)
     // Location off, nobody yet and no fix yet fill the page with their own button: no Map / Meet me here under them.
     val ready = locationOn && (friends.isNotEmpty() || meeting != null) && me != null
+    // A friend picked on the map (board FindMapJo): their name on top and the arrow page's buttons at the bottom.
+    val markers = mapMarkers(friends, locations, me, meeting, help.filterValues { !HelpRepeater.isLocationUnknown(it) },
+        now, MEETING, ME)
+    val picked = if (view == FindView.MAP) markers.firstOrNull { it.id == mapPick } else null
+    val pickedFriend = picked?.takeIf { it.kind == MarkerKind.FRIEND || it.kind == MarkerKind.HELP }?.peerID
+        ?.let { p -> friends.firstOrNull { it.peerID == p && it.status == FriendStatus.FRIEND } }
+    val mapHeading = rememberHeadingState()
+    val pickedFind = pickedFriend?.let { f ->
+        val l = locations[f.peerID]
+        val g = if (me != null && l != null) guidance(me!!, l) else null
+        val near = g == Guidance.CloseLookAround || (g as? Guidance.Arrow)?.let { it.distanceM <= 20 } == true
+        rememberFriendFind(f.peerID, f.displayName, l, now, close = near && l != null && now - l.takenAtMs <= com.bitchat.android.mosh.STALE_AFTER_MS,
+            compassUnsure = false, onMap = true, onMessage = { onMessage(f.peerID) }, onSend = { onSend(f.peerID, it) },
+            onShowOnMap = null, onCompass = { selected = f.peerID }, onMeet = { mapPick = null; meetHere = true },
+            onStopped = { mapPick = null })
+    }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        MoshTitle("Find") {
+        if (pickedFriend != null && pickedFind != null) {
+            val l = locations[pickedFriend.peerID]
+            val way = if (me != null && l != null) com.bitchat.android.mosh.whereabouts(me!!, l, mapHeading.value.headingDeg).line else null
+            FindHeader(pickedFriend.displayName, pickedFriend.peerID,
+                com.bitchat.android.mosh.FindActions.headLine(pickedFind.state, pickedFind.note, now) ?: way, helpOn, onHelp) { mapPick = null }
+        } else MoshTitle("Find") {
             if (onHelp != null) HelpButton(helpOn, Modifier.padding(end = 4.dp), onClick = onHelp)
         }
         when (view) {
@@ -262,13 +279,9 @@ internal fun FindScreen(
                 val savedCoversView = com.bitchat.android.mosh.MapChoice.coversView(pins.map { it.lat to it.lon }, openOn, saved)
                 val streetMap = com.bitchat.android.mosh.MapChoice.streetMap(venue != null, streetFailed, internet, saved,
                     savedCoversView, savedFailed)
-                val markers = mapMarkers(friends, locations, me, meeting, help.filterValues { !HelpRepeater.isLocationUnknown(it) },
-                    now, MEETING, ME)
                 var recenter by remember { mutableIntStateOf(0) }
-                val heading = rememberHeadingState()
+                val heading = mapHeading
                 androidx.activity.compose.BackHandler(enabled = mapPick != null) { mapPick = null }
-                var about by remember { mutableStateOf(false) }
-                val picked = markers.firstOrNull { it.id == mapPick }
                 // Their pin is gone (alert over, meeting point cleared): nobody is picked any more.
                 LaunchedEffect(picked == null) { if (picked == null) mapPick = null }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -278,37 +291,18 @@ internal fun FindScreen(
                         lightStreetOk = pins.any { com.bitchat.android.mosh.SavedMapPairs.lightCovers(saved.map { m -> m.box to m.lightReady }, it.lat, it.lon) } ||
                             (internet && !savedHere && com.bitchat.android.mosh.TakeOver.isOnline(context)),
                         onStreetMapFailed = { if (venue == null) { if (streetFailed) savedFailed = true else streetFailed = true } },
-                        onLongPress = { longPress = it },
                         onMarkerTap = { mapPick = it }, onMapTap = { mapPick = null })
                     if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
                     else if (streetMap && !internet && pins.isNotEmpty() && !savedHere)
                         MapChip("This area isn't saved", Modifier.align(Alignment.TopStart).padding(12.dp))
                     Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        if (pins.isNotEmpty()) MapChip("Show everyone", Modifier, bold = true, onClick = { fitRequest++ })
-                        MapRoundButton(Icons.Filled.Info, "About this map") { about = true }
+                        if (pins.isNotEmpty()) MapChip("Show all", Modifier, bold = true, onClick = { fitRequest++ })
                     }
                     // Like other map apps: one tap centres on you and zooms in.
                     MapRoundButton(Icons.Filled.MyLocation, "Go to my location",
                         Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp), size = 52.dp) {
                         if (!locationOn) turnOnLocation() else if (me != null) recenter++
-                    }
-                    // Maps are built in for festival grounds only (downloading one would tell a server where you are).
-                    // Anywhere else there is nothing to draw but dots, so say so instead of showing a black screen.
-                    if (venue == null && !streetMap) {
-                        Column(Modifier.align(Alignment.Center).padding(24.dp).clip(MoshShapes.Card)
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)).padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("No map for this place", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            Text((if (streetFailed) "The street map couldn't load and this area isn't saved on your phone. "
-                                else "Street maps need Internet on (Network), or a map you saved. ") +
-                                "Festival grounds work offline: " + venues.joinToString { it.name } + ".",
-                                fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("Here, the dots still show where friends are around you. The compass is easier to read.",
-                                fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            FindPill("Use the compass") { view = FindView.AROUND }
-                            FindPill("Save maps for offline") { onOfflineMaps() }
-                        }
                     }
                     // The map data licences ask for visible credit, so this stays on the map.
                     Text(
@@ -318,44 +312,26 @@ internal fun FindScreen(
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
-                    picked?.let { m ->
-                        MarkerCard(m, me, when (m.kind) {
-                                MarkerKind.FRIEND -> locations[m.peerID]
-                                // With its own accuracy, so the card is as unsure as the compass would be.
-                                MarkerKind.HELP -> help[m.peerID]?.let { LocationUpdate(it.lat, it.lon, it.accuracyM, it.raisedAtMs, 0) }
-                                else -> null
-                            }, heading, now,
+                    // You and the meeting point keep a small card; a friend gets the arrow page's buttons below the map.
+                    picked?.takeIf { it.kind == MarkerKind.ME || it.kind == MarkerKind.MEETING }?.let { m ->
+                        MarkerCard(m, me, null, heading, now,
                             Modifier.align(Alignment.BottomCenter), onClose = { mapPick = null },
-                            onCompass = when (m.kind) {
-                                MarkerKind.ME -> null
-                                MarkerKind.MEETING -> ({ selected = MEETING })
-                                else -> m.peerID?.let { p -> { selected = p } }
-                            },
-                            onMessage = m.peerID?.let { p -> { onMessage(p) } })
+                            onCompass = if (m.kind == MarkerKind.MEETING) ({ selected = MEETING }) else null, onMessage = null)
                     }
+                    // Maps are built in for festival grounds only (downloading one would tell a server where you are).
+                    // Anywhere else there is nothing to draw but dots, so the page says so (board FindMapNone).
+                    if (venue == null && !streetMap) FindStateCard(Icons.Outlined.Map, MoshColors.Amber, "No map here",
+                        (if (streetFailed) "The map couldn't load and this area isn't saved." else "You're offline and this area isn't saved.") +
+                            " The compass still works.",
+                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                        primary = "Use the compass" to { view = FindView.AROUND }, primaryIcon = Icons.Outlined.Explore,
+                        secondary = "Offline maps" to onOfflineMaps, secondaryIcon = Icons.Outlined.Map)
                 }
-                if (about) AlertDialog(
-                    onDismissRequest = { about = false },
-                    title = { Text("About this map") },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Tap anyone on the map: the dashed line is the straight way to them, and the beam on your dot is the way you face.")
-                            Text("Grey means an old location: it was sent more than 10 minutes ago, so they may have moved.")
-                            Text("Press and hold the map to set a meeting point for all your friends.")
-                            Text(when {
-                                streetMap && !internet -> "This street map is saved on your phone, so it works with no signal."
-                                streetMap -> "The street map comes from OpenFreeMap. It sees your internet address and the area you look at."
-                                venue != null -> "This festival map is built in and works with no signal."
-                                else -> "No street map here. Turn on Internet (Network) or save maps for offline."
-                            }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
-                )
             }
         }
+        if (pickedFind != null) FindButtons(pickedFind, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         // Board Find: Map (or Compass on the map) and Meet me here, side by side. Nobody to meet yet: no Meet me here.
-        if ((ready || view == FindView.MAP) && mapPick == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        else if ((ready || view == FindView.MAP) && mapPick == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val onMap = view == FindView.MAP
             PillButton(if (onMap) "Compass" else "Map", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
@@ -386,34 +362,12 @@ internal fun FindScreen(
             text = { Text(when {
                 !locationOn -> "Your location is off. Turn it on, so friends are sent to the right place."
                 spot == com.bitchat.android.mosh.MeetHere.Spot.ROUGH ->
-                    "Your phone only knows roughly where you are, so friends could end up somewhere else. Step into the open, or press and hold the map where you want to meet."
-                else -> "Your phone has no fresh position. Step into the open and wait a moment, or press and hold the map where you want to meet."
+                    "Your phone only knows roughly where you are, so friends could end up somewhere else. Step into the open and try again."
+                else -> "Your phone has no fresh position. Step into the open, wait a moment and try again."
             }) },
             confirmButton = { TextButton(onClick = { meetHere = false; if (!locationOn) turnOnLocation() }) {
                 Text(if (locationOn) "OK" else "Turn on location") } },
             dismissButton = if (locationOn) null else ({ TextButton(onClick = { meetHere = false }) { Text("Cancel") } }),
-        )
-    }
-
-    longPress?.let { at ->
-        var label by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { longPress = null },
-            title = { Text("Set meeting point here?") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(whoSees)
-                OutlinedTextField(value = label, onValueChange = { label = it.take(40) }, label = { Text("Name it") },
-                    placeholder = { Text("e.g. Big tree by the bar") },
-                    supportingText = { Text("Something everyone can spot. Left blank, it's called Meeting point.") })
-            } },
-            confirmButton = {
-                TextButton(onClick = {
-                    MoshRuntime.setMeetingPoint(MeetingPoint(UUID.randomUUID().toString().take(12), at.latitude, at.longitude,
-                        label.ifBlank { "Meeting point" }, System.currentTimeMillis(), "me", cleared = false))
-                    longPress = null
-                }) { Text("Set for all friends") }
-            },
-            dismissButton = { TextButton(onClick = { longPress = null }) { Text("Cancel") } },
         )
     }
 }
@@ -908,18 +862,20 @@ private fun MapRoundButton(icon: androidx.compose.ui.graphics.vector.ImageVector
  * meeting point, a red "!" for Help. Old locations are dimmed and say how old they are.
  */
 @Composable
-private fun MapMarkerLabel(m: MapMarker, picked: Boolean, heading: androidx.compose.runtime.State<Compass>, modifier: Modifier, nameRow: Int = 0, onTap: () -> Unit, onHold: () -> Unit) {
+private fun MapMarkerLabel(m: MapMarker, picked: Boolean, heading: androidx.compose.runtime.State<Compass>, modifier: Modifier, nameRow: Int = 0,
+                           me: LocationUpdate? = null, onTap: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     val now = System.currentTimeMillis()
     val label = when (m.kind) {
         MarkerKind.ME -> "You"
         MarkerKind.HELP -> "${m.name} needs help"
         MarkerKind.MEETING -> m.name
-        MarkerKind.FRIEND -> if (m.stale) "${m.name} · ${ago(now - m.atMs)}" else m.name
+        // Board FindMap: "Priya · 64 m", as on the compass (an old place is faded); without my place, how old theirs is.
+        MarkerKind.FRIEND -> me?.let { "${m.name} · " + metres(distanceM(it.lat, it.lon, m.lat, m.lon)) }
+            ?: if (m.stale) "${m.name} · ${ago(now - m.atMs)}" else m.name
     }
     Column(modifier.width(140.dp).alpha(if (m.stale) 0.6f else 1f)
-        // Holding a pin does what holding the map does: a meeting point, here.
-        .combinedClickable(role = Role.Button, onClickLabel = "Show details", onClick = onTap, onLongClick = onHold)
+        .clickable(role = Role.Button, onClickLabel = "Show details", onClick = onTap)
         .semantics(mergeDescendants = true) { contentDescription = label + if (m.stale) ", old location" else "" },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         val ring = if (picked) Color.White else bg
@@ -1023,7 +979,7 @@ private fun buildPins(
 
 @Composable
 private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, openOn: com.bitchat.android.mosh.GeoBox?, recenter: Int,
-                     me: LocationUpdate?, heading: androidx.compose.runtime.State<Compass>, streetMap: Boolean, fromSaved: Boolean = false, onStreetMapFailed: () -> Unit, onLongPress: (LatLng) -> Unit,
+                     me: LocationUpdate?, heading: androidx.compose.runtime.State<Compass>, streetMap: Boolean, fromSaved: Boolean = false, onStreetMapFailed: () -> Unit,
                      lightStreetOk: Boolean = false,
                      onMarkerTap: (String) -> Unit, onMapTap: () -> Unit) {
     val context = LocalContext.current
@@ -1059,7 +1015,6 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isAttributionEnabled = false
             m.uiSettings.isLogoEnabled = false
-            m.addOnMapLongClickListener { onLongPress(it); true }
             m.addOnMapClickListener { onMapTap(); false }
             m.addOnCameraMoveListener { cameraTick++ }
             m.addOnCameraIdleListener { cameraTick++ }
@@ -1088,7 +1043,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
                 val mk = markers[i]
                 val (x, y) = spots[i]
                 MapMarkerLabel(mk, picked == mk.id, heading, Modifier.offset(x = x - 70.dp, y = y - 18.dp), nameRow = nameRows[i],
-                    onTap = { onMarkerTap(mk.id) }, onHold = { onLongPress(LatLng(mk.lat, mk.lon)) })
+                    me = me, onTap = { onMarkerTap(mk.id) })
             }
         }
     }
