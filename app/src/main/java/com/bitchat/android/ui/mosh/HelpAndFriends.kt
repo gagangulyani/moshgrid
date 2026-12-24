@@ -147,7 +147,7 @@ internal data class HelpProblem(val title: String, val line: String, val button:
 /** [fixAgeMs]: how old my last position is, null if there is none. [bluetooth]: why Bluetooth can't carry it, null when it can. */
 internal fun helpProblems(locationOn: Boolean, fixAgeMs: Long?, bluetooth: String?): List<HelpProblem> = listOfNotNull(
     if (locationOn) null else HelpProblem("Your location is off", fixAgeMs?.let { it.coerceAtLeast(0) / 60_000 }
-        ?.let { "Friends see where you were ${if (it < 60) "$it min" else "${it / 60} h"} ago" } ?: "Friends won't see where you are",
+        ?.let { "Friends see where you were " + if (it < 1) "just now" else if (it < 60) "$it min ago" else "${it / 60} h ago" } ?: "Friends won't see where you are",
         "Turn on", HelpProblem.Fix.LOCATION),
     bluetooth?.let { HelpProblem(it, "Only works with signal", if (it == "Bluetooth is off") "Turn on" else "Allow", HelpProblem.Fix.BLUETOOTH) },
 )
@@ -209,14 +209,18 @@ internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, problems: Lis
                 Text(who, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(names, fontSize = 16.5.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
             }
+            // A small phone or large text: no icon, so the words keep room beside the button (and the Hold stays in view).
+            val tight = tightScreen()
             if (problems.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(horizontal = 14.dp, vertical = 4.dp)) {
                 problems.forEach { p ->
-                    AlertRow(if (p.fix == HelpProblem.Fix.LOCATION) Icons.Outlined.LocationOn else Icons.Outlined.BluetoothDisabled, p.title to p.line, warn = true) {
-                        Button(onClick = { onFix(p.fix) }, modifier = Modifier.heightIn(min = 44.dp), shape = MoshShapes.Pill,
+                    val fix: @Composable (Modifier) -> Unit = { m ->
+                        Button(onClick = { onFix(p.fix) }, modifier = m.heightIn(min = 44.dp), shape = MoshShapes.Pill,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) {
                             Text(p.button, fontWeight = FontWeight.Bold)
                         }
                     }
+                    AlertRow(if (tight) null else if (p.fix == HelpProblem.Fix.LOCATION) Icons.Outlined.LocationOn else Icons.Outlined.BluetoothDisabled,
+                        p.title to p.line, warn = true) { fix(Modifier) }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -427,11 +431,11 @@ internal fun Call112() {
 
 /** An icon, a title over a line, and something to tap at the end. */
 @Composable
-private fun AlertRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text: Pair<String, String>, warn: Boolean = false, end: @Composable () -> Unit = {}) {
+private fun AlertRow(icon: androidx.compose.ui.graphics.vector.ImageVector?, text: Pair<String, String>, warn: Boolean = false, end: @Composable () -> Unit = {}) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+        if (icon != null) Box(Modifier.size(40.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(21.dp), tint = if (warn) amberText() else cs.onSurface)
         }
         Column(Modifier.weight(1f)) {

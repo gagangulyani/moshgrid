@@ -59,6 +59,7 @@ class AlertBeforePageTest {
             helpProblems(locationOn = false, fixAgeMs = null, bluetooth = "Bluetooth is off"))
         assertEquals("Friends see where you were 20 min ago", helpProblems(false, 20 * 60_000L, null).single().line)
         assertEquals("Friends see where you were 2 h ago", helpProblems(false, 125 * 60_000L, null).single().line)
+        assertEquals("Friends see where you were just now", helpProblems(false, 20_000L, null).single().line)
         assertEquals(HelpProblem("Bluetooth isn't allowed", "Only works with signal", "Allow", HelpProblem.Fix.BLUETOOTH),
             helpProblems(true, 0, "Bluetooth isn't allowed").single())
     }

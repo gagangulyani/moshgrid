@@ -1161,6 +1161,9 @@ object TestHookDriver {
         val help = com.bitchat.android.mosh.MoshRuntime.help
         when (action) {
             "raise" -> help.raise("lab")
+            // Screenshot hook (board HelpHour): as if my Help had been on for an hour.
+            "hour" -> com.bitchat.android.mosh.HelpRepeater::class.java.getDeclaredField("onForMs").apply { isAccessible = true }
+                .setLong(help, com.bitchat.android.mosh.HelpRepeater.STILL_NEED_AFTER_MS)
             "cancel" -> help.cancel()
             "status" -> Unit
             else -> return err("mosh_help", "unknown action $action")
