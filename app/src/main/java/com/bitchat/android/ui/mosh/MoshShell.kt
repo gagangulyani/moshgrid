@@ -2,7 +2,6 @@ package com.bitchat.android.ui.mosh
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.outlined.Map
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -121,7 +119,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(openCode) { PeopleRequests.take()?.let { scan -> go(if (scan) ShellRoute.Entry.SCAN_CODE else ShellRoute.Entry.ADD_FRIEND) } }
     // Friend to focus on Find, from a tapped Help notification. Cleared when Find is opened by hand.
     var findFocus by remember { mutableStateOf(openFind?.first?.takeIf { it != com.bitchat.android.mosh.HelpNotifier.OPEN_MY_ALERT }) }
-    val findView = remember { mutableStateOf(FindView.COMPASS) }
+    val findView = remember { mutableStateOf(FindView.AROUND) }
     // Bumped whenever a banner asks Find to open on someone, so Find refocuses even if already open.
     var findRequest by remember { mutableStateOf(0) }
     var findAgain by remember { mutableStateOf(0) }
@@ -269,11 +267,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                                         helpOn = ownHelpOn, onHelp = { showHelp = true },
                                         onAddFriend = addFriend,
                                         onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) },
-                                        onOfflineMaps = { page = Page.MAPS },
-                                        onMenu = listOf(
-                                            MenuEntry("Offline maps", Icons.Outlined.Map) { page = Page.MAPS },
-                                            MenuEntry("Add a friend", Icons.Outlined.PersonAdd, onClick = addFriend),
-                                        ))
+                                        onOfflineMaps = { page = Page.MAPS })
                                 }
                             }
                         }
