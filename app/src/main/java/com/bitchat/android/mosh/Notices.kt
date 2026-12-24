@@ -5,7 +5,9 @@ package com.bitchat.android.mosh
  * can't disagree. Pure, so it can be tested.
  */
 object Notices {
-    enum class Id { MY_ALERT, FRIENDS_ALERT, REQUESTS, UPDATE, NOT_ALLOWED, NOTIFICATIONS_OFF, BLUETOOTH_OFF, LOCATION_OFF, FULL_SCREEN_OFF, BACKGROUND_OFF, BATTERY, UNUSED_APP, STOPPED }
+    enum class Id { MY_ALERT, FRIENDS_ALERT, REQUESTS, UPDATE, NOT_ALLOWED, NOTIFICATIONS_OFF, BLUETOOTH_OFF, LOCATION_OFF, FULL_SCREEN_OFF, BACKGROUND_OFF, BATTERY, UNUSED_APP, STOPPED,
+        /** 1.9, only on the Notifications page ([sections]): one request, several things to fix, news, what's new. */
+        REQUEST, FIX, NEWS, WHATS_NEW }
     enum class Level { HELP, WARN, INFO }
 
     /**
@@ -45,6 +47,10 @@ object Notices {
         /** The last time MoshGrid was stopped or frozen, if any. */
         val stop: com.bitchat.android.mosh.monitor.StopLog.Stop? = null,
         val nowMs: Long = 0L,
+        /** The newest note from MoshGrid, its first line, while it is new ([newsLine]); null: none. */
+        val news: String? = null,
+        /** The version whose "What's new" hasn't been opened since the update ([Changes.whatsNew]). */
+        val whatsNew: String? = null,
     )
 
     /** Worth fixing once, nothing is broken now: in the bell and its page, never as a banner over the chats. */
@@ -74,8 +80,8 @@ object Notices {
             "Your phone's battery setting blocks it. Set it to Unrestricted, or friends' calls for help won't reach you.", Level.WARN, "Fix"))
         stopped(f)?.let(::add)
         if (f.requests.isNotEmpty()) add(Notice(Id.REQUESTS,
-            if (f.requests.size == 1) "${f.requests[0].second} wants to add you" else "${f.requests.size} friend requests",
-            f.requests.joinToString { it.second }.takeIf { f.requests.size > 1 }, Level.INFO, "View",
+            if (f.requests.size == 1) "${f.requests[0].second} wants to be friends" else "${f.requests.size} want to be friends",
+            names(f.requests.map { it.second }).takeIf { f.requests.size > 1 }, Level.INFO, "View",
             hideKeys = f.requests.map { "request:" + it.first }.toSet()))
         update(f.update)?.let(::add)
         // Only when notifications work at all: otherwise the row above says it.
@@ -84,9 +90,73 @@ object Notices {
         // "Restricted" is the bigger problem and has its own notice.
         if (f.batteryLimited && !f.backgroundOff) add(Notice(Id.BATTERY, "Battery saving can stop MoshGrid",
             "Let it keep running, so calls for help and rings reach you in your pocket.", Level.WARN, "Allow"))
-        if (f.losesPermissions) add(Notice(Id.UNUSED_APP, "Keep MoshGrid ready between gigs",
-            "Android takes permissions away from apps you don't open for months. Turn off the switch about unused apps.", Level.INFO, "Fix"))
+        if (f.losesPermissions) add(Notice(Id.UNUSED_APP, "Stay ready for the next gig", "Stop Android switching MoshGrid off", Level.INFO, "Fix"))
     }
+
+    /** The Notifications page: what needs you, and what is good to know. */
+    data class Sections(val needsYou: List<Notice>, val goodToKnow: List<Notice>) {
+        val empty get() = needsYou.isEmpty() && goodToKnow.isEmpty()
+    }
+
+    /** Board NotesEmpty. */
+    val EMPTY = "All good" to "Friends can reach you."
+
+    /** More requests than this fold into one row (board NotesMany). */
+    const val SHOWN_REQUESTS = 3
+
+    /** What the phone's settings stop, folded into one "N things to fix" row when there are two or more. */
+    private val FIXES = listOf(Id.NOTIFICATIONS_OFF, Id.NOT_ALLOWED, Id.BLUETOOTH_OFF, Id.LOCATION_OFF, Id.BACKGROUND_OFF, Id.FULL_SCREEN_OFF, Id.BATTERY)
+
+    fun fixes(f: Facts): List<Notice> = of(f).filter { it.id in FIXES }
+
+    fun sections(f: Facts): Sections {
+        val all = of(f)
+        val fixes = all.filter { it.id in FIXES }
+        val needs = buildList {
+            addAll(all.filter { it.id == Id.MY_ALERT || it.id == Id.FRIENDS_ALERT })
+            if (f.requests.size > SHOWN_REQUESTS) addAll(all.filter { it.id == Id.REQUESTS })
+            else f.requests.forEach { (key, name) -> add(Notice(Id.REQUEST, name, "Friend request", Level.INFO, "Accept", peer = key)) }
+            if (fixes.size == 1) add(fixes[0])
+            else if (fixes.size > 1) add(Notice(Id.FIX, "${fixes.size} things to fix", fixWords(fixes, f), Level.WARN, "Fix"))
+            addAll(all.filter { it.id == Id.STOPPED || (it.id == Id.UPDATE && it.level == Level.WARN) })
+        }
+        val good = buildList {
+            addAll(all.filter { it.id == Id.UPDATE && it.level != Level.WARN })
+            f.whatsNew?.let { add(Notice(Id.WHATS_NEW, "What's new in $it", "See what changed", Level.INFO, "Open")) }
+            f.news?.let { add(Notice(Id.NEWS, "News from MoshGrid", it, Level.INFO, "Open")) }
+            addAll(all.filter { it.id == Id.UNUSED_APP })
+        }
+        return Sections(needs, good)
+    }
+
+    /** "Bluetooth and battery": what each folded row is about, each word once. */
+    private fun fixWords(fixes: List<Notice>, f: Facts): String = fixes.flatMap { n ->
+        when (n.id) {
+            Id.NOTIFICATIONS_OFF -> listOf("notifications")
+            Id.NOT_ALLOWED -> listOfNotNull("Bluetooth".takeIf { !f.bluetoothAllowed }, "location".takeIf { !f.locationAllowed })
+            Id.BLUETOOTH_OFF -> listOf("Bluetooth")
+            Id.LOCATION_OFF -> listOf("location")
+            Id.FULL_SCREEN_OFF -> listOf("full screen")
+            else -> listOf("battery")
+        }
+    }.distinct().let { names(it) }.replaceFirstChar { it.uppercase() }
+
+    /** "Maya", "Maya and Ravi", "Maya, Ravi and Tess", "Maya, Ravi, Tess and 4 more". */
+    fun names(n: List<String>): String = when {
+        n.size <= 1 -> n.firstOrNull().orEmpty()
+        n.size <= 4 -> n.dropLast(1).joinToString(", ") + " and " + n.last()
+        else -> n.take(3).joinToString(", ") + " and ${n.size - 3} more"
+    }
+
+    /** When a note came (board News): "Today, 12:10", "Yesterday", "12 December". */
+    fun newsDate(atMs: Long, nowMs: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault(), locale: java.util.Locale = java.util.Locale.getDefault()): String =
+        if (DayLabels.sameDay(atMs, nowMs, zone)) "Today, " + java.text.SimpleDateFormat("HH:mm", locale).apply { timeZone = zone }.format(java.util.Date(atMs))
+        else DayLabels.label(atMs, nowMs, zone, locale)
+
+    /** A note from MoshGrid is news on this page for a week after it came. */
+    const val NEWS_MS = 7 * 24 * 3_600_000L
+    fun newsLine(text: String?, atMs: Long, nowMs: Long): String? =
+        text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.takeIf { nowMs - atMs in 0 until NEWS_MS }
 
     /** Long enough that friends will have looked for this phone. */
     const val STOP_MINUTES = 15L
@@ -127,11 +197,11 @@ object Notices {
         return when (s) {
             MoshUpdater.State.Idle -> null
             is MoshUpdater.State.Available -> n("MoshGrid ${s.update.versionName} is out", "Fixes and new things. Takes a minute.", "View", s.update)
-            is MoshUpdater.State.Downloading -> n("Downloading MoshGrid ${s.update.versionName}", "${s.percent}% · you can keep using MoshGrid", "View", s.update)
-            is MoshUpdater.State.Ready -> n("MoshGrid ${s.update.versionName} is ready", "Downloaded. Tap View to install it.", "View", s.update)
+            is MoshUpdater.State.Downloading -> n("Downloading ${s.update.versionName}", "${s.percent}% · you can keep using MoshGrid", "View", s.update)
+            is MoshUpdater.State.Ready -> n("MoshGrid ${s.update.versionName} is ready", "Installs when you're not using it", "View", s.update)
             is MoshUpdater.State.Installing -> n("Installing MoshGrid ${s.update.versionName}", "MoshGrid closes when it's done.", "View", s.update)
             is MoshUpdater.State.NeedsConfirm -> n("Finish updating MoshGrid", "Android is waiting for your OK.", "View", s.update, Level.WARN)
-            is MoshUpdater.State.Failed -> n("Update didn't finish", s.reason, "View", s.update, Level.WARN)
+            is MoshUpdater.State.Failed -> n("The update didn't install", "MoshGrid still works as before", "View", s.update, Level.WARN)
         }
     }
 }
@@ -139,7 +209,8 @@ object Notices {
 /** 1.8.1: what the Update page says in each state. [button] null: nothing to press right now. */
 object UpdateCopy {
     enum class Do { CHECK, START, START_ANYWAY, CONFIRM }
-    data class Screen(val title: String, val line: String, val button: Pair<String, Do>?)
+    /** [later]: a second button, Later, that closes the page (board UpdateFail). */
+    data class Screen(val title: String, val line: String, val button: Pair<String, Do>?, val later: Boolean = false)
 
     /** [confirms]: this Android asks the person to tap Install (older than Android 12). */
     fun of(state: MoshUpdater.State, check: MoshUpdater.Check, alertLive: Boolean, confirms: Boolean): Screen = when (state) {
@@ -148,18 +219,19 @@ object UpdateCopy {
             else "It downloads and installs by itself. MoshGrid closes for a moment; open it again after. Your friends and chats stay.",
             "Update" to Do.START)
         is MoshUpdater.State.Downloading -> Screen("Downloading ${state.update.versionName}",
-            "You can keep using MoshGrid while it downloads.", null)
-        is MoshUpdater.State.Ready -> if (alertLive) Screen("${state.update.versionName} is ready to install",
+            "${state.percent}%. You can keep using MoshGrid.", null)
+        is MoshUpdater.State.Ready -> if (alertLive) Screen("MoshGrid ${state.update.versionName} is ready",
             "Help is on, so MoshGrid is waiting. Installing closes MoshGrid for a moment, and calls for help can't arrive during that time.",
             "Install anyway" to Do.START_ANYWAY)
-        else Screen("${state.update.versionName} is ready to install", if (confirms) "Android asks you to tap Install. Your friends and chats stay." else
-            "It installs by itself after an hour without using MoshGrid. Or install it now: MoshGrid closes, then open it again.",
+        else Screen("MoshGrid ${state.update.versionName} is ready", if (confirms) "Android asks you to tap Install. Your chats and friends stay." else
+            "It installs when you're not using MoshGrid. Your chats and friends stay.",
             "Install now" to Do.START)
         is MoshUpdater.State.Installing -> Screen("Installing ${state.update.versionName}",
             "MoshGrid closes when it's done. Open it again after.", null)
         is MoshUpdater.State.NeedsConfirm -> Screen("Android needs your OK",
             "Tap Continue, then tap Update or Install on Android's screen.", "Continue" to Do.CONFIRM)
-        is MoshUpdater.State.Failed -> Screen("The update didn't finish", state.reason, "Try again" to Do.START)
+        is MoshUpdater.State.Failed -> Screen("The update didn't install", "MoshGrid still works as before. Try again when you have Wi-Fi.",
+            "Try again" to Do.START, later = true)
         MoshUpdater.State.Idle -> when (check) {
             MoshUpdater.Check.Checking -> Screen("Checking for updates", "This takes a few seconds.", null)
             MoshUpdater.Check.UpToDate -> Screen("You have the newest version", "MoshGrid also checks by itself every few hours.", "Check again" to Do.CHECK)

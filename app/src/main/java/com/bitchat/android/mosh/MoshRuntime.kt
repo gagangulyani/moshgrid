@@ -100,7 +100,7 @@ object MoshRuntime {
                 val key = com.bitchat.android.services.ContactIdentityResolver.bytesFromHex(f.noiseKeyHex)
                 if (key != null) {
                     com.bitchat.android.favorites.FavoritesPersistenceService.shared.updatePeerFavoritedUs(key, true)
-                    MoshInvites.notify(app, "${f.displayName} is your friend now", "You can find each other and call each other for help.")
+                    MoshInvites.notify(app, NoteCopy.accepted(f.displayName))
                     MoshMonitor.event(app, "friend_healed")
                 }
             }
@@ -221,6 +221,7 @@ object MoshRuntime {
             friendHeal?.wipe()
             MoshFlash.wipe()
             MoshFindSession.wipe()
+            MoshLooking.wipe()
             OfflineMaps.wipe(app)
             HelpNotifier.cancel(app, store.activeHelp.value.keys)
             // Every MoshGrid notification goes too ("is OK now", "is your friend now", requests): they show names.

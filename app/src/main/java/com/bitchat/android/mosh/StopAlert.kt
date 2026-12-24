@@ -43,8 +43,8 @@ object StopAlert {
     }
 
     fun text(kind: Kind, s: StopLog.Stop): Pair<String, String> = when (kind) {
-        Kind.WAS_OFF -> "MoshGrid was off for ${duration(s.minutes)}" to "Friends couldn't find you. Tap to fix."
-        Kind.IS_OFF -> "MoshGrid is off" to "Friends can't find you. Tap to turn it back on."
+        Kind.WAS_OFF -> "MoshGrid was stopped for ${duration(s.minutes)}" to "Friends couldn't find you. Tap to fix"
+        Kind.IS_OFF -> "MoshGrid is off" to "Friends can't find you. Tap to turn on"
     }
 
     fun duration(minutes: Long): String = if (minutes < 60) "$minutes min" else "${minutes / 60} h"
@@ -79,7 +79,9 @@ object StopAlert {
             NotificationManagerCompat.from(context).notify(ID, NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(com.bitchat.android.R.drawable.ic_notification)
                 .setContentTitle(title).setContentText(line)
-                .setContentIntent(tap).setAutoCancel(true).build())
+                .setContentIntent(tap).setAutoCancel(true)
+                // Board NearbyShade: "Fix it" opens the same rows as a tap.
+                .apply { if (kind == Kind.WAS_OFF) addAction(0, "Fix it", tap) }.build())
             prefs.stopTold = s.lastBeatMs
             MoshMonitor.event(context, "stop_told_" + kind.name.lowercase())
         }.onFailure { MoshMonitor.failed("stop_tell_failed", it) }

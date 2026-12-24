@@ -118,4 +118,76 @@ class NoticesTest {
             assertTrue(c.name, stopped(120, c).isEmpty())
         assertTrue(stopped(120, com.bitchat.android.mosh.monitor.StopCause.BATTERY, agoMs = day + 1).isEmpty())
     }
+
+    // 1.9 Phase 4: the Notifications page (boards Notifications, NotesMany, NotesEmpty, StayReady).
+    private val seven = listOf("Maya", "Ravi", "Tess", "Omar", "Lina", "Dev", "Noor").mapIndexed { i, n -> "k$i" to n }
+
+    @Test fun `nothing at all says All good`() {
+        val s = Notices.sections(Facts())
+        assertTrue(s.empty)
+        assertEquals("All good" to "Friends can reach you.", Notices.EMPTY)
+    }
+
+    @Test fun `up to three requests are rows with Accept in Needs you`() {
+        val s = Notices.sections(Facts(requests = seven.take(3)))
+        assertEquals(listOf(Id.REQUEST, Id.REQUEST, Id.REQUEST), s.needsYou.map { it.id })
+        assertEquals(Notices.Notice(Id.REQUEST, "Maya", "Friend request", Notices.Level.INFO, "Accept", peer = "k0"), s.needsYou[0])
+        assertTrue(s.goodToKnow.isEmpty())
+    }
+
+    @Test fun `seven requests fold into one line (board NotesMany)`() {
+        val n = Notices.sections(Facts(requests = seven)).needsYou.single()
+        assertEquals(Id.REQUESTS, n.id)
+        assertEquals("7 want to be friends" to "Maya, Ravi, Tess and 4 more", n.title to n.line)
+        assertEquals("Maya, Ravi, Tess and Omar", Notices.names(seven.take(4).map { it.second }))
+    }
+
+    @Test fun `two things to fix fold into one row that says which (board Notifications)`() {
+        val s = Notices.sections(Facts(bluetoothOn = false, batteryLimited = true))
+        val fix = s.needsYou.single()
+        assertEquals(Notices.Notice(Id.FIX, "2 things to fix", "Bluetooth and battery", Notices.Level.WARN, "Fix"), fix)
+        assertEquals(listOf(Id.BLUETOOTH_OFF, Id.BATTERY), Notices.fixes(Facts(bluetoothOn = false, batteryLimited = true)).map { it.id })
+        val three = Notices.sections(Facts(bluetoothOn = false, locationOn = false, canNotify = false)).needsYou.single()
+        assertEquals("3 things to fix" to "Notifications, Bluetooth and location", three.title to three.line)
+        assertEquals("one thing keeps its own words", "Bluetooth is off", Notices.sections(Facts(bluetoothOn = false)).needsYou.single().title)
+        assertEquals("not allowed: each word once", "Bluetooth, location and battery",
+            Notices.sections(Facts(bluetoothAllowed = false, locationAllowed = false, bluetoothOn = false, batteryLimited = true)).needsYou.single().line)
+    }
+
+    @Test fun `help comes first, the stop row stays its own row in Needs you`() {
+        val a = Notices.FriendAlert("p1", "Priya", 1_000, "")
+        val s = Notices.sections(Facts(alerts = listOf(a), stop = com.bitchat.android.mosh.monitor.StopLog.Stop(10 * day - 60_000, 120,
+            com.bitchat.android.mosh.monitor.StopCause.BATTERY), nowMs = 10 * day, requests = seven.take(1)))
+        assertEquals(listOf(Id.FRIENDS_ALERT, Id.REQUEST, Id.STOPPED), s.needsYou.map { it.id })
+    }
+
+    @Test fun `updates, news and stay ready are good to know (boards Notifications, StayReady)`() {
+        val s = Notices.sections(Facts(update = MoshUpdater.State.Ready(u), losesPermissions = true, news = "Gates open at 16:00 today"))
+        assertTrue(s.needsYou.isEmpty())
+        assertEquals(listOf(Id.UPDATE, Id.NEWS, Id.UNUSED_APP), s.goodToKnow.map { it.id })
+        assertEquals("MoshGrid 1.9.0 is ready" to "Installs when you're not using it", s.goodToKnow[0].title to s.goodToKnow[0].line)
+        assertEquals("News from MoshGrid" to "Gates open at 16:00 today", s.goodToKnow[1].title to s.goodToKnow[1].line)
+        assertEquals("Stay ready for the next gig" to "Stop Android switching MoshGrid off", s.goodToKnow[2].title to s.goodToKnow[2].line)
+        assertEquals("a failed update needs you", Id.UPDATE, Notices.sections(Facts(update = MoshUpdater.State.Failed(u, "x"))).needsYou.single().id)
+        assertEquals("Downloading 1.9.0", one(Facts(update = MoshUpdater.State.Downloading(u, 62))).title)
+    }
+
+    @Test fun `What's new is a row after an update, never on a fresh install (4_3)`() {
+        assertNull(Changes.whatsNew(null, "1.9.0"))
+        assertNull(Changes.whatsNew("1.9.0", "1.9.0-debug"))
+        assertEquals("1.9.0", Changes.whatsNew("1.8.2", "1.9.0"))
+        val row = Notices.sections(Facts(whatsNew = Changes.whatsNew("1.8.2", "1.9.0"))).goodToKnow.single()
+        assertEquals(Id.WHATS_NEW, row.id); assertEquals("What's new in 1.9.0", row.title)
+        assertTrue(Notices.sections(Facts(whatsNew = Changes.whatsNew(null, "1.9.0"))).empty)
+    }
+
+    @Test fun `the update page says the board's words (boards Update, Updating, UpdateFail)`() {
+        fun s(st: MoshUpdater.State) = UpdateCopy.of(st, MoshUpdater.Check.None, alertLive = false, confirms = false)
+        assertEquals(UpdateCopy.Screen("MoshGrid 1.9.0 is ready", "It installs when you're not using MoshGrid. Your chats and friends stay.",
+            "Install now" to UpdateCopy.Do.START), s(MoshUpdater.State.Ready(u)))
+        assertEquals("Downloading 1.9.0" to "62%. You can keep using MoshGrid.", s(MoshUpdater.State.Downloading(u, 62)).let { it.title to it.line })
+        val fail = s(MoshUpdater.State.Failed(u, "No space."))
+        assertEquals(UpdateCopy.Screen("The update didn't install", "MoshGrid still works as before. Try again when you have Wi-Fi.",
+            "Try again" to UpdateCopy.Do.START, later = true), fail)
+    }
 }

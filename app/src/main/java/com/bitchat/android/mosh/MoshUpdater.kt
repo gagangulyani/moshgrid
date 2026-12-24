@@ -362,10 +362,11 @@ object MoshUpdater {
                 nm?.createNotificationChannel(NotificationChannel(CHANNEL_ID, "App updates", NotificationManager.IMPORTANCE_LOW))
             }
             val open = PendingIntent.getActivity(context, NOTIFICATION_ID, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val copy = NoteCopy.update(u?.versionName)
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("MoshGrid ${u?.versionName ?: "update"} is ready")
-                .setContentText("Tap to install it.")
+                .setContentTitle(copy.title)
+                .setContentText(copy.text)
                 .setContentIntent(open).setAutoCancel(true).build())
         }
     }

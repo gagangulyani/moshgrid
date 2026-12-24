@@ -243,7 +243,8 @@ object MoshRings {
     /** One notification for everyone ringing me. A new ring restarts the 30 s; a silenced friend rings quietly. */
     private fun show(context: Context, ring: Boolean) {
         val inc = incoming() ?: return
-        val title = inc.title; val line = inc.line; val names = inc.names
+        val names = inc.names
+        val copy = NoteCopy.ring(names, inc.why)  // group and reason, or a one-to-one reason (Lane C); NoteCopy for the words
         val now = System.currentTimeMillis()
         val channel = ensureChannel(context)
         val target = openIntent(context) ?: return
@@ -253,8 +254,8 @@ object MoshRings {
             Intent(context, RingActionReceiver::class.java).putExtra(EXTRA_REPLY, reply).putRingers(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(line)
+            .setContentTitle(copy.title)
+            .setContentText(copy.text)
             .setColor(0xFFFFC266.toInt())
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -266,8 +267,10 @@ object MoshRings {
             .setTimeoutAfter(RingBook.ringUntil(ringers.values.map { it.atMs }, now) - now)
             .addAction(action(Ring.REPLY_OK, "I'm OK"))
             .addAction(action(Ring.REPLY_ON_MY_WAY, "On my way"))
-            .addAction(action(REPLY_SILENCE, if (names.size == 1) "Silence ${names[0]} 1 h" else "Silence 1 h"))
+            .addAction(action(REPLY_SILENCE, if (names.size == 1) "Silence ${NoteCopy.name(names[0], 12)} 1 h" else "Silence 1 h"))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(copy.publicTitle).setCategory(NotificationCompat.CATEGORY_CALL).build())
             // Rings out loud: takes over the screen like a call (lock screen too); quiet rings stay a notification.
             .apply { if (ring) setFullScreenIntent(TakeOver.pending(context, TakeOver.KIND_RING, null, NOTIFICATION_ID), true) }
             .build()
@@ -292,6 +295,9 @@ object MoshRings {
         if (id == CHANNEL_ID_DND) runCatching { nm.deleteNotificationChannel(CHANNEL_ID) }
         return id
     }
+
+    /** 1.9 (8.4): the found ring of Looking for rings on this same channel, also on silent when allowed. */
+    internal fun ringChannel(context: Context): String = ensureChannel(context)
 
     /** Opened from the ring notification: that counts as picking up. */
     fun onOpenedFromNotification(context: Context, intent: Intent?) {

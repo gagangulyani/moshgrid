@@ -532,15 +532,11 @@ internal fun AnnouncementsPage() {
     val palette = com.bitchat.android.ui.theme.LocalBitchatPalette.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Text("Notes from the people who make MoshGrid: new versions, and news for gigs. Only MoshGrid can post here, and every note is checked on your phone.",
-                fontSize = 15.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
-        }
+        // Board News: each note with when it came ("Today, 12:10", "12 December"). Only notes signed by MoshGrid get here.
         if (all.isEmpty()) item { Text("Nothing yet.", fontSize = 16.sp, modifier = Modifier.padding(vertical = 24.dp)) }
         items(all, key = { it.id }) { a ->
             Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(a.atSec * 1000)),
-                    fontSize = 13.sp, color = cs.onSurfaceVariant)
+                Text(com.bitchat.android.mosh.Notices.newsDate(a.atSec * 1000, System.currentTimeMillis()), fontSize = 13.sp, color = cs.onSurfaceVariant)
                 val body = remember(a.text, cs.onSurface, cs.secondary) { com.bitchat.android.ui.formatPlainBody(a.text, palette, cs.onSurface, cs.secondary) }
                 com.bitchat.android.core.ui.component.text.AnnotatedClickableText(
                     text = body, annotationTags = listOf("url_click"),

@@ -779,6 +779,8 @@ def sc_wipe(r: Run):
     a.launch()
     r.check("my Help counts toward At a gig before the wipe", (a.hook("power") and a.hook("mosh_prefs").get("auto_gig_day") or 0) > 0,
             a.hook("mosh_prefs"))
+    r.check("Looking for B is saved before the wipe", a.hook("looking_start", peer=b.peer_id).get("started") is True
+            and a.hook("mosh_prefs").get("looking_for") == 1, a.hook("mosh_prefs"))
     # 1.9 (5.2): "Until 06:00" is a MoshPrefs key too.
     r.check("Until 06:00 is set before the wipe", (a.hook("mosh_prefs", share_until="six").get("share_until_ms") or 0) > 0, a.hook("mosh_prefs"))
     # 1.9 (5.4): Erase everything is the last row of Settings.
@@ -792,10 +794,11 @@ def sc_wipe(r: Run):
     a.tap("Erase everything", last=True)
     r.check("setup shows again", wait(lambda: "Get started" in a.texts(), 30))
     r.check("A's Help stopped", a.hook("mosh_help", action="status").get("alert_id") is None)
-    # 1.9 keys in MoshPrefs (meet_audience, auto_gig_day, auto_gig_used_ms, share_until_ms, nearby_watch) are back to their defaults.
+    # 1.9 keys in MoshPrefs (meet_audience, auto_gig_day, auto_gig_used_ms, share_until_ms, nearby_watch, looking_for) are back to their defaults.
     pr = a.hook("mosh_prefs")
     r.check("1.9 settings wiped", pr.get("meet_audience") == -1 and pr.get("auto_gig_used_ms") == 0
-            and (pr.get("auto_gig_day") or 0) < 0 and pr.get("share_until_ms") == 0 and not pr.get("nearby_watch"), pr)
+            and (pr.get("auto_gig_day") or 0) < 0 and pr.get("share_until_ms") == 0 and not pr.get("nearby_watch")
+            and pr.get("looking_for") == 0, pr)
     r.check("friend got the final cancel", wait(lambda: not help_seen(r, b, a), 150))
 
 # --- scenarios added for 1.4 (groups, sharing and internet switches, invites) ------------------
@@ -979,12 +982,13 @@ def sc_invite_link(r: Run):
         a.sh("input keyevent 4")
         time.sleep(0.5)
     r.check("A's phone shows a notification for B's request",
-            wait(lambda: f"{b.name} wants to add you" in a.sh("dumpsys notification --noredact"), 150, 10))
+            wait(lambda: f"{b.name} wants to be friends" in a.sh("dumpsys notification --noredact"), 150, 10))
+    r.check("the request notification has See who it is (board Shade)", "See who it is" in a.sh("dumpsys notification --noredact"))
     a.launch(); a.tab("Chats")
-    r.check("A gets B's request on Chats", wait(lambda: f"Accept {b.name}" in a.texts() or "Accept" in a.texts(), 150, 10), a.texts()[:12])
+    r.check("A gets B's request on Chats", wait(lambda: "Accept" in a.texts(), 150, 10), a.texts()[:12])
     r.check("still not friends before Accept", not a.state_of(b).get("is_friend"))
-    r.check("Chats shows the request card", any("Used your invite link" in t for t in a.texts()))
-    a.tap("Accept")
+    r.check("Chats shows the request card", any("Used your link" in t for t in a.texts()))
+    r.check("A accepts once", accept_once(r, a, b.name))
     r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
     r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
 
@@ -1235,11 +1239,21 @@ def sc_keep_on_setup(r: Run):
 
 
 def confirm_bluetooth_add_back(r: Run, p: Phone):
-    """1.7: a Bluetooth "added you" carries no proof they saw my code, so Add back asks first."""
+    """1.7: a Bluetooth "added you" carries no proof they saw my code, so Accept asks first (1.9: every Accept asks once,
+    board AcceptMaya; over Bluetooth it says "Only if you just showed ...")."""
     time.sleep(1)
     tx = p.texts()
-    r.check("Add back asks first (Bluetooth request)", any("Only if you just showed" in t for t in tx), tx[:12])
-    p.tap("Add back", last=True)
+    r.check("Accept asks first (Bluetooth request)", any("Only if you just showed" in t for t in tx), tx[:12])
+    p.tap("Add ", starts=True, last=True)
+
+
+def accept_once(r: Run, p: Phone, name: str) -> bool:
+    """1.9 (board AcceptMaya): Accept in the row, then "Add <name>" in the ask-once dialog, which says why it asks."""
+    if not p.tap("Accept"):
+        return False
+    r.check(f"Accept asks once: Add {name}?", wait(lambda: f"Add {name}?" in p.texts(), 5), p.texts()[:12])
+    r.check("the dialog says friends see where you are", any("Friends see where you are" in t for t in p.texts()), p.texts()[:12])
+    return p.tap(f"Add {name}", last=True)
 
 
 def sc_added_in_person(r: Run):
@@ -1248,17 +1262,18 @@ def sc_added_in_person(r: Run):
     p.launch()
     res = p.hook("mosh_added", name="Rhea", nameless="true")
     r.check("request created", res.get("requests", 0) >= 1, res)
-    r.check("phone shows a notification: Rhea added you", wait(lambda: "Rhea added you" in p.sh("dumpsys notification --noredact"), 20, 2))
+    r.check("phone shows a notification: Rhea wants to be friends",
+            wait(lambda: "Rhea wants to be friends" in p.sh("dumpsys notification --noredact"), 20, 2))
     p.tab("Chats")
     time.sleep(2)
     tx = p.texts()
     r.check("no settings or request strip on Chats", "View" not in tx, tx[:12])
     r.check("request says they scanned my code", any("Scanned your code" in t for t in tx), tx[:16])
-    r.check("Add back is offered", p.tap("Add back"))
+    r.check("Accept is offered", p.tap("Accept"))
     confirm_bluetooth_add_back(r, p)
     time.sleep(2)
     tx = p.texts()
-    r.check("request is gone after Add back", not any("Scanned your code" in t for t in tx), tx[:16])
+    r.check("request is gone after Accept", not any("Scanned your code" in t for t in tx), tx[:16])
     p.sh("input keyevent 4")
     time.sleep(1)
     p.tab("Chats")
@@ -1273,7 +1288,7 @@ def sc_added_back_before_name(r: Run):
     r.check("nameless request created", res.get("requests", 0) >= 1, res)
     p.tab("Chats")
     time.sleep(2)
-    r.check("Add back is offered", p.tap("Add back"))
+    r.check("Accept is offered", p.tap("Accept"))
     confirm_bluetooth_add_back(r, p)
     time.sleep(2)
     p.sh("input keyevent 4")
@@ -1836,13 +1851,13 @@ def sc_find_stay_put(r: Run):
     try:
         r.check("A looks at B's compass", open_find_on(a, b, tell=False))
         time.sleep(15)
-        r.check("looking alone tells B nothing", f"{a.name} is coming to find you" not in b.sh("dumpsys notification --noredact")
+        r.check("looking alone tells B nothing", f"{a.name} is coming to you" not in b.sh("dumpsys notification --noredact")
                 and not a.hook("session_state", peer=b.peer_id).get("finding"))
         a.tab("Find"); time.sleep(1.5)
         r.check("tapping Find again leaves B's arrow page", wait(lambda: any(t.startswith("Compass: friends around you") for t in a.texts())
                 and not on_arrow_page(a, b.name), 6, 1), a.texts()[:8])
         r.check("A tells B", open_find_on(a, b))
-        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
+        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to you" in b.sh("dumpsys notification --noredact"), 90, 3))
         b.hook("session_answer", peer=a.peer_id, stay="true")
         r.check("B is staying put", b.hook("session_state").get("being_found") is True, b.hook("session_state"))
         r.check("A knows B is staying put", wait(lambda: a.hook("session_state", peer=b.peer_id).get("mine") == 1, 90, 3), a.hook("session_state", peer=b.peer_id))
@@ -1869,7 +1884,7 @@ def sc_find_alert_resend(r: Run):
     "A is coming to find you" from a later copy, A's page shows it reached B's phone, B is alerted once, and only
     A's "Stop" (1.9; was "Stop finding") takes B's alert away. B's alert outlives the 2-minute ring while A searches."""
     a, b = r.a, r.b
-    ask = f"{a.name} is coming to find you"
+    ask = f"{a.name} is coming to you"
     def b_asked():
         return ask in b.sh("dumpsys notification --noredact")
     _internet_only(r, True)
@@ -1946,10 +1961,10 @@ def sc_qr_add_over_internet(r: Run):
         r.check("A has a friend code", qr.startswith("bitchat://") or "verify" in qr, qr[:40])
         res = b.hook("scan_qr", qr=qr)
         r.check("B's scan adds A with no Bluetooth", res.get("added") is True, res)
-        r.check("A's phone shows a notification: B added you",
-                wait(lambda: f"{b.name} added you" in a.sh("dumpsys notification --noredact"), 120, 5))
+        r.check("A's phone shows a notification: B wants to be friends",
+                wait(lambda: f"{b.name} wants to be friends" in a.sh("dumpsys notification --noredact"), 120, 5))
         a.launch(); a.tab("Chats"); time.sleep(2)
-        r.check("A taps Add back on Chats", a.tap("Add back"))
+        r.check("A accepts on Chats, once", accept_once(r, a, b.name))
         r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
         r.check("A lands on Chats with B highlighted (1.7.5)", wait(lambda: any(t.startswith("Added. ") for t in a.texts()), 15, 1), a.texts()[:15])
         r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
@@ -1998,9 +2013,10 @@ def sc_short_invite_link(r: Run):
             b.texts()[:12])
     b.tap(f"Ask {a.name}")  # 1.9 board InviteOpened
     r.check("A's phone shows a notification for B's request",
-            wait(lambda: f"{b.name} wants to add you" in a.sh("dumpsys notification --noredact"), 150, 10))
+            wait(lambda: f"{b.name} wants to be friends" in a.sh("dumpsys notification --noredact"), 150, 10))
     a.launch(); a.tab("Chats"); time.sleep(2)
-    r.check("A accepts on Chats", wait(lambda: a.tap("Accept"), 30, 3))
+    r.check("A sees Accept on Chats", wait(lambda: "Accept" in a.texts(), 30, 3), a.texts()[:12])
+    r.check("A accepts once", accept_once(r, a, b.name))
     r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
     r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
 
@@ -2011,12 +2027,12 @@ def sc_find_one_ring(r: Run):
     _internet_only(r, True)
     try:
         r.check("A opens Find on B", open_find_on(a, b))
-        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
+        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to you" in b.sh("dumpsys notification --noredact"), 90, 3))
         a.hook("flash_ask", peer=b.peer_id)
         r.check("B is asked to light up", wait(lambda: b.hook("flash_state").get("asked") is True, 90, 3))
         b.hook("flash_accept", peer=a.peer_id)
         r.check("lighting up means staying put", wait(lambda: b.hook("session_state").get("being_found") is True, 15, 1), b.hook("session_state"))
-        r.check("the stay-put ring is gone", wait(lambda: f"{a.name} is coming to find you" not in b.sh("dumpsys notification --noredact"), 15, 1))
+        r.check("the stay-put ring is gone", wait(lambda: f"{a.name} is coming to you" not in b.sh("dumpsys notification --noredact"), 15, 1))
         r.check("B's lit-up screen shows where A is", wait(lambda: any(a.name in t and ("here" in t or "·" in t or "close" in t or "way" in t) for t in b.texts()), 20, 2), b.texts()[-8:])
         b.hook("flash_stop")
     finally:
@@ -2031,7 +2047,7 @@ def sc_find_ring_again(r: Run):
     try:
         r.check("B is 80 m from A (the close page has no Stop)", apart(r))
         r.check("A opens Find on B", open_find_on(a, b))
-        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
+        r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to you" in b.sh("dumpsys notification --noredact"), 90, 3))
         first = a.hook("session_state", peer=b.peer_id).get("session", "")
         r.check("A has a search", bool(first))
         r.check("the row has Ring while telling B", "Ring" in a.texts() and "Stop" in a.texts(), a.texts()[-8:])
@@ -2253,8 +2269,9 @@ def sc_help_list(r: Run):
 
 
 def sc_announcement(r: Run):
-    """1.6: an announcement signed by the maker key reaches a phone over the relay: notification once, the bell lights
-    up, and it is kept under From MoshGrid on the Notifications page."""
+    """1.6: an announcement signed by the maker key reaches a phone over the relay: notification once ("News from
+    MoshGrid", 1.9 board Shade), the bell lights up, Good to know has it, the row opens it whole (board NoteLong) and
+    All news opens News from MoshGrid (board News)."""
     a, b = r.a, r.b
     pub = a.hook("announce_test", action="make").get("pub", "")
     r.check("test maker key made", len(pub) == 64, pub)
@@ -2262,14 +2279,18 @@ def sc_announcement(r: Run):
     time.sleep(3)
     a.hook("announce_test", action="send", text="E2E gates open at 6")
     r.check("B gets the announcement", wait(lambda: b.hook("announce_test").get("current") == "E2E gates open at 6", 90, 5))
-    r.check("B's phone shows it as a notification", "E2E gates open at 6" in b.sh("dumpsys notification --noredact"))
+    shade = b.sh("dumpsys notification --noredact")
+    r.check("B's phone shows it as a notification", "E2E gates open at 6" in shade and "News from MoshGrid" in shade)
     b.launch(); b.tab("Chats"); time.sleep(2)
     r.check("nothing on Chats itself", "E2E gates open at 6" not in b.texts(), b.texts()[:12])
     bell = next((t for t in b.texts() if t.startswith("Notifications")), "")
     r.check("the bell says there is news", bell.startswith("Notifications,"), bell)
-    r.check("Notifications lists it", b.tap(bell) and wait(lambda: "From MoshGrid" in b.texts() and "E2E gates open at 6" in b.texts(), 5, 1), b.texts()[:15])
-    r.check("From MoshGrid opens the announcements", b.tap("From MoshGrid") and
-            wait(lambda: "E2E gates open at 6" in b.texts() and "Nothing yet." not in b.texts(), 5, 1), b.texts()[:15])
+    r.check("Good to know lists it", b.tap(bell) and wait(lambda: "Good to know" in b.texts() and "News from MoshGrid" in b.texts()
+                                                            and "E2E gates open at 6" in b.texts(), 5, 1), b.texts()[:15])
+    r.check("the row opens it whole, with All news", b.tap("News from MoshGrid") and wait(lambda: "All news" in b.texts(), 5, 1), b.texts()[:15])
+    r.check("All news opens News from MoshGrid", b.tap("All news") and
+            wait(lambda: "E2E gates open at 6" in b.texts() and "Nothing yet." not in b.texts() and "Today" in " ".join(b.texts()), 5, 1),
+            b.texts()[:15])
     b.sh("input keyevent 4")
 
 
@@ -2591,12 +2612,14 @@ def sc_delete_for_everyone(r: Run):
 
 
 def sc_notices(r: Run):
-    """1.8.1: the bell, the Notifications page and the Update page. Every update state shows itself, and its banner
-    button opens the Update page (Downloading's "OK" did nothing before). Bluetooth off shows on the page too."""
+    """1.8.1, 1.9 (boards Notifications, Update, Updating, UpdateFail): the bell, the Notifications page (Needs you /
+    Good to know) and the Update page. Every update state shows itself and its View opens the Update page; a failed
+    update has Later. Bluetooth off is listed (folded with what else needs fixing into "N things to fix")."""
     p = r.a
+    sections = lambda: "Needs you" in p.texts() or "Good to know" in p.texts()
     try:
-        for state, title in (("available", "MoshGrid 9.9.9 is out"), ("downloading", "Downloading 9.9.9"), ("ready", "9.9.9 is ready to install"),
-                             ("installing", "Installing 9.9.9"), ("confirm", "Android needs your OK"), ("failed", "The update didn't finish")):
+        for state, title in (("available", "MoshGrid 9.9.9 is out"), ("downloading", "Downloading 9.9.9"), ("ready", "MoshGrid 9.9.9 is ready"),
+                             ("installing", "Installing 9.9.9"), ("confirm", "Android needs your OK"), ("failed", "The update didn't install")):
             p.launch(); p.tab("Chats")
             p.hook("update_show", state=state)
             time.sleep(1)
@@ -2605,20 +2628,76 @@ def sc_notices(r: Run):
             r.check(f"{state}: Notifications has View", wait(lambda: "View" in p.texts(), 10), p.texts()[:12])
             p.tap("View")
             r.check(f"{state}: opens the Update page", wait(lambda: title in p.texts(), 10), p.texts()[:12])
+            if state == "failed":
+                r.check("failed: Try again and Later", "Try again" in p.texts() and "Later" in p.texts(), p.texts()[:12])
             p.sh("input keyevent 4"); time.sleep(1)
-            r.check(f"{state}: Back returns to Notifications", "From MoshGrid" in p.texts(), p.texts()[:12])
+            r.check(f"{state}: Back returns to Notifications", sections(), p.texts()[:12])
             p.sh("input keyevent 4"); time.sleep(1)
         p.hook("update_show", state="downloading"); time.sleep(1)
         bell = next((t for t in p.texts() if t.startswith("Notifications")), "")
         r.check("the bell opens Notifications, which still lists it", p.tap(bell) and
-                wait(lambda: "Downloading MoshGrid 9.9.9" in p.texts(), 5), p.texts()[:12])
+                wait(lambda: "Downloading 9.9.9" in p.texts(), 5), p.texts()[:12])
         p.hook("update_show", state="idle")
         p.sh("svc bluetooth disable")
-        r.check("Bluetooth off is listed", wait(lambda: "Bluetooth is off" in p.texts(), 20), p.texts()[:12])
+        bt = lambda: any(t == "Bluetooth is off" or ("Bluetooth" in t and "things to fix" not in t and t[:1].isupper() and " and " in t)
+                         for t in p.texts()) or ("Bluetooth is off" in p.texts())
+        r.check("Bluetooth off is listed (alone, or in N things to fix)", wait(bt, 20), p.texts()[:12])
+        if any(t.endswith("things to fix") for t in p.texts()):
+            r.check("the fold opens each thing to fix", p.tap("Fix") and wait(lambda: "Bluetooth is off" in p.texts(), 5), p.texts()[:12])
+            p.sh("input keyevent 4"); time.sleep(1)
         p.sh("svc bluetooth enable")
-        r.check("and goes once it's on again", wait(lambda: "Bluetooth is off" not in p.texts(), 30), p.texts()[:12])
+        r.check("and goes once it's on again", wait(lambda: "Bluetooth is off" not in p.texts()
+                                                    and not any("Bluetooth" in t and " and " in t for t in p.texts()), 30), p.texts()[:12])
     finally:
         p.sh("svc bluetooth enable"); p.hook("update_show", state="idle"); p.sh("input keyevent 4")
+
+
+def sc_looking_for(r: Run):
+    """1.9 Phase 8 (boards QuietJo, QuietWait, Looking, FoundRing): A looks for B, B's phone stops (force-stop), a debug hook
+    shortens the quiet rule, B starts again and A rings with the found page: first over the internet (Bluetooth off),
+    then, looking again, with Bluetooth on (netsim). While it is on, A's service notification says "Looking for B"."""
+    a, b = r.a, r.b
+    found = lambda route=None: (lambda st: st.get("ringing") is True and (route is None or st.get("route") in route))(
+        a.hook("looking_state", peer=b.peer_id))
+    try:
+        a.hook("quiet_ms", ms="20000")
+        a.launch()
+        # Round 1: over the internet. B goes quiet first (as on the QuietJo page), then A starts looking.
+        _internet_only(r, True)
+        b.stop(); time.sleep(35)
+        r.check("A starts looking for B", a.hook("looking_start", peer=b.peer_id).get("started") is True)
+        st = a.hook("looking_state", peer=b.peer_id)
+        r.check("it is saved (outlives the app)", st.get("looking") is True and st.get("saved") == 1, st)
+        r.check("A's service notification says Looking for B",
+                wait(lambda: f"Looking for {b.name}" in a.sh("dumpsys notification --noredact"), 20, 2))
+        time.sleep(10)
+        r.check("no ring while B is quiet", not found(), a.hook("looking_state", peer=b.peer_id))
+        a.launch()
+        b.launch()
+        r.check("A rings when B is heard again over the internet", wait(lambda: found(("HEARD",)), 150, 3), a.hook("looking_state", peer=b.peer_id))
+        r.check("A's found page says so", wait(lambda: f"{b.name} is found" in a.texts() and "Show me the way" in a.texts(), 15, 1), a.texts()[:10])
+        r.check("its words say how it was found", any(t.startswith("Heard again") for t in a.texts()), a.texts()[:10])
+        r.check("Stop ringing closes it", a.tap("Stop ringing") and wait(lambda: f"{b.name} is found" not in a.texts(), 10, 1), a.texts()[:10])
+        r.check("Looking stays on after a find (R15)", a.hook("looking_state", peer=b.peer_id).get("looking") is True)
+        # Round 2: looking again (a new start, so the 30-minute cap doesn't apply), with Bluetooth on.
+        a.hook("looking_stop", peer=b.peer_id)
+        b.stop()
+        _internet_only(r, False)
+        time.sleep(35)
+        a.hook("looking_start", peer=b.peer_id); time.sleep(10)
+        r.check("no ring while B is quiet again", not found(), a.hook("looking_state", peer=b.peer_id))
+        a.sh("input keyevent 223"); time.sleep(1)
+        b.launch()
+        r.check("A rings when B's phone is back, Bluetooth on", wait(lambda: found(("BLUETOOTH", "HEARD")), 180, 3),
+                a.hook("looking_state", peer=b.peer_id))
+        r.check("the ring turns A's screen on", wait(lambda: _screen_on(a), 15, 1))
+        r.check("the found page shows over the lock screen", wait(lambda: f"{b.name} is found" in a.texts(), 15, 1), a.texts()[:10])
+        a.tap("Stop ringing")
+    finally:
+        a.sh("input keyevent 224"); a.sh("input keyevent 82")
+        a.hook("looking_stop", peer=b.peer_id); a.hook("quiet_ms")
+        _internet_only(r, False)
+        b.launch()
 
 
 def sc_sheet_over_keyboard(r: Run):
@@ -3041,6 +3120,7 @@ SCENARIOS = {
     "deleted_reply_quote": sc_deleted_reply_quote,
     "sheet_over_keyboard": sc_sheet_over_keyboard,
     "notices": sc_notices,
+    "looking_for": sc_looking_for,
     "group_tap_no_popup": sc_group_tap_no_popup,
     "find_ring_again": sc_find_ring_again,
     "delete_before_message": sc_delete_before_message,
@@ -3215,6 +3295,12 @@ AREAS = [
       "message_friends", "invite_link", "short_invite_link", "added_in_person", "qr_add_over_internet", "remove_friend",
       "chat_long_press", "clear_and_delete_chat", "mute_chat", "chat_page", "friend_battery", "turn_off_stays_off"]),
     (("MeshPeerListSheet",), ["mute_chat"]),
+    # 1.9 Phase 4: short phone notifications, the Notifications page, accept-once.
+    (("NoteCopy", "AcceptCopy", "NoticesUi", "InviteUi", "UpdateCopy"),
+     ["notices", "announcement", "invite_link", "short_invite_link", "added_in_person", "added_back_before_name",
+      "qr_add_over_internet", "find_stay_put", "find_one_ring", "find_alert_resend"]),
+    # 1.9 Phase 8: Looking for Jo (the rule, the watcher in the service, the quiet page, the ask, the found ring).
+    (("LookingFor", "MoshLooking", "QuietFriend", "QuietAsk", "FoundCopy", "LookingUi"), ["looking_for", "wipe"]),
 ]
 
 

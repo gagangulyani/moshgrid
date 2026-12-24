@@ -52,4 +52,13 @@ class MoshPrefsWipeTest {
         p.clear()
         assertEquals(emptySet<String>(), p.nearbyWatch)
     }
+
+    @Test fun `looking_for is wiped and survives a reload`() {
+        val p = prefs()
+        val on = LookingFor.encode(mapOf("a1".repeat(32) to LookingFor.Entry(1_000L, 1_000L)))
+        p.lookingFor = on
+        assertEquals(on, MoshPrefs(RuntimeEnvironment.getApplication().getSharedPreferences("mosh-wipe-test", Context.MODE_PRIVATE)).lookingFor)
+        p.clear()
+        assertEquals(emptySet<String>(), p.lookingFor)
+    }
 }

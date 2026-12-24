@@ -868,6 +868,7 @@ class MainActivity : OrientationAwareActivity() {
         com.bitchat.android.mosh.MoshRings.onOpenedFromNotification(applicationContext, intent)
         // Close-range Find: "Light up my screen" on a friend's request.
         com.bitchat.android.mosh.MoshFlash.onOpenedFromNotification(applicationContext, intent)
+        com.bitchat.android.mosh.MoshLooking.onOpenedFromNotification(applicationContext, intent)
         val shouldOpenPrivateChat = intent.getBooleanExtra(
             com.bitchat.android.ui.NotificationManager.EXTRA_OPEN_PRIVATE_CHAT, 
             false

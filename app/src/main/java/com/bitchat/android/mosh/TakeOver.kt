@@ -23,6 +23,8 @@ object TakeOver {
     const val KIND_FLASH = "flash"
     /** A friend opened Find on me and asks me to stay put (1.7.7): rings like a call, with Stay here / Not now. */
     const val KIND_SEEK = "seek"
+    /** 1.9 (8.4): a friend I was looking for is found: rings like a call, with Show me the way / Stop ringing. */
+    const val KIND_FOUND = "found"
 
     // Each screen-taking notification sits in its own group. Without one, Android 15+ bundles it with
     // MoshGrid's other notifications ("is OK now", the background one) and then doesn't open the screen.
@@ -30,10 +32,11 @@ object TakeOver {
     const val GROUP_HELP = "moshgrid.takeover.help."
     const val GROUP_FLASH = "moshgrid.takeover.flash."
     const val GROUP_SEEK = "moshgrid.takeover.seek."
+    const val GROUP_FOUND = "moshgrid.takeover.found."
 
     /** Does [incoming] take the screen from what is [showing]? An Alert outranks a ring or a light-up ask, and stays until handled. */
     fun replaces(showing: String?, incoming: String): Boolean =
-        showing == null || (showing != KIND_HELP && (incoming == KIND_HELP || incoming == KIND_RING || incoming == KIND_FLASH || incoming == KIND_SEEK))
+        showing == null || (showing != KIND_HELP && (incoming == KIND_HELP || incoming == KIND_RING || incoming == KIND_FLASH || incoming == KIND_SEEK || incoming == KIND_FOUND))
 
     /** Open the screen now (not only through the notification)? Never over the lock screen this way. */
     fun openDirectly(locked: Boolean, appInFront: Boolean, canDrawOverApps: Boolean): Boolean =

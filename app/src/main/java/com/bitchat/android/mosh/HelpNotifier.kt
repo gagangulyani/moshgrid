@@ -123,7 +123,7 @@ object HelpNotifier {
     /** They stopped it. On 1.8.0 that could also be MoshGrid being turned off, so it doesn't say they're fine. */
     private fun showOk(context: Context, fromPeerID: String) {
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
-        HelpCopy.stopped(name).let { (title, line) -> calm(context, notificationId(fromPeerID), title, line, fromPeerID) }
+        NoteCopy.helpStopped(name).let { c -> calm(context, notificationId(fromPeerID), c, fromPeerID) }
     }
 
     /** A friend's alert timed out after a day, or they turned MoshGrid off with it on. */
@@ -132,7 +132,7 @@ object HelpNotifier {
         rings.remove(fromPeerID)
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
         NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID))
-        HelpCopy.ended(name).let { (title, line) -> calm(context, notificationId(fromPeerID), title, line, fromPeerID, keep = true) }
+        NoteCopy.helpEnded(name).let { c -> calm(context, notificationId(fromPeerID), c, fromPeerID, keep = true) }
     }
 
     enum class Mine { STILL_NEED, RAN_OUT }
@@ -141,17 +141,17 @@ object HelpNotifier {
     /** About my own alert, without a sound: it could give me away. [on]: an alert is on now. */
     @Synchronized
     fun showMine(context: Context, what: Mine?, on: Boolean) {
-        if (what == Mine.RAN_OUT) calm(context, RAN_OUT_ID, HelpCopy.RAN_OUT.first, HelpCopy.RAN_OUT.second, OPEN_MY_ALERT, keep = true)
+        if (what == Mine.RAN_OUT) calm(context, RAN_OUT_ID, NoteCopy.calm(HelpCopy.RAN_OUT), OPEN_MY_ALERT, keep = true)
         else if (on) NotificationManagerCompat.from(context).cancel(RAN_OUT_ID)
         val need = what == Mine.STILL_NEED
         if (need == stillNeedShown) return
         stillNeedShown = need
-        if (need) calm(context, STILL_NEED_ID, HelpCopy.STILL_NEED.first, HelpCopy.STILL_NEED.second, OPEN_MY_ALERT, keep = true)
+        if (need) calm(context, STILL_NEED_ID, NoteCopy.calm(HelpCopy.STILL_NEED), OPEN_MY_ALERT, keep = true)
         else NotificationManagerCompat.from(context).cancel(STILL_NEED_ID)
     }
 
     /** Its own quiet channel: calm news is not an alarm (and shouldn't look like one in settings). */
-    private fun calm(context: Context, id: Int, title: String, line: String, open: String, keep: Boolean = false) {
+    private fun calm(context: Context, id: Int, c: NoteCopy.Note, open: String, keep: Boolean = false) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm?.createNotificationChannel(NotificationChannel(OK_CHANNEL_ID, HelpCopy.ENDS_CHANNEL, NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = HelpCopy.ENDS_CHANNEL_INFO
@@ -159,10 +159,12 @@ object HelpNotifier {
         })
         val n = NotificationCompat.Builder(context, OK_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(line)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(line))
+            .setContentTitle(c.title)
+            .setContentText(c.text)
             .setContentIntent(openIntent(context, id, open))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(context, OK_CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(c.publicTitle).build())
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setOnlyAlertOnce(true).setSilent(true).setAutoCancel(true)
             .apply { if (!keep) setTimeoutAfter(RE_RING_FOR_MS) }
@@ -178,20 +180,21 @@ object HelpNotifier {
                      silent: Boolean = false) {
         val channel = ensureChannel(context)
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "A friend"
-        val where = if (HelpRepeater.isLocationUnknown(alert)) "Location unknown." else "Tap to see where."
-        val body = listOf(alert.note.takeIf { it.isNotBlank() }, where).filterNotNull().joinToString(" ")
+        val copy = NoteCopy.help(name, alert.note, HelpRepeater.isLocationUnknown(alert))
         val open = openIntent(context, notificationId(fromPeerID), fromPeerID)
         val coming = AlertProof.isComing(fromPeerID)
         val n = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("$name needs help")
-            .setContentText(body)
+            .setContentTitle(copy.title)
+            .setContentText(copy.text)
             .apply {
                 if (coming) setSubText("You said you're on your way")
                 else addAction(0, "On my way", PendingIntent.getBroadcast(context, notificationId(fromPeerID),
                     Intent(context, AlertActionReceiver::class.java).putExtra(EXTRA_PEER, fromPeerID).putExtra(EXTRA_ALERT, alert.alertId),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             }
+            // Board Shade: "See where" opens the arrow page on them, like a tap.
+            .addAction(0, "See where", open)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setGroup(TakeOver.GROUP_HELP + fromPeerID)
@@ -199,13 +202,13 @@ object HelpNotifier {
             .setAutoCancel(false)
             .setOnlyAlertOnce(!ring)
             .setSilent(silent)
-            // Lock screen: who, not the note (a stranger glancing at the phone sees no details).
+            // Lock screen rule: nobody's name, no note (a stranger glancing at the phone sees no details).
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, channel)
                     .setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle("$name needs help")
-                    .setContentText("Open MoshGrid to see where.")
+                    .setContentTitle(copy.publicTitle)
+                    .setContentText(copy.publicText)
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
                     .build()
             )

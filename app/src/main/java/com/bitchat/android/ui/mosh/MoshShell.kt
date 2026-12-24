@@ -71,11 +71,15 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(groupOpen) { groupCompass = false }
     var newGroup by remember { mutableStateOf(false) }
     var showHelp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // 1.9 Phase 8: a quiet friend's page (QuietJo, QuietWait), and asking friends near there (QuietAsk).
+    var quietFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var askNear by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // "Turn off MoshGrid?" (You page, or the service notification's Turn off).
     var turnOffAsk by remember { mutableStateOf(false) }
     LaunchedEffect(askTurnOff) { if (askTurnOff != null) turnOffAsk = true }
     // "What's new" once after an update (1.6), never on a fresh install.
     var whatsNew by remember { mutableStateOf<com.bitchat.android.mosh.Changes.Version?>(null) }
+    var whatsNewRow by remember { mutableStateOf<com.bitchat.android.mosh.Changes.Version?>(null) }
     val shellContext = LocalContext.current
     LaunchedEffect(Unit) {
         val prefs = shellContext.getSharedPreferences("moshgrid_whats_new", android.content.Context.MODE_PRIVATE)
@@ -84,15 +88,15 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
         val updated = runCatching { shellContext.packageManager.getPackageInfo(shellContext.packageName, 0).let { it.lastUpdateTime > it.firstInstallTime } }
             .getOrDefault(false)
         val lastSeen = prefs.getString("seen", null) ?: if (updated) "older" else null
-        if (com.bitchat.android.mosh.Changes.showAfterUpdate(lastSeen, current))
-            whatsNew = com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(shellContext), current)
-        // With something to show, "seen" waits for its OK: an alert can hold it back past a restart.
-        if (whatsNew == null) prefs.edit().putString("seen", com.bitchat.android.mosh.Changes.plain(current)).apply()
+        // 1.9: no pop-up. A "What's new" row in the bell's Good to know until it is opened (board LeftOut).
+        whatsNewRow = com.bitchat.android.mosh.Changes.whatsNew(lastSeen, current)
+            ?.let { com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(shellContext), current) }
+        if (whatsNewRow == null) prefs.edit().putString("seen", com.bitchat.android.mosh.Changes.plain(current)).apply()
     }
     // Everything drawn over the tabs. Whatever asks for a tab from outside must close all of it, or the tab stays hidden.
     val closeOverlays = {
         showHelp = false; page = null; newGroup = false; newSheet = false; groupOpen = null; groupInfo = false; groupCompass = false
-        profileOpen = null; safetyFor = null
+        profileOpen = null; safetyFor = null; quietFor = null; askNear = null
         chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat()
     }
     // The same, and a socials card someone left open. Not for opening a card itself.
@@ -205,7 +209,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             groupOpen != null && groupCompass -> FindScreen(groupId = groupOpen!!, onBack = { groupCompass = false },
                 onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) }, helpOn = ownHelpOn, onHelp = { showHelp = true },
                 onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) }, onOfflineMaps = { groupCompass = false; groupOpen = null; page = Page.MAPS },
-                onAddFriend = { groupCompass = false; groupOpen = null; addFriend() })
+                onAddFriend = { groupCompass = false; groupOpen = null; addFriend() }, onLookFor = { quietFor = it })
             groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupAdding = false; groupInfo = true },
                 onAddPeople = { groupAdding = true; groupInfo = true },
                 onCompass = { groupCompass = true })
@@ -213,7 +217,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             page == Page.FRIEND_CODE -> FriendCodePage(chatViewModel, codeScan, startSocials = false, onBack = { page = null },
                 onWhatShared = { whatFrom = Page.FRIEND_CODE; page = Page.WHAT_SHARED },
                 onMyLinks = { socialsFrom = null; page = Page.LINKS }, onPeopleMet = { socialsFrom = null; page = Page.MET })
-            page == Page.REQUESTS -> MoshPage("Friend requests", { page = null }) {
+            page == Page.REQUESTS -> MoshPage(requestsTitle(com.bitchat.android.mosh.MoshInvites.requests.collectAsState().value.size), { page = null }) {
                 RequestsPage(onWhatShared = { whatFrom = Page.REQUESTS; page = Page.WHAT_SHARED })
             }
             page == Page.WHAT_SHARED -> MoshPage("What friends can see", { page = whatFrom }) { WhatFriendsSeePage(onDone = { page = whatFrom }) }
@@ -235,15 +239,24 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 SettingsPage(chatViewModel, onBlocked = { page = Page.BLOCKED }, onErase = { chatViewModel.panicClearAllData() })
             }
             page == Page.BLOCKED -> MoshPage("Blocked", { page = Page.SETTINGS }) { BlockedPage(chatViewModel) }
-            page == Page.ANNOUNCEMENTS -> MoshPage("From MoshGrid", { page = Page.NOTICES }) { AnnouncementsPage() }
+            page == Page.ANNOUNCEMENTS -> MoshPage("News from MoshGrid", { page = Page.NOTICES }) { AnnouncementsPage() }
             page == Page.REPORT -> MoshPage("Report a problem", { page = Page.ABOUT }) { ReportPage() }
             page == Page.ABOUT -> MoshPage("Help and about", { page = null }) {
                 AboutPage(onUpdate = { pageFrom = Page.ABOUT; page = Page.UPDATE }, onReport = { page = Page.REPORT })
             }
             page == Page.NOTICES -> MoshPage("Notifications", { page = null }) {
-                NoticesPage(notices, onAnnouncements = { com.bitchat.android.mosh.MoshAnnouncements.dismiss(context); page = Page.ANNOUNCEMENTS }, onTap = onNotice)
+                val newest = com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState().value.firstOrNull()
+                val pageFacts = facts.copy(whatsNew = whatsNewRow?.version,
+                    news = newest?.let { com.bitchat.android.mosh.Notices.newsLine(com.bitchat.android.mosh.MessageMarkup.preview(it.text), it.atSec * 1000, clockNow) })
+                NoticesPage(com.bitchat.android.mosh.Notices.sections(pageFacts), com.bitchat.android.mosh.Notices.fixes(pageFacts), whatsNewRow,
+                    onWhatsNewSeen = {
+                        whatsNewRow = null
+                        shellContext.getSharedPreferences("moshgrid_whats_new", android.content.Context.MODE_PRIVATE).edit()
+                            .putString("seen", com.bitchat.android.mosh.Changes.plain(appVersion(shellContext))).apply()
+                    },
+                    onAnnouncements = { com.bitchat.android.mosh.MoshAnnouncements.dismiss(context); page = Page.ANNOUNCEMENTS }, onTap = onNotice)
             }
-            page == Page.UPDATE -> MoshPage("Update", { page = pageFrom }) { UpdatePage(appVersion(context)) }
+            page == Page.UPDATE -> MoshPage("Update", { page = pageFrom }) { UpdatePage(appVersion(context), onLater = { page = pageFrom }) }
             page == Page.NEED_HELP -> MoshPage(if (help.size > 1) "${help.size} friends need help" else "A friend needs help", { page = null }, action = { Call112() }) {
                 NeedHelpPage(help, MoshRuntime.myLocation.collectAsState().value, clockNow, onFind = { goFind(it, false) },
                     onMessage = { page = null; chatViewModel.showPrivateChatSheet(it) })
@@ -272,6 +285,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                         )
                         HomeTab.FIND -> Column {
                             banners()
+                            LookingStrips(onOpen = { quietFor = it })
                             Box(Modifier.weight(1f)) {
                                 androidx.compose.runtime.key(openFind?.second, findRequest) {
                                     FindScreen(focusPeerID = findFocus, focusMeeting = findMeeting, tabAgain = findAgain, lastView = findView,
@@ -279,7 +293,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                                         onAddFriend = addFriend,
                                         onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) },
                                         onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) },
-                                        onOfflineMaps = { page = Page.MAPS })
+                                        onOfflineMaps = { page = Page.MAPS }, onLookFor = { quietFor = it })
                                 }
                             }
                         }
@@ -307,11 +321,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // What's new and the battery page never cover an alert, mine or a friend's: they wait, and are back once it is over.
     // A friend's alert not heard for half an hour (their phone died) no longer holds them back.
     val alerting = showHelp || ownHelpOn || remember(help, clockNow) { com.bitchat.android.mosh.MoshUpdater.alertLive() }
-    if (!alerting) whatsNew?.let { v -> WhatsNewDialog(v) {
-        whatsNew = null
-        shellContext.getSharedPreferences("moshgrid_whats_new", android.content.Context.MODE_PRIVATE).edit()
-            .putString("seen", com.bitchat.android.mosh.Changes.plain(appVersion(shellContext))).apply()
-    } }
     if (turnOffAsk) TurnOffDialog { turnOffAsk = false }
     if (newSheet) NewSheet(onDismiss = { newSheet = false }, onAddFriend = addFriend, onNewGroup = { newGroup = true },
         onSeveral = { page = Page.BROADCAST })
@@ -374,6 +383,22 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                     chatViewModel.blockFriend(peer, f?.noiseKeyHex, f?.displayName)
                 },
                 onRemoved = { profileOpen = null; closeChat() })
+        }
+    }
+    quietFor?.let { peer ->
+        val name = MoshRuntime.friends.displayName(peer) ?: "a friend"
+        Box(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+            if (askNear == peer) {
+                MoshPage("Ask friends", { askNear = null }) {
+                    QuietAskPage(peer, onSend = { to, text -> chatViewModel.sendPrivateTo(to, text) }, onDone = { askNear = null })
+                }
+            } else {
+                MoshPage("Look for $name", { quietFor = null }) {
+                    QuietPage(peer, onAsk = { askNear = peer },
+                        onMessage = { quietFor = null; chatViewModel.showPrivateChatSheet(peer) },
+                        onFind = { quietFor = null; goFind(peer, false) })
+                }
+            }
         }
     }
     // Close-range Find: a friend asked this phone to flash and I said yes. Over everything.

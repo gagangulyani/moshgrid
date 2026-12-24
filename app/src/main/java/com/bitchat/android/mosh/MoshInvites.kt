@@ -218,7 +218,7 @@ object MoshInvites {
                 val isNew = b.onRequest(sender, p, me) { k ->
                     MoshRuntime.isInitialised && MoshRuntime.mutualFriends().any { it.noiseKeyHex == k }
                 }
-                if (isNew) notify(context, "${p.name.trim()} wants to add you", "Open MoshGrid to accept or decline.")
+                if (isNew) notify(context, NoteCopy.request(p.name, inPerson = false), request = true)
             }
             FriendInvite.ADDED_QR -> {
                 val me = VerificationService.myNoiseKeyHex()
@@ -236,7 +236,7 @@ object MoshInvites {
             FriendInvite.ACCEPT -> {
                 val match = b.onAccept(sender, p) ?: return
                 befriend(context, match.link.noiseKeyHex, match.link.nostrPubHex, p.name.trim(), theyAddedUs = true)
-                notify(context, "${p.name.trim()} added you", "You're friends now.")
+                notify(context, NoteCopy.accepted(p.name))
             }
         }
     }
@@ -329,7 +329,7 @@ object MoshInvites {
         val name = requestFrom(p.noiseKeyHex)?.name ?: return
         if (isNew) requestShown(context, name)
         // The plain favourite note usually arrives first: put the real name on the notification.
-        else if (before == InviteBook.UNKNOWN_NAME && name != before) notify(context, "$name added you", "Add them back to be friends.")
+        else if (before == InviteBook.UNKNOWN_NAME && name != before) notify(context, NoteCopy.request(name, inPerson = true), request = true)
     }
 
     /** "[FAVORITED]" over Bluetooth (from any app version) from someone I haven't added. */
@@ -354,7 +354,7 @@ object MoshInvites {
 
     private fun requestShown(context: Context, name: String) {
         MoshMonitor.event(context, "friend_request_shown")
-        notify(context, "$name added you", "Add them back to be friends.")
+        notify(context, NoteCopy.request(name, inPerson = true), request = true)
     }
 
     /** I added them (either way), so a request from them is answered. */
@@ -456,7 +456,8 @@ object MoshInvites {
         context.getSharedPreferences("bitchat_prefs", Context.MODE_PRIVATE).getString("nickname", null)
             ?.trim()?.take(32)?.let { fitLabel(it) }?.ifBlank { null } ?: "A friend"
 
-    internal fun notify(context: Context, title: String, text: String) {
+    /** [request]: someone wants to be friends, so the notification has "See who it is" (board Shade). */
+    internal fun notify(context: Context, copy: NoteCopy.Note, request: Boolean = false) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching {
@@ -469,11 +470,12 @@ object MoshInvites {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val n = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text)
+                .setSmallIcon(R.drawable.ic_notification).setContentTitle(copy.title).setContentText(copy.text)
                 .setContentIntent(open).setAutoCancel(true)
+                .apply { if (request) addAction(0, "See who it is", open) }
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle("Friend request").build())
+                    .setContentTitle(copy.publicTitle).build())
                 .build()
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n)
         }.onFailure { MoshMonitor.failed("notify_failed", it) }

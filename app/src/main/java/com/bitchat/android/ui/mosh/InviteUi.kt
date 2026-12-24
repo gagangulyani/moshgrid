@@ -187,47 +187,61 @@ internal fun PillButton(label: String, primary: Boolean, modifier: Modifier = Mo
 
 @Composable
 internal fun RequestRow(r: InviteRequest) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val view = androidx.compose.ui.platform.LocalView.current
     val cs = MaterialTheme.colorScheme
-    val ago = agoShort(System.currentTimeMillis() - r.atMs)
+    val context = LocalContext.current
+    val how = com.bitchat.android.mosh.AcceptCopy.how(r.inPerson, r.viaBluetooth)
+    var asking by remember(r.noiseKeyHex) { mutableStateOf(false) }
+    if (asking) AcceptOnceDialog(r) { asking = false }
+    // Board Requests: the name, how they came, Accept. Decline is the small x left of it: no on the left, yes on the right.
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MoshAvatar(r.name, r.noiseKeyHex, 44.dp)
         Column(Modifier.weight(1f)) {
-            Text(if (r.inPerson) "${r.name} added you" else "${r.name} wants to add you", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 2)
-            Text((if (r.inPerson) "Scanned your code" else "Used your invite link") + " · $ago", fontSize = 13.sp, color = cs.onSurfaceVariant, maxLines = 1)
+            Text(r.name, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(com.bitchat.android.mosh.AcceptCopy.line(how) + " · " + agoShort(System.currentTimeMillis() - r.atMs), fontSize = 13.sp,
+                color = cs.onSurfaceVariant, maxLines = 1)
         }
-        var confirm by remember(r.noiseKeyHex) { mutableStateOf(false) }
-        val sameName = remember(r.name) { com.bitchat.android.mosh.MoshRuntime.friends.friends().any { it.displayName.equals(r.name, ignoreCase = true) } }
-        val accept = { friendAddedHaptic(view); scope.launch {
-            if (withContext(Dispatchers.IO) { MoshInvites.accept(context, r) })
-                com.bitchat.android.mosh.JustAdded.mark(r.noiseKeyHex, r.name.takeUnless { it == com.bitchat.android.mosh.InviteBook.UNKNOWN_NAME } ?: "")
-        }; Unit }
-        if (confirm) {
-            // Anyone nearby can claim "added you" over Bluetooth, and anyone can use any name; adding shares my location and Alerts.
-            AlertDialog(onDismissRequest = { confirm = false },
-                title = { Text(if (r.inPerson) "Add ${r.name} back?" else "Add ${r.name}?") },
-                text = {
-                    Text((if (sameName) "You already have a friend called ${r.name}. Check it's really them.\n\n" else "") +
-                        (if (r.inPerson) "Only if you just showed ${r.name} your code. " else "") + "Friends see where you are and get your calls for help.\n\n" +
-                        "Their key starts ${com.bitchat.android.mosh.shortKey(r.noiseKeyHex)}.")
-                },
-                confirmButton = { TextButton(onClick = { confirm = false; accept() }) { Text(if (r.inPerson) "Add back" else "Add") } },
-                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Not now") } })
-        }
-        // Icon-only decline, so Accept is the one clear action. Always left of it: no on the left, yes on the right.
         Box(Modifier.size(48.dp).clip(MoshShapes.Pill).border(1.5.dp, cs.outline, MoshShapes.Pill)
             .clickable(role = Role.Button, onClickLabel = "Decline ${r.name}") { MoshInvites.decline(context, r) }
             .semantics { contentDescription = "Decline ${r.name}" },
             contentAlignment = Alignment.Center) { Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(18.dp)) }
         Box(Modifier.heightIn(min = 48.dp).clip(MoshShapes.Pill).background(cs.primary)
-            .clickable(role = Role.Button) { if (r.needsConfirm || sameName) confirm = true else accept() }
+            .clickable(role = Role.Button) { asking = true }.semantics { contentDescription = "Accept ${r.name}" }
             .padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            Text(if (r.inPerson) "Add back" else "Accept", color = cs.onPrimary, fontWeight = FontWeight.ExtraBold)
+            Text("Accept", color = cs.onPrimary, fontWeight = FontWeight.ExtraBold)
         }
     }
+}
+
+/**
+ * Board AcceptMaya: every Accept asks once, because a friend sees where you are and gets your calls for help. Anyone
+ * nearby can claim "scanned your code" over Bluetooth, and anyone can use any name, so those are said too.
+ */
+@Composable
+internal fun AcceptOnceDialog(r: InviteRequest, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val view = androidx.compose.ui.platform.LocalView.current
+    val same = remember(r.name) { com.bitchat.android.mosh.AcceptCopy.sameName(r.name, com.bitchat.android.mosh.MoshRuntime.friends.friends().map { it.displayName }) }
+    val ask = com.bitchat.android.mosh.AcceptCopy.of(r.name, com.bitchat.android.mosh.AcceptCopy.how(r.inPerson, r.viaBluetooth), same)
+    AlertDialog(onDismissRequest = onClose,
+        title = { Text(ask.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(ask.text)
+                ask.warning?.let { Text(it, fontWeight = FontWeight.Bold) }
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            friendAddedHaptic(view)
+            // Closed once it is done: closing first would cancel this scope.
+            scope.launch {
+                if (withContext(Dispatchers.IO) { MoshInvites.accept(context, r) })
+                    com.bitchat.android.mosh.JustAdded.mark(r.noiseKeyHex, r.name.takeUnless { it == com.bitchat.android.mosh.InviteBook.UNKNOWN_NAME } ?: "")
+                onClose()
+            }
+        }) { Text(ask.yes) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(ask.no) } })
 }
 
 internal fun agoShort(ms: Long): String = when {

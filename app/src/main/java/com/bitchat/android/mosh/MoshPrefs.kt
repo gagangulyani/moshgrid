@@ -119,6 +119,10 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         val key = noiseKeyHex.lowercase()
         prefs.edit().putStringSet("nearby_watch", if (on) nearbyWatch + key else nearbyWatch - key).apply()
     }
+    /** 1.9 Looking for (8.2): one line per friend looked for ([LookingFor.encode]); stays until Stop. */
+    var lookingFor: Set<String>
+        get() = prefs.getStringSet("looking_for", emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet("looking_for", v).apply()
 
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)

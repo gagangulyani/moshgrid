@@ -134,6 +134,8 @@ class MeshForegroundService : Service() {
     private val moshTicker by lazy { com.bitchat.android.mosh.MoshTicker(applicationContext, scope) }
     private var isShuttingDown: Boolean = false
     private var lastNotifiedPeerCount: Int? = null
+    private var lastNote: com.bitchat.android.mosh.NoteCopy.Note? = null
+    private var lookingJob: kotlinx.coroutines.Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -174,6 +176,10 @@ class MeshForegroundService : Service() {
                     if (isInForeground) updateNotification(force = false)
                 }
         }
+        // 1.9 (8.3): "Looking for Jo" on this notification while it is on.
+        lookingJob = scope.launch {
+            com.bitchat.android.mosh.MoshLooking.entries.collect { if (isInForeground) updateNotification(force = false) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -188,7 +194,7 @@ class MeshForegroundService : Service() {
             ACTION_STOP -> {
                 // Stop FGS and mesh cleanly
                 stopTickerCleanly()
-                updateJob?.cancel()
+                updateJob?.cancel(); lookingJob?.cancel()
                 updateJob = null
                 try { com.bitchat.android.services.MessageRouter.tryGetInstance()?.stopOutboxScheduler() } catch (_: Exception) { }
                 try { unifiedMeshService?.stopServices() ?: meshService?.stopServices() } catch (_: Exception) { }
@@ -202,7 +208,7 @@ class MeshForegroundService : Service() {
             ACTION_QUIT -> {
                 isShuttingDown = true
                 stopTickerCleanly()
-                updateJob?.cancel()
+                updateJob?.cancel(); lookingJob?.cancel()
                 updateJob = null
                 try { stopForeground(true) } catch (_: Exception) { }
                 clearMeshNotifications()
@@ -305,7 +311,9 @@ class MeshForegroundService : Service() {
         }
         val count = getUnifiedActivePeerCount()
         if (MeshServicePreferences.isBackgroundEnabled(true) && mayRun(this)) {
-            if (lastNotifiedPeerCount != count) {
+            // 1.9: the words are about friends, not phones nearby, so they are what decides a new notification.
+            val note = serviceNote()
+            if (lastNotifiedPeerCount != count || lastNote != note) {
                 startForegroundCompat(buildNotification(count))
                 lastNotifiedPeerCount = count
             }
@@ -348,12 +356,15 @@ class MeshForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         )
 
-        val title = getString(R.string.app_name)
-        val content = getString(R.string.mesh_service_notification_content, activePeers)
+        // Board Shade: "MoshGrid is on" / "3 friends can see you" (the phones nearby, [activePeers], aren't friends).
+        val note = serviceNote().also { lastNote = it }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(title)
-            .setContentText(content)
+            .setContentTitle(note.title)
+            .setContentText(note.text)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(this, CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(note.publicTitle).build())
             .setSmallIcon(R.drawable.ic_notification)   // a full-colour icon shows as a grey square in the status bar
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -367,6 +378,15 @@ class MeshForegroundService : Service() {
                 quitPendingIntent
             )
             .build()
+    }
+
+    /** Friends who get where I am: mutual, not paused, with sharing on. */
+    private fun serviceNote(): com.bitchat.android.mosh.NoteCopy.Note {
+        val rt = com.bitchat.android.mosh.MoshRuntime
+        if (!rt.isInitialised) return com.bitchat.android.mosh.NoteCopy.service(0, sharing = true)
+        val paused = rt.prefs.pausedFriends
+        return com.bitchat.android.mosh.NoteCopy.service(rt.mutualFriends().count { it.peerID !in paused }, rt.prefs.shareLocation,
+            com.bitchat.android.mosh.MoshLooking.names())
     }
 
     private fun createChannel() {
@@ -444,8 +464,8 @@ class MeshForegroundService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             NotificationManagerCompat.from(this).notify(RESUME_NOTIFICATION_ID, NotificationCompat.Builder(this, RESUME_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("Tap to keep sharing your location")
-                .setContentText("MoshGrid restarted, so friends can't see you until you tap.")
+                .setContentTitle(com.bitchat.android.mosh.NoteCopy.resumeLocation().title)
+                .setContentText(com.bitchat.android.mosh.NoteCopy.resumeLocation().text)
                 .setContentIntent(resume).setAutoCancel(true).build())
         }.onFailure { com.bitchat.android.mosh.MoshMonitor.failed("notify_failed", it) }
     }
@@ -459,7 +479,7 @@ class MeshForegroundService : Service() {
     override fun onDestroy() {
         running = false
         moshTicker.stop()
-        updateJob?.cancel()
+        updateJob?.cancel(); lookingJob?.cancel()
         updateJob = null
         // Cancel the service coroutine scope to prevent leaks
         try { serviceJob.cancel() } catch (_: Exception) { }

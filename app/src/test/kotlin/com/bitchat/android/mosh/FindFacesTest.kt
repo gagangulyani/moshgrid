@@ -92,11 +92,11 @@ class FindFacesTest {
         assertNull(m.action)
     }
 
-    @Test fun `nothing heard for 15 minutes, quiet, ring them until Phase 8`() {
+    @Test fun `nothing heard for 15 minutes, quiet, look for them (Phase 8)`() {
         val m = why(friend("Kai"), at(10.0, 10.0, 2 * 3_600_000L), 25 * 60_000L)
         assertEquals(FindFaces.Why.QUIET, m.why)
         assertEquals("Nothing heard for 25 min", m.line(now))
-        assertEquals("Ring Kai", m.action)
+        assertEquals("Look for Kai", m.action)
         assertEquals("Nothing heard for 2 h", why(friend("Kai"), null, 2 * 3_600_000L + 60_000L).line(now))
     }
 

@@ -594,6 +594,20 @@ object TestHookDriver {
             }
             "flash_accept" -> ok("flash_accept").put("accepted", com.bitchat.android.mosh.MoshFlash.accept(context, intent.requiredString("peer"), null))
             "flash_stop" -> { com.bitchat.android.mosh.MoshFlash.endMine(); ok("flash_stop") }
+            // 1.9 Phase 8 (sc_looking_for): Looking for a friend, its state, and a shorter quiet rule.
+            "looking_start" -> ok("looking_start").put("started", com.bitchat.android.mosh.MoshLooking.start(context, intent.requiredString("peer")))
+            "looking_stop" -> { com.bitchat.android.mosh.MoshLooking.stop(context, intent.requiredString("peer")); ok("looking_stop") }
+            "looking_state" -> {
+                val peer = intent.getStringExtra("peer").orEmpty()
+                com.bitchat.android.mosh.MoshLooking.check(context)
+                val found = com.bitchat.android.mosh.MoshLooking.ringing.value[peer]
+                ok("looking_state").put("looking", com.bitchat.android.mosh.MoshLooking.isLooking(peer))
+                    .put("count", com.bitchat.android.mosh.MoshLooking.entries.value.size)
+                    .put("ringing", found != null).put("route", found?.route?.name ?: "")
+                    .put("saved", com.bitchat.android.mosh.MoshRuntime.prefs.lookingFor.size)
+            }
+            "quiet_ms" -> { com.bitchat.android.mosh.MoshLooking.quietMs = intent.getStringExtra("ms")?.toLongOrNull() ?: com.bitchat.android.mosh.LookingFor.QUIET_MS
+                ok("quiet_ms").put("ms", com.bitchat.android.mosh.MoshLooking.quietMs) }
             // 1.7.5 search session: answer a friend's "stay put" ask, and what each side sees.
             "session_answer" -> {
                 com.bitchat.android.mosh.MoshFindSession.answerForTest(context, intent.requiredString("peer"), intent.getStringExtra("stay") != "false")
@@ -674,6 +688,7 @@ object TestHookDriver {
                     .put("auto_gig_day", p.autoGigDay).put("auto_gig_used_ms", p.autoGigUsedMs)
                     .put("share_until_ms", p.shareUntilMs)
                     .put("nearby_watch", p.nearbyWatch.size)
+                    .put("looking_for", p.lookingFor.size)
             }
             "mosh_me" -> {
                 val lat0 = 0.5; val lon0 = 0.25  // synthetic test point
