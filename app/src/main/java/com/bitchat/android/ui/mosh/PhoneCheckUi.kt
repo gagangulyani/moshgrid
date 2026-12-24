@@ -41,6 +41,9 @@ import com.bitchat.android.mosh.Notices
 import com.bitchat.android.mosh.PhoneCheck
 import com.bitchat.android.ui.ChatViewModel
 
+/** Bumped by Phone check's own switches, so their rows change at once and not at the next 2 s look. */
+private val switchChanges = androidx.compose.runtime.mutableIntStateOf(0)
+
 /** Phone check's rows right now, read again on coming back from the phone's settings and every 2 s while shown. */
 @Composable
 internal fun rememberPhoneCheck(chatViewModel: ChatViewModel): List<PhoneCheck.Row> {
@@ -55,10 +58,11 @@ internal fun rememberPhoneCheck(chatViewModel: ChatViewModel): List<PhoneCheck.R
     val aware = com.bitchat.android.wifiaware.WifiAwareController
     val wifiSupported by aware.supported.collectAsState()
     val wifiOn by aware.enabled.collectAsState()
-    val internet = remember(tick, returns) { prefs.internet }
+    val switched = switchChanges.intValue
+    val internet = remember(tick, returns, switched) { prefs.internet }
     val net = rememberNetState(internet)
     val permissions = remember { com.bitchat.android.onboarding.PermissionManager(context) }
-    val facts = remember(phone, keepOn, nearby, wifiSupported, wifiOn, net, tick, returns) {
+    val facts = remember(phone, keepOn, nearby, wifiSupported, wifiOn, net, tick, returns, switched) {
         PhoneCheck.Facts(
             phone = phone, keepOn = keepOn, useBluetooth = prefs.bluetooth, useInternet = internet,
             wifi = if (wifiSupported) wifiOn else null, roughLocation = Allowed.roughLocation(context), ringsOnSilent = ringsOnSilent(context),
@@ -104,6 +108,7 @@ internal fun PhoneCheckPage(chatViewModel: ChatViewModel, onBatterySteps: () -> 
             else -> Unit
         }
         com.bitchat.android.mosh.MoshNetworkGate.apply(context, prefs)
+        switchChanges.intValue++
     }
     val broken = rows.filter { it.broken }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
