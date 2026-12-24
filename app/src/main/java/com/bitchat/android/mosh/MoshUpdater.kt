@@ -227,7 +227,7 @@ object MoshUpdater {
         val app = context.applicationContext
         if (BuildConfig.PLAY_STORE) return  // Play installs updates; Play policy forbids self-updates
         if (!MoshRuntime.isInitialised || !MoshRuntime.prefs.internet) {
-            _check.value = Check.Error("Internet is off for MoshGrid. Turn it on in Network to check.")
+            _check.value = Check.Error("Internet is off for MoshGrid. Turn on Use internet in Phone check to check.")
             return
         }
         if (_check.value == Check.Checking) return

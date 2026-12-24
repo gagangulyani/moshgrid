@@ -118,7 +118,7 @@ fun ProfilePage(
             }
             ProfileCard {
                 MoshSwitchRow("$name can see where I am",
-                    if (!MoshRuntime.prefs.shareLocation) "Off for everyone right now. Calling for help always shows it"
+                    if (!MoshRuntime.prefs.shareLocation) "Off for everyone in Who can see me. Calling for help always shows it"
                     else "Calling for help always shows it",
                     f.peerID !in paused, onChange = { on -> MoshRuntime.prefs.setPaused(f.peerID, !on); paused = MoshRuntime.prefs.pausedFriends })
             }

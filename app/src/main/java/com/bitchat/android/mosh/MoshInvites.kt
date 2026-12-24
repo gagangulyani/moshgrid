@@ -92,7 +92,7 @@ object MoshInvites {
         val toast = { msg: String -> main.post { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() } }
         if (!MoshRuntime.isInitialised || !nostrAllowed(MoshRuntime.prefs)) {
             pending?.keep(code)
-            if (!retry) toast("This invite needs Internet. MoshGrid keeps it and opens it once Internet is on (Network).")
+            if (!retry) toast("This invite needs the internet. MoshGrid keeps it and opens it once Use internet is on (Phone check).")
             return
         }
         // A second short link while one is being looked up: keep it, so it isn't lost.
