@@ -11,6 +11,8 @@ object LookingFor {
     /** Quiet: nothing for this long (as [FriendStateStore.SILENT_AFTER_MS]). */
     const val QUIET_MS = FriendStateStore.SILENT_AFTER_MS
     const val RING_GAP_MS = 30 * 60_000L
+    /** At ring time Jo must be connected, or heard this recently (Ruling: no late ring for a hear that has gone stale). */
+    const val FRESH_MS = 2 * 60_000L
 
     /**
      * [startMs]: when Start was tapped; [sinceMs]: only what is heard after this counts (the start, the last ring, or when
@@ -45,6 +47,9 @@ object LookingFor {
         val heard = (s.lastHeardMs ?: Long.MIN_VALUE) > e.sinceMs
         if (!byBluetooth && !heard) return Step(e, null)
         if (e.lastRingMs != 0L && nowMs - e.lastRingMs < RING_GAP_MS) return Step(e, null)
+        // A hear from inside the gap may be old by now: ring only if Jo is still there, else forget it and wait.
+        val fresh = s.connectedNow || listOfNotNull(s.lastHeardMs, s.connectedAtMs).any { nowMs - it <= FRESH_MS }
+        if (!fresh) return Step(e.copy(sinceMs = nowMs), null)
         val route = if (byBluetooth || s.connectedNow) Route.BLUETOOTH else Route.HEARD
         return Step(e.copy(sinceMs = nowMs, lastRingMs = nowMs, armed = false), route)
     }

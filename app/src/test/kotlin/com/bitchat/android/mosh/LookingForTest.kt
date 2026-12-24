@@ -80,10 +80,23 @@ class LookingForTest {
     @Test fun `at most one ring per 30 min per friend`() {
         var e = LookingFor.step(Entry(t0, t0, 0L, true), quietSince(t0 + min), t0 + min).entry   // rang at +1
         e = LookingFor.step(e, quietSince(t0 + min), t0 + 17 * min).entry                        // quiet again, armed
-        val early = LookingFor.step(e, quietSince(t0 + 20 * min), t0 + 20 * min)
-        assertNull("heard again at +20, only 19 min after the last ring", early.ring)
-        val later = LookingFor.step(early.entry, quietSince(t0 + 20 * min), t0 + 31 * min)
-        assertEquals("rings once the 30 min are up", Route.HEARD, later.ring)
+        val early = LookingFor.step(e, quietSince(t0 + 30 * min), t0 + 30 * min)
+        assertNull("heard again at +30, only 29 min after the last ring", early.ring)
+        val later = LookingFor.step(early.entry, quietSince(t0 + 31 * min), t0 + 31 * min)
+        assertEquals("rings once the 30 min are up, Jo still heard", Route.HEARD, later.ring)
+    }
+
+    @Test fun `a hear from inside the 30 min that has gone stale doesn't ring late`() {
+        var e = LookingFor.step(Entry(t0, t0, 0L, true), quietSince(t0 + min), t0 + min).entry   // rang at +1
+        e = LookingFor.step(e, quietSince(t0 + min), t0 + 17 * min).entry                        // quiet again, armed
+        e = LookingFor.step(e, quietSince(t0 + 20 * min), t0 + 20 * min).entry                   // heard at +20, too soon
+        val late = LookingFor.step(e, quietSince(t0 + 20 * min), t0 + 31 * min)
+        assertNull("Jo went quiet again since +20: no ring at +31", late.ring)
+        assertTrue(late.entry.armed)
+        assertEquals("the stale hear is dropped", t0 + 31 * min, late.entry.sinceMs)
+        assertEquals("heard again later rings", Route.HEARD, LookingFor.step(late.entry, quietSince(t0 + 32 * min), t0 + 32 * min).ring)
+        assertEquals("connected now rings", Route.BLUETOOTH,
+            LookingFor.step(e, Seen(t0 + 20 * min, t0 + 20 * min, connectedNow = true), t0 + 31 * min).ring)
     }
 
     @Test fun `a shorter quiet rule (debug hook) is used`() {
