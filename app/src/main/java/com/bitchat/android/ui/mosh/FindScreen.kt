@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -1031,7 +1032,8 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     // cameraTick is read here so the labels recompose, and move, with the camera.
     if (shown != null && styleReady != null && cameraTick >= 0) {
         val density = androidx.compose.ui.platform.LocalDensity.current
-        Box(Modifier.fillMaxSize()) {
+        // Clipped, so a friend off the top of the map is not drawn over the header (the name and line above the map).
+        Box(Modifier.fillMaxSize().clipToBounds()) {
             val spots = markers.map { mk ->
                 val p = shown.projection.toScreenLocation(LatLng(mk.lat, mk.lon))
                 with(density) { p.x.toDp() } to with(density) { p.y.toDp() }
