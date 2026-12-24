@@ -77,7 +77,7 @@ internal fun KeepOnRows(facts: KeepOn.Facts, onConfirm: (KRow) -> Unit) {
                 notHere = "I can't find it", onFix = { fix(row) { KeepRunning.openBatterySettings(context) } },
                 onDone = { onConfirm(row) }, doneLabel = "It's off the list", onPass = { pass(row) })
             KRow.UNUSED_APPS -> KeepOnCard(Icons.Outlined.PowerSettingsNew, "Pause app activity if unused",
-                "Switch it off, or Android takes MoshGrid's permissions back between gigs", done, row in tried,
+                "Switch it off, or Android takes away location and Bluetooth between gigs", done, row in tried,
                 notHere = "My phone doesn't allow this", onFix = { fix(row) { KeepRunning.openAppSettings(context) } },
                 onDone = null, onPass = { pass(row) })
         }

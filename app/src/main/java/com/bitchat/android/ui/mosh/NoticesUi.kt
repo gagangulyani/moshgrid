@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,7 +114,7 @@ internal fun rememberNoticeFacts(myAlertOn: Boolean): Notices.Facts {
         myAlertOn = myAlertOn,
         alerts = alerts.map { (peer, h) -> Notices.FriendAlert(peer, MoshRuntime.friends.displayName(peer) ?: "A friend", h.raisedAtMs, h.note, h.alertId,
             away = helpAway(me, h), noPlace = com.bitchat.android.mosh.HelpRepeater.isLocationUnknown(h)) },
-        requests = requests.map { it.noiseKeyHex to it.name },
+        requests = requests.sortedByDescending { it.atMs }.map { it.noiseKeyHex to it.name },
         update = update,
     )
 }
@@ -139,9 +140,10 @@ internal fun openSettingFor(context: Context, id: Notices.Id) {
 }
 
 private fun iconOf(id: Notices.Id): ImageVector = when (id) {
-    Notices.Id.MY_ALERT, Notices.Id.FRIENDS_ALERT -> Icons.Outlined.Warning
-    Notices.Id.REQUESTS -> Icons.Outlined.PersonAdd
-    Notices.Id.UPDATE -> Icons.Outlined.SystemUpdate
+    Notices.Id.MY_ALERT, Notices.Id.FRIENDS_ALERT, Notices.Id.FIX -> Icons.Outlined.Warning
+    Notices.Id.REQUESTS, Notices.Id.REQUEST -> Icons.Outlined.PersonAdd
+    Notices.Id.UPDATE, Notices.Id.WHATS_NEW -> Icons.Outlined.SystemUpdate
+    Notices.Id.NEWS -> Icons.Outlined.Campaign
     Notices.Id.NOTIFICATIONS_OFF -> Icons.Outlined.NotificationsOff
     Notices.Id.BLUETOOTH_OFF -> Icons.Outlined.BluetoothDisabled
     Notices.Id.NOT_ALLOWED, Notices.Id.LOCATION_OFF -> Icons.Outlined.LocationOff
@@ -215,46 +217,134 @@ internal fun NoticesBell(notices: List<Notices.Notice>, onClick: () -> Unit) {
     }
 }
 
-/** Everything that needs you in one place, also what you closed as a banner. */
+/**
+ * Board Notifications: "Needs you", then "Good to know". Every row is a title and at most two lines; a longer one opens
+ * in a sheet with its whole text (board NoteLong). Requests have Accept in the row; things to fix fold into one row.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun NoticesPage(notices: List<Notices.Notice>, onAnnouncements: () -> Unit, onTap: (Notices.Notice) -> Unit) {
+internal fun NoticesPage(sections: Notices.Sections, fixes: List<Notices.Notice>, whatsNew: Changes.Version?, onWhatsNewSeen: () -> Unit,
+                         onAnnouncements: () -> Unit, onTap: (Notices.Notice) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val mine = remember { com.bitchat.android.mosh.Changes.find(com.bitchat.android.mosh.Changes.load(context), appVersion(context)) }
+    val requests by MoshInvites.requests.collectAsState()
+    val news = com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState().value
+    var accepting by remember { mutableStateOf<com.bitchat.android.mosh.InviteRequest?>(null) }
+    var long by remember { mutableStateOf<Notices.Notice?>(null) }
+    var fixing by remember { mutableStateOf(false) }
+    var stayReady by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
-    if (showNew && mine != null) WhatsNewDialog(mine) { showNew = false }
+    accepting?.let { r -> AcceptOnceDialog(r) { accepting = null } }
+    if (showNew && whatsNew != null) WhatsNewDialog(whatsNew) { showNew = false; onWhatsNewSeen() }
+    val act: (Notices.Notice) -> Unit = { n ->
+        when (n.id) {
+            Notices.Id.REQUEST -> requests.firstOrNull { it.noiseKeyHex == n.peer }?.let { accepting = it }
+            Notices.Id.FIX -> fixing = true
+            Notices.Id.NEWS -> long = n
+            Notices.Id.WHATS_NEW -> showNew = true
+            Notices.Id.UNUSED_APP -> stayReady = true
+            else -> onTap(n)
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (notices.isEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+        if (sections.empty) Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(40.dp))
-            Text("No notices right now", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("Friend requests, updates and anything that stops friends reaching you show up here.", fontSize = 15.sp,
-                color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        }
-        // Friends first: an alert or a request is a person waiting.
-        listOf("From friends" to notices.filter { it.id in FROM_FRIENDS }, "Needs you" to notices.filter { it.id !in FROM_FRIENDS }).forEach { (title, some) ->
-            if (some.isNotEmpty()) Box(Modifier.padding(horizontal = 16.dp)) { RowHeading(title) }
-            some.forEach { n -> NoticeTile(n, onClose = null) { onTap(n) } }
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.padding(horizontal = 16.dp)) {
-            Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
-                val newest = com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState().value.firstOrNull()
-                MoshActionRow("From MoshGrid", newest?.let { com.bitchat.android.mosh.MessageMarkup.preview(it.text).lineSequence().first() } ?: "News from the people who make it",
-                    Icons.Outlined.Campaign, onAnnouncements)
-                mine?.let { v -> MoshActionRow("What's new", "In MoshGrid ${v.version}", Icons.Outlined.SystemUpdate) { showNew = true } }
+            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = cs.primary, modifier = Modifier.size(40.dp))
+            Text(Notices.EMPTY.first, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(Notices.EMPTY.second, fontSize = 15.sp, color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (news.isNotEmpty()) androidx.compose.material3.TextButton(onClick = onAnnouncements, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("All news", fontWeight = FontWeight.Bold)
             }
         }
-        // Switches only this phone's maker has. No app can read or ask for them, so the steps stay here to look up.
-        Box(Modifier.padding(horizontal = 16.dp)) { KeepRunningSteps() }
+        listOf("Needs you" to sections.needsYou, "Good to know" to sections.goodToKnow).forEach { (title, rows) ->
+            if (rows.isEmpty()) return@forEach
+            Box(Modifier.padding(horizontal = 16.dp)) { RowHeading(title) }
+            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface)) {
+                rows.forEach { n -> NoteRow(n, onAction = { act(n) }, onOpen = { long = n }) }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+    long?.let { n ->
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { long = null }) {
+            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(n.title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                if (n.id == Notices.Id.NEWS) {
+                    val newest = news.firstOrNull()
+                    newest?.let { Text(Notices.newsDate(it.atSec * 1000, System.currentTimeMillis()), fontSize = 14.sp, color = cs.onSurfaceVariant) }
+                    Text(newest?.text?.let { com.bitchat.android.mosh.MessageMarkup.preview(it) } ?: n.line.orEmpty(), fontSize = 16.sp)
+                    PillButton("All news", primary = true) { long = null; onAnnouncements() }
+                } else {
+                    n.line?.let { Text(it, fontSize = 16.sp) }
+                    PillButton(n.action, primary = true) { long = null; act(n) }
+                }
+            }
+        }
+    }
+    if (fixing) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { fixing = false }) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("${fixes.size} things to fix", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            fixes.forEach { f -> NoticeTile(f, onClose = null) { fixing = false; onTap(f) } }
+        }
+    }
+    if (stayReady) StayReadySheet(onOpen = { stayReady = false; KeepRunning.openAppSettings(context) }, onClose = { stayReady = false })
+}
+
+/** One row of the Notifications page: icon, a title on one line, at most two more, and its button. */
+@Composable
+private fun NoteRow(n: Notices.Notice, onAction: () -> Unit, onOpen: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    var cut by remember(n) { mutableStateOf(false) }
+    val tint = when (n.level) { Notices.Level.HELP -> MoshColors.Red; Notices.Level.WARN -> MoshColors.Amber; Notices.Level.INFO -> cs.primary }
+    // A row cut short opens whole in a sheet; one that fits does its action.
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { if (cut || n.id == Notices.Id.NEWS) onOpen() else onAction() }
+        .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (n.id == Notices.Id.REQUEST) MoshAvatar(n.title, n.peer.orEmpty(), 40.dp)
+        else IconBubble(iconOf(n.id), tint)
+        Column(Modifier.weight(1f)) {
+            Text(n.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            n.line?.let { Text(it, fontSize = 14.sp, color = cs.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                onTextLayout = { r -> if (r.hasVisualOverflow) cut = true }) }
+        }
+        if (n.id != Notices.Id.NEWS) Button(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary)) {
+            Text(n.action, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
-private val FROM_FRIENDS = setOf(Notices.Id.FRIENDS_ALERT, Notices.Id.REQUESTS)
+/** Board StayReady: the old "between gigs" one, rewritten, with the one switch and three steps. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun StayReadySheet(onOpen: () -> Unit, onClose: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose) {
+        Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Stay ready for the next gig", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Don't open MoshGrid for a few months and Android takes away its location and Bluetooth. Friends then can't find you.",
+                fontSize = 15.sp, color = cs.onSurfaceVariant)
+            listOf("Tap the button below" to null, "Switch off" to "Pause app activity if unused", "Come back. We check it for you" to null)
+                .forEachIndexed { i, (step, sub) ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(32.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                            Text("${i + 1}", fontWeight = FontWeight.Bold, color = cs.primary)
+                        }
+                        Column {
+                            Text(step, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            sub?.let { Text(it, fontSize = 14.sp, color = cs.onSurfaceVariant) }
+                        }
+                    }
+                }
+            PillButton("Open the switch", primary = true, onClick = onOpen)
+            PillButton("Not now", primary = false, onClick = onClose)
+        }
+    }
+}
 
 /** The update: which version, how far along, what it brings, and the one thing to press. */
 @Composable
-internal fun UpdatePage(version: String) {
+internal fun UpdatePage(version: String, onLater: () -> Unit = {}) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val state by MoshUpdater.state.collectAsState()
@@ -279,7 +369,6 @@ internal fun UpdatePage(version: String) {
             Text(screen.title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             (state as? MoshUpdater.State.Downloading)?.let { d ->
                 LinearProgressIndicator(progress = { d.percent / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(MoshShapes.Pill))
-                Text("${d.percent}%", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             if (state is MoshUpdater.State.Installing || check is MoshUpdater.Check.Checking)
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(8.dp).clip(MoshShapes.Pill))
@@ -294,10 +383,11 @@ internal fun UpdatePage(version: String) {
                     }
                 }
             }
+            if (screen.later) PillButton("Later", primary = false, onClick = onLater)
         }
         if (u != null && u.highlights.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("What's new in ${u.versionName}", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("What's new", fontSize = 17.sp, fontWeight = FontWeight.Bold)
             u.highlights.forEach { Text("• $it", fontSize = 15.sp) }
         }
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Tile).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {

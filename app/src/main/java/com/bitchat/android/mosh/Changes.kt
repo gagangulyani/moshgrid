@@ -26,6 +26,9 @@ object Changes {
     /** The pop-up after an update: only when an older version ran before (not on a fresh install). */
     fun showAfterUpdate(lastSeen: String?, current: String): Boolean = lastSeen != null && lastSeen != plain(current)
 
+    /** 1.9: the version whose "What's new" row shows in Notifications until opened; null on a fresh install. */
+    fun whatsNew(lastSeen: String?, current: String): String? = if (showAfterUpdate(lastSeen, current)) plain(current) else null
+
     fun plain(versionName: String) = versionName.substringBefore('-')
 
     fun load(context: Context): List<Version> =
