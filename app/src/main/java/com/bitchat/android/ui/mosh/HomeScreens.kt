@@ -322,7 +322,7 @@ fun ChatsHome(
             items(shown, key = { (if (it.isGroup) "g:" else "p:") + it.peerID }) { r ->
                 val lit = !r.isGroup && highlightKey != null && r.noiseKeyHex == highlightKey
                 Column(if (lit) Modifier.background(cs.primaryContainer).semantics { stateDescription = "Just added" } else Modifier) {
-                    if (lit) Text(if (r.mutual) "Added. Say hi!" else "Added. Waiting for ${r.name} to accept", fontSize = 13.sp,
+                    if (lit) Text("Just added. Say hi!", fontSize = 13.sp,
                         fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
                     ChatRowItem(r) {
                         if (lit) com.bitchat.android.mosh.JustAdded.dismiss()

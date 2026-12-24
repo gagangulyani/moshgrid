@@ -35,7 +35,7 @@ import com.bitchat.android.mosh.TurnOff
 import kotlinx.coroutines.launch
 
 /**
- * "Turn off MoshGrid?" (You page, Chats ⋮ menu, the notification's Turn off). With my Help on it asks
+ * "Turn off MoshGrid?" (You page, the notification's Turn off). With my Help on it asks
  * to end Help first, so turning off never silently stops a Help that friends are counting on.
  */
 @Composable

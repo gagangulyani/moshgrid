@@ -990,6 +990,8 @@ object TestHookDriver {
         (base + extra).forEach { (name, off, meta) ->
             // Run again (e.g. to add an Alert): reuse the demo friend of that name, don't make a second one.
             val existing = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
+            // The release test's phone B is a real friend called Ben: never move a real friend.
+            if (name == "Ben" && existing != null && existing !in demoBen) return@forEach
             val peer = existing ?: run {
                 val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
                 FavoritesPersistenceService.shared.updateFavoriteStatus(key, name, true)
@@ -1003,6 +1005,7 @@ object TestHookDriver {
                 com.bitchat.android.mosh.MoshRuntime.store.apply(peer,
                     com.bitchat.android.mosh.LocationUpdate(lat + dLat, lon + dLon, 6f, now - meta.first * 60_000L, 70))
             }
+            if (name == "Ben") demoBen += peer
             made.put(JSONObject().put("name", name).put("peer", peer))
             // Kai keeps initials, to show the fallback.
             demoPhotoColors[name]?.let { (top, bottom) ->
@@ -1023,6 +1026,9 @@ object TestHookDriver {
         com.bitchat.android.mosh.ProfilePhotos.setMine(demoPhoto(0xFFB39DDB.toInt(), 0xFF4527A0.toInt()))
         return ok("mosh_demo").put("friends", made)
     }
+
+    /** Demo Bens made in this process (a real friend may also be called Ben). */
+    private val demoBen = mutableSetOf<String>()
 
     private val demoExtraNames = listOf("Alex", "Leo", "Mira", "Tess", "Omar", "Lina", "Dev", "Noor", "Ravi", "Zoe", "Ivo", "Rosa", "Finn", "Maya", "Eli")
 
