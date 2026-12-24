@@ -138,7 +138,10 @@ private fun CheckLine(row: PhoneCheck.Row, fix: (PhoneCheck.Fix) -> Unit, flip: 
             row.line?.let { Text(it, fontSize = 14.sp, color = cs.onSurfaceVariant) }
         }
         val f = row.fix
-        if (f != null && row.action != null) OutlinedButton(onClick = { fix(f) }, modifier = Modifier.heightIn(min = 48.dp)) {
+        // Plain text on the card colour with a clear outline: the theme's default read as a greyed-out, disabled button.
+        if (f != null && row.action != null) OutlinedButton(onClick = { fix(f) }, modifier = Modifier.heightIn(min = 48.dp),
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = cs.onSurface),
+            border = androidx.compose.foundation.BorderStroke(1.5.dp, cs.outline)) {
             Text(row.action, fontWeight = FontWeight.Bold)
         }
         else row.state?.let { Text(it, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurfaceVariant) }
