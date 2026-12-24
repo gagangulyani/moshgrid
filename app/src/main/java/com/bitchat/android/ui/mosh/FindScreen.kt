@@ -64,6 +64,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.draw.clip
@@ -837,7 +838,7 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                 val r = fr * 150 * k; val a = Math.toRadians(deg)
                 (165 * k + r * Math.sin(a)) to (165 * k - r * Math.cos(a))
             }
-            val nameRows = com.bitchat.android.mosh.LabelStack.rows(spots.map { (x, y) -> (x - 60).toFloat() to (y + 18).toFloat() }, 120f, 18f)
+            val nameRows = com.bitchat.android.mosh.LabelStack.rows(spots.map { (x, y) -> (x - 60).toFloat() to (y + 18).toFloat() }, 120f, 18f, maxRows = 2)
             blips.forEachIndexed { i, b ->
                 val (x, y) = spots[i]
                 Column(
@@ -869,15 +870,18 @@ private fun Radar(blips: List<Blip>, headingDeg: Double, onPick: (String) -> Uni
                                 androidx.compose.foundation.Image(photo, contentDescription = null,
                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                     alpha = if (b.stale) 0.55f else 1f, modifier = Modifier.fillMaxSize())
+                            } else if (b.place) {
+                                // The meet-up spot: a pin, not letters that read as someone's initials.
+                                Icon(Icons.Filled.Place, contentDescription = null, tint = Color.Black, modifier = Modifier.size(20.dp).rotate(-45f))
                             } else {
-                                Text(initials(if (b.place) "M P" else b.name), color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                                    modifier = Modifier.rotate(if (b.place) -45f else 0f))
+                                Text(initials(b.name), color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             }
                         }
                     }
                     if (nameRows[i] > 0) Spacer(Modifier.height((nameRows[i] * 18).dp))
                     // A long name ("Meeting point · here") overflows the 120 dp slot, centred, instead of losing its end.
-                    Text(b.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                    // A name pushed more than two rows from its face (many friends one way) isn't drawn; the face and its screen-reader name stay.
+                    if (nameRows[i] >= 0) Text(b.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         modifier = Modifier.wrapContentWidth(unbounded = true).clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 6.dp))
                 }
             }
@@ -959,7 +963,7 @@ private fun MapMarkerLabel(m: MapMarker, picked: Boolean, heading: androidx.comp
             }
         }
         if (nameRow > 0) Spacer(Modifier.height((nameRow * 20).dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        if (nameRow >= 0) Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(bg.copy(alpha = 0.85f)).padding(horizontal = 6.dp, vertical = 1.dp))
     }
@@ -1095,7 +1099,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
                 with(density) { p.x.toDp() } to with(density) { p.y.toDp() }
             }
             // Names of people at the same spot would cover each other: stack them under the dots.
-            val nameRows = com.bitchat.android.mosh.LabelStack.rows(spots.map { (x, y) -> (x.value - 70f) to (y.value + 20f) }, 140f, 20f)
+            val nameRows = com.bitchat.android.mosh.LabelStack.rows(spots.map { (x, y) -> (x.value - 70f) to (y.value + 20f) }, 140f, 20f, maxRows = 2)
             // You first, so a friend standing close to you is drawn over your pin and can be tapped.
             markers.indices.sortedBy { markers[it].kind != MarkerKind.ME }.forEach { i ->
                 val mk = markers[i]

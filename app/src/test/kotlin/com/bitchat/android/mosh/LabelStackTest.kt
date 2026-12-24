@@ -16,4 +16,10 @@ class LabelStackTest {
         // Second sits on the first and moves to y = 40, where the third starts: the third moves one row, to y = 80.
         assertEquals(listOf(0, 1, 1), LabelStack.rows(listOf(0f to 0f, 0f to 0f, 0f to 40f), width = 120f, height = 40f))
     }
+
+    @Test fun `a label that would move more than maxRows down is hidden, and frees its place`() {
+        // Many friends on one side of the compass: past two rows a name drifts far from its face, so it isn't drawn.
+        assertEquals(listOf(0, 1, 2, -1, -1), LabelStack.rows(List(5) { 0f to 0f }, width = 120f, height = 40f, maxRows = 2))
+        assertEquals(listOf(0, 1, 2, -1, 0), LabelStack.rows(List(4) { 0f to 0f } + (300f to 0f), width = 120f, height = 40f, maxRows = 2))
+    }
 }
