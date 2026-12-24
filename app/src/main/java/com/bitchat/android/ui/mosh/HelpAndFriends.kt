@@ -406,9 +406,9 @@ private fun AlertHeader(title: String, onBack: () -> Unit, subtitle: String? = n
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
         }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+          // A small phone: the title stays on one line beside Call 112, a little smaller when it would wrap.
+          val size = if (maxWidth < 150.dp) 17.sp else 20.sp
           Column {
-            // A small phone: the title stays on one line beside Call 112, a little smaller when it would wrap.
-            val size = if (maxWidth < 150.dp) 17.sp else 20.sp
             Text(title, fontSize = size, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             if (subtitle != null) Text(subtitle, fontSize = 14.sp, color = cs.onSurfaceVariant)

@@ -123,4 +123,12 @@ class FindActionsTest {
         assertEquals("Coming from ahead, slightly left", FindActions.wayLine("ahead, slightly left", findingMe = true))
         assertEquals("Ahead, slightly left", FindActions.wayLine("ahead, slightly left", findingMe = false))
     }
+
+    @Test fun `a quiet friend's arrow page offers Look for, which opens the quiet page (8_1)`() {
+        val quiet = FindActions.State("Jo", locationAgeMs = 40 * 60_000L, quiet = true)
+        assertEquals(FindActions.Button(FindActions.Do.LOOK_FOR, "Look for Jo"), FindActions.of(quiet).main)
+        assertEquals("their Help comes first", FindActions.Do.ON_MY_WAY, FindActions.of(quiet.copy(theirHelp = true)).main?.action)
+        assertEquals("close by Bluetooth: they're right here", FindActions.Do.LIGHT, FindActions.of(quiet.copy(close = true)).main?.action)
+        assertEquals("not quiet: as before", FindActions.Do.ASK_PLACE, FindActions.of(quiet.copy(quiet = false)).main?.action)
+    }
 }

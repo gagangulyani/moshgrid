@@ -383,7 +383,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                     val f = MoshRuntime.friends.friends().firstOrNull { it.peerID == peer }
                     chatViewModel.blockFriend(peer, f?.noiseKeyHex, f?.displayName)
                 },
-                onRemoved = { profileOpen = null; closeChat() })
+                onRemoved = { profileOpen = null; closeChat() },
+                onLookFor = { profileOpen = null; quietFor = peer })
         }
     }
     quietFor?.let { peer ->

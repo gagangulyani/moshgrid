@@ -68,6 +68,8 @@ fun ProfilePage(
     onSafetyCode: (() -> Unit)?,
     onBlock: (() -> Unit)?,
     onRemoved: () -> Unit,
+    /** 1.9 (8.1): their phone has gone quiet, "Look for Jo" opens the quiet page. */
+    onLookFor: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -116,6 +118,10 @@ fun ProfilePage(
                 ProfileAction("Find", Icons.Outlined.NearMe, Modifier.weight(1f), onFind)
                 if (onRing != null) ProfileAction("Ring", Icons.Outlined.NotificationsActive, Modifier.weight(1f), onRing)
             }
+            // Board QuietJo: a quiet friend's page leads to Looking for them.
+            val heard by MoshRuntime.store.lastHeardMs.collectAsState()
+            if (onLookFor != null && com.bitchat.android.mosh.QuietFriend.isQuiet(heard[f.peerID], System.currentTimeMillis(), com.bitchat.android.mosh.MoshLooking.quietMs))
+                ProfileCard { ProfileLine("Look for $name", "Phone quiet. Ring me when $name is found", onClick = onLookFor) }
             ProfileCard {
                 MoshSwitchRow("$name can see where I am",
                     if (!MoshRuntime.prefs.shareLocation) "Off for everyone in Who can see me. Calling for help always shows it"

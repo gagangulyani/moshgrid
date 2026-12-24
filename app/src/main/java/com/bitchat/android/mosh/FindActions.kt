@@ -5,7 +5,7 @@ package com.bitchat.android.mosh
  * for the one thing worth doing now, then a row of smaller ones. The same rules on both, so they never disagree.
  */
 object FindActions {
-    enum class Do { TELL, STOP, MESSAGE, LIGHT, LIGHT_OFF, ASK_PLACE, ON_MY_WAY, USE_MAP, RING, RING_AGAIN, MAP, COMPASS, MEET, CALL_112, MOVED }
+    enum class Do { TELL, STOP, MESSAGE, LIGHT, LIGHT_OFF, ASK_PLACE, ON_MY_WAY, USE_MAP, RING, RING_AGAIN, MAP, COMPASS, MEET, CALL_112, MOVED, LOOK_FOR }
 
     data class Button(val action: Do, val label: String)
 
@@ -32,6 +32,8 @@ object FindActions {
         val canRingAgain: Boolean = false,
         /** Board Waiting: they are coming to me and I said I'd stay put. */
         val findingMe: Boolean = false,
+        /** Their phone has gone quiet ([QuietFriend.isQuiet]) and the quiet page can open: "Look for Jo" (8.1). */
+        val quiet: Boolean = false,
     ) {
         val stale: Boolean get() = (locationAgeMs ?: 0L) > STALE_AFTER_MS
     }
@@ -52,6 +54,8 @@ object FindActions {
             s.findingMe -> Actions(Button(Do.MOVED, MOVED_TEXT), listOf(Button(Do.RING, "Ring"), message, Button(Do.LIGHT, "Light up")))
             // Close by Bluetooth wins over no place or an old one: they are right around me.
             s.close -> Actions(if (s.lightOn) Button(Do.LIGHT_OFF, "Turn off the light") else Button(Do.LIGHT, "Light up $n's phone"), row)
+            // Their phone has gone quiet: asking it or ringing it reaches nothing, Looking for rings me once it's back (8.1).
+            s.quiet -> Actions(Button(Do.LOOK_FOR, "Look for $n"), listOfNotNull(message, map))
             s.locationAgeMs == null -> Actions(Button(Do.ASK_PLACE, "Ask $n"), listOf(Button(Do.RING, "Ring $n")))
             telling || s.ask?.state == FindSessionBook.Mine.STAYING -> Actions(Button(Do.STOP, "Stop"), row)
             s.ask?.state == FindSessionBook.Mine.NOT_NOW -> Actions(Button(Do.MESSAGE, "Message $n"), listOfNotNull(ring, Button(Do.MEET, "Meet me here"), map))

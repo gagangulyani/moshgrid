@@ -257,7 +257,7 @@ internal fun FindScreen(
         FindingView(target.displayName, me, locations[target.peerID], now, avatarColor(target.peerID),
             locationOn, turnOnLocation, name = target.displayName, onMessage = { onMessage(target.peerID) },
             peerID = target.peerID, helpOn = helpOn, onHelp = onHelp, onSend = { onSend(target.peerID, it) },
-            onMeet = { selected = null; meetHere = true },
+            onMeet = { selected = null; meetHere = true }, onLookFor = onLookFor,
             onShowOnMap = locations[target.peerID]?.let { { mapPick = target.peerID; view = FindView.MAP; selected = null } }) { selected = null }
         return
     }
@@ -281,7 +281,7 @@ internal fun FindScreen(
         rememberFriendFind(f.peerID, f.displayName, l, now, close = near && l != null && now - l.takenAtMs <= com.bitchat.android.mosh.STALE_AFTER_MS,
             compassUnsure = false, onMap = true, onMessage = { onMessage(f.peerID) }, onSend = { onSend(f.peerID, it) },
             onShowOnMap = null, onCompass = { selected = f.peerID }, onMeet = { mapPick = null; meetHere = true },
-            onStopped = { mapPick = null })
+            onStopped = { mapPick = null }, onLookFor = onLookFor)
     }
     // Board FindMapNone: the "No map here" card fills the page with its own two buttons, nothing under it.
     var noMap = false
@@ -1376,7 +1376,7 @@ internal class FriendFind(val state: com.bitchat.android.mosh.FindActions.State,
 internal fun rememberFriendFind(
     peerID: String, name: String, target: LocationUpdate?, now: Long, close: Boolean, compassUnsure: Boolean, onMap: Boolean,
     onMessage: (() -> Unit)?, onSend: ((String) -> Unit)?, onShowOnMap: (() -> Unit)?, onCompass: (() -> Unit)?,
-    onMeet: (() -> Unit)?, onStopped: () -> Unit,
+    onMeet: (() -> Unit)?, onStopped: () -> Unit, onLookFor: ((String) -> Unit)? = null,
 ): FriendFind {
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1390,12 +1390,14 @@ internal fun rememberFriendFind(
     }
     var coming by remember(alert?.alertId) { mutableStateOf(com.bitchat.android.mosh.AlertProof.isComing(peerID)) }
     val ring = rememberRingAction(peerID)
+    val heard by MoshRuntime.store.lastHeardMs.collectAsState()
     val state = com.bitchat.android.mosh.FindActions.State(
         name, ask = ask, canTell = com.bitchat.android.mosh.MoshFindSession.canTell(peerID), theirHelp = alert != null,
         coming = coming, locationAgeMs = target?.let { (now - it.takenAtMs).coerceAtLeast(0) }, close = close, lightOn = lightOn,
         compassUnsure = compassUnsure, onMap = onMap,
         canRingAgain = ask != null && com.bitchat.android.mosh.FindSessionBook.canRingAgain(ask, now),
-        findingMe = com.bitchat.android.mosh.MoshFindSession.isFindingMe(peerID))
+        findingMe = com.bitchat.android.mosh.MoshFindSession.isFindingMe(peerID),
+        quiet = onLookFor != null && com.bitchat.android.mosh.QuietFriend.isQuiet(heard[peerID], now, com.bitchat.android.mosh.MoshLooking.quietMs))
     return FriendFind(state, alert?.note) { d ->
         val io = kotlinx.coroutines.Dispatchers.Default
         when (d) {
@@ -1424,6 +1426,7 @@ internal fun rememberFriendFind(
                 com.bitchat.android.mosh.MoshFindSession.stopStaying(context, peerID)
                 onSend?.invoke(com.bitchat.android.mosh.FindActions.MOVED_TEXT)
             }
+            com.bitchat.android.mosh.FindActions.Do.LOOK_FOR -> onLookFor?.invoke(peerID)
         }
     }
 }
@@ -1437,6 +1440,7 @@ private fun findIcon(d: com.bitchat.android.mosh.FindActions.Do): androidx.compo
     com.bitchat.android.mosh.FindActions.Do.USE_MAP, com.bitchat.android.mosh.FindActions.Do.MAP -> Icons.Outlined.Map
     com.bitchat.android.mosh.FindActions.Do.COMPASS -> Icons.Outlined.Explore
     com.bitchat.android.mosh.FindActions.Do.RING, com.bitchat.android.mosh.FindActions.Do.RING_AGAIN -> Icons.Outlined.NotificationsActive
+    com.bitchat.android.mosh.FindActions.Do.LOOK_FOR -> Icons.Outlined.NotificationsActive
     com.bitchat.android.mosh.FindActions.Do.CALL_112 -> Icons.Outlined.Phone
     com.bitchat.android.mosh.FindActions.Do.MOVED -> null
 }
@@ -1515,6 +1519,8 @@ private fun FindingView(
     hereLine: String? = null,
     /** Meet-up: its buttons (End the meet-up, Move it, Map; or Tell Ben I'm coming, Map, Hide for me; or Done). */
     placeButtons: (@Composable (Modifier) -> Unit)? = null,
+    /** A quiet friend: "Look for Jo" opens the quiet page (8.1). */
+    onLookFor: ((String) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val compass = rememberHeading()
@@ -1566,7 +1572,7 @@ private fun FindingView(
     val friend = if (peerID != null && !place) rememberFriendFind(peerID, name, target, now,
         close = com.bitchat.android.mosh.FindActions.closeFor(closeRange, close, stale),
         compassUnsure = unsure, onMap = false, onMessage = onMessage, onSend = onSend, onShowOnMap = onShowOnMap, onCompass = null,
-        onMeet = onMeet, onStopped = onBack) else null
+        onMeet = onMeet, onStopped = onBack, onLookFor = onLookFor) else null
     // "Next to you": the whole screen turns the friend's colour (approved mockup, 2026-12-03).
     val flood = closeRange && signal?.band == com.bitchat.android.mosh.SignalBand.VERY_CLOSE
     // A short phone can't show the full-size arrow, the distance and the buttons at once: there the buttons scroll
