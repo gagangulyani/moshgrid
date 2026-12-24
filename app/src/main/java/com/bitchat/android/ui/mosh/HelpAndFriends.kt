@@ -369,17 +369,20 @@ private fun AlertHeader(title: String, onBack: () -> Unit) {
     }
 }
 
+/** Opens the phone app on 112 (the user still presses call). */
+internal fun dial112(context: android.content.Context) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure {
+            MoshMonitor.failed("dial_failed", it)
+            android.widget.Toast.makeText(context, "Couldn't open the phone app. Dial 112 yourself.", android.widget.Toast.LENGTH_LONG).show()
+        }
+}
+
 @Composable
 internal fun Call112() {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    Button(onClick = {
-        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure {
-                MoshMonitor.failed("dial_failed", it)
-                android.widget.Toast.makeText(context, "Couldn't open the phone app. Dial 112 yourself.", android.widget.Toast.LENGTH_LONG).show()
-            }
-    }, modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill,
+    Button(onClick = { dial112(context) }, modifier = Modifier.heightIn(min = 48.dp), shape = MoshShapes.Pill,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = cs.errorContainer, contentColor = cs.onErrorContainer)) {
         Icon(Icons.Outlined.Phone, null, Modifier.size(18.dp))

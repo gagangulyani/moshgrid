@@ -193,12 +193,15 @@ class FindSessionBook(private val clock: () -> Long) {
 
         fun canRingAgain(m: Mine, nowMs: Long): Boolean = m.state != Mine.STAYING && nowMs - m.startedAtMs >= RING_AGAIN_AFTER_MS
 
-        /** One line on the Finding page. 1.7.x phones never say "got it": after 20 s they read "Sent", never "not reached". */
+        /**
+         * One line under their name on the arrow page (1.9 boards FindTelling, FindTold, FindNo). 1.7.x phones never
+         * say "got it": after 20 s they read "Sent", never "not reached".
+         */
         fun statusLine(name: String, m: Mine, nowMs: Long): String = when {
-            m.state == Mine.STAYING -> "$name is staying put"
-            m.state == Mine.NOT_NOW -> "$name: not now"
-            m.reachedAtMs > 0L -> "Alert reached $name's phone"
-            nowMs - m.startedAtMs < RingBook.CONFIRM_MS -> "Sending to $name…"
+            m.state == Mine.STAYING -> "$name is waiting for you"
+            m.state == Mine.NOT_NOW -> "$name can't wait there now"
+            m.reachedAtMs > 0L -> "$name's phone got it"
+            nowMs - m.startedAtMs < RingBook.CONFIRM_MS -> "Telling $name you're coming"
             else -> "Sent to $name"
         }
     }

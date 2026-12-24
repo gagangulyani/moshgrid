@@ -203,11 +203,12 @@ class FindSessionBookTest {
 
     @Test fun `what the Finding page says`() {
         val m = FindSessionBook.Mine("s1", FindSessionBook.Mine.ASKING, now)
-        assertEquals("Sending to Jo…", FindSessionBook.statusLine("Jo", m, now + 19_000))
+        // 1.9 boards FindTelling, FindTold, FindNo.
+        assertEquals("Telling Jo you're coming", FindSessionBook.statusLine("Jo", m, now + 19_000))
         assertEquals("Sent to Jo", FindSessionBook.statusLine("Jo", m, now + 20_000))
-        assertEquals("Alert reached Jo's phone", FindSessionBook.statusLine("Jo", m.copy(reachedAtMs = now + 1), now + 2))
-        assertEquals("Jo is staying put", FindSessionBook.statusLine("Jo", m.copy(state = FindSessionBook.Mine.STAYING), now))
-        assertEquals("Jo: not now", FindSessionBook.statusLine("Jo", m.copy(state = FindSessionBook.Mine.NOT_NOW), now))
+        assertEquals("Jo's phone got it", FindSessionBook.statusLine("Jo", m.copy(reachedAtMs = now + 1), now + 2))
+        assertEquals("Jo is waiting for you", FindSessionBook.statusLine("Jo", m.copy(state = FindSessionBook.Mine.STAYING), now))
+        assertEquals("Jo can't wait there now", FindSessionBook.statusLine("Jo", m.copy(state = FindSessionBook.Mine.NOT_NOW), now))
     }
 
     @Test fun `ring again is offered after a minute, as a new search that rings them again`() {

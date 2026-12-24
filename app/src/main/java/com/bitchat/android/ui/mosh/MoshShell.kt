@@ -202,7 +202,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 onDeleted = { groupInfo = false; groupOpen = null }, onProfile = { profileOpen = it }, startAdding = groupAdding)
             // The group's compass (W7.1); Back returns to the group chat.
             groupOpen != null && groupCompass -> GroupCompassScreen(groupOpen!!, onBack = { groupCompass = false },
-                onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) }, helpOn = ownHelpOn, onHelp = { showHelp = true })
+                onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) }, helpOn = ownHelpOn, onHelp = { showHelp = true },
+                onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) })
             groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupAdding = false; groupInfo = true },
                 onAddPeople = { groupAdding = true; groupInfo = true },
                 onCompass = { groupCompass = true })
@@ -267,6 +268,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                                         helpOn = ownHelpOn, onHelp = { showHelp = true },
                                         onAddFriend = addFriend,
                                         onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) },
+                                        onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) },
                                         onOfflineMaps = { page = Page.MAPS })
                                 }
                             }

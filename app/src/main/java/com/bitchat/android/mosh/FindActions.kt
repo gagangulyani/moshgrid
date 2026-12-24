@@ -1,0 +1,73 @@
+package com.bitchat.android.mosh
+
+/**
+ * 1.9 arrow page (boards FindJo … FindCompass, FindHelp) and a friend picked on the map (FindMapJo): one big button
+ * for the one thing worth doing now, then a row of smaller ones. The same rules on both, so they never disagree.
+ */
+object FindActions {
+    enum class Do { TELL, STOP, MESSAGE, LIGHT, LIGHT_OFF, ASK_PLACE, ON_MY_WAY, USE_MAP, RING, RING_AGAIN, MAP, COMPASS, MEET, CALL_112 }
+
+    data class Button(val action: Do, val label: String)
+
+    /** [main] null: nothing to tap (I already said I'm on my way). */
+    data class Actions(val main: Button?, val row: List<Button>)
+
+    /**
+     * [ask]: my search for them, if any ([FindSessionBook.Mine]); [canTell]: "Tell Jo I'm coming" can go
+     * ([MoshFindSession.canTell]); [locationAgeMs]: how old their place is, null with none; [close]: within 20 m;
+     * [compassUnsure]: the compass asks for a figure 8; [onMap]: the map's card, where Map becomes Compass;
+     * [canRingAgain]: a minute into telling them, Ring starts a new search that rings their phone again.
+     */
+    data class State(
+        val name: String,
+        val ask: FindSessionBook.Mine? = null,
+        val canTell: Boolean = true,
+        val theirHelp: Boolean = false,
+        val coming: Boolean = false,
+        val locationAgeMs: Long? = 0L,
+        val close: Boolean = false,
+        val lightOn: Boolean = false,
+        val compassUnsure: Boolean = false,
+        val onMap: Boolean = false,
+        val canRingAgain: Boolean = false,
+    ) {
+        val stale: Boolean get() = (locationAgeMs ?: 0L) > STALE_AFTER_MS
+    }
+
+    fun of(s: State): Actions {
+        val n = s.name
+        val telling = s.ask?.state == FindSessionBook.Mine.ASKING
+        val ring = if (telling && s.canRingAgain) Button(Do.RING_AGAIN, "Ring") else Button(Do.RING, "Ring")
+        val message = Button(Do.MESSAGE, "Message")
+        val map = if (s.onMap) Button(Do.COMPASS, "Compass") else Button(Do.MAP, "Map")
+        val row = listOf(ring, message, map)
+        return when {
+            // Their phone stays silent while their Help is on: no ring, no light, no stay put.
+            s.theirHelp -> Actions(if (s.coming) null else Button(Do.ON_MY_WAY, "I'm on my way"),
+                listOf(Button(Do.CALL_112, "Call 112"), message, map))
+            s.locationAgeMs == null -> Actions(Button(Do.ASK_PLACE, "Ask $n"), listOf(Button(Do.RING, "Ring $n")))
+            s.close -> Actions(if (s.lightOn) Button(Do.LIGHT_OFF, "Turn off the light") else Button(Do.LIGHT, "Light up $n's phone"), row)
+            telling || s.ask?.state == FindSessionBook.Mine.STAYING -> Actions(Button(Do.STOP, "Stop"), row)
+            s.ask?.state == FindSessionBook.Mine.NOT_NOW -> Actions(Button(Do.MESSAGE, "Message $n"), listOf(ring, Button(Do.MEET, "Meet me here"), map))
+            s.stale -> Actions(Button(Do.ASK_PLACE, "Ask $n for a new place"), row)
+            s.compassUnsure && !s.onMap -> Actions(Button(Do.USE_MAP, "Use the map"), listOf(ring, message))
+            s.canTell -> Actions(Button(Do.TELL, "Tell $n I'm coming"), row)
+            else -> Actions(Button(Do.MESSAGE, "Message $n"), row)
+        }
+    }
+
+    /** Under their name: their Help, then my search's state, then an unsure compass; null for nothing. [note]: their Help's note. */
+    fun headLine(s: State, note: String?, nowMs: Long): String? = when {
+        s.theirHelp -> "Needs help" + (note?.trim()?.takeIf { it.isNotEmpty() }?.let { " · " + it.replaceFirstChar { c -> c.lowercase() } } ?: "")
+        s.ask != null -> FindSessionBook.statusLine(s.name, s.ask, nowMs)
+        s.compassUnsure && !s.onMap -> "Direction isn't sure yet"
+        else -> null
+    }
+
+    /** Board FindOld: "12 min ago, so Sam may have moved". */
+    fun staleLine(name: String, ageMs: Long): String =
+        (if (ageMs < 3_600_000L) "${ageMs / 60_000} min ago" else "${ageMs / 3_600_000} h ago") + ", so $name may have moved"
+
+    /** What "Ask Sam" and "Ask Sam for a new place" send: a normal chat message (Ruling R3, no new payload). */
+    const val ASK_PLACE_TEXT = "Can you send where you are?"
+}

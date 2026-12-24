@@ -72,6 +72,9 @@ private const val LIGHT_COLOUR = FindFlash.PINK
 private const val LIGHT_COLOUR_NAME = "pink"
 private const val NO_ANSWER_MS = 120_000L
 
+/** Asks [peerID]'s phone to light up in pink; false when it couldn't be sent. */
+internal fun askToLightUp(context: android.content.Context, peerID: String): Boolean = MoshFlash.ask(context, peerID, LIGHT_COLOUR)
+
 /** Live signal reading for [peerID] while the Find page is open for them, refreshed twice a second. */
 @Composable
 internal fun rememberCloseRangeReading(peerID: String?): CloseRangeReading? {
@@ -99,7 +102,9 @@ internal fun onFriendColour(c: Color): Color = if (c.luminance() > 0.18f) Color(
  */
 @Composable
 internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass: Compass, reading: CloseRangeReading?,
-                             flood: Boolean, onFound: () -> Unit, modifier: Modifier = Modifier, samePlace: Boolean = false) {
+                             flood: Boolean, onFound: () -> Unit, modifier: Modifier = Modifier, samePlace: Boolean = false,
+                             /** GPS distance, shown big under 20 m (board FindClose); null inside GPS error. */
+                             distanceM: Double? = null) {
     val context = LocalContext.current
     val view = LocalView.current
     // Scan and advertise at full speed while this is on screen (held 15 s after, see PowerManager).
@@ -180,6 +185,8 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 // GPS puts us in one spot and Bluetooth has nothing stronger to say: "Same place" (1.7.7).
                 val words = when {
+                    flood -> "$name is right here"
+                    distanceM != null -> com.bitchat.android.mosh.distanceWords(distanceM)
                     samePlace && (band == SignalBand.NONE || band == SignalBand.WEAK) -> "Same place"
                     band == SignalBand.NONE -> "Close by"; band == SignalBand.WEAK -> "Faint signal"; else -> band.words
                 }
@@ -191,15 +198,20 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
                 Spacer(Modifier.height(10.dp))
                 Text(words, fontSize = 52.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 56.sp, textAlign = TextAlign.Center, color = ink)
                 distance?.let { Text(it.replaceFirstChar { c -> c.uppercase() }, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, color = ink) }
-                Text(hint.text, fontSize = 17.sp, textAlign = TextAlign.Center, color = if (hint.warn) amberText() else soft,
-                    modifier = Modifier.padding(top = 6.dp))
+                // Boards FindClose and FindNext: one plain line, then the signal's hint.
+                Text(if (flood) "Look up and wave." else "$name is close. Look around", fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, color = ink, modifier = Modifier.padding(top = 4.dp))
+                Text(hint.text, fontSize = 16.sp, textAlign = TextAlign.Center, color = if (hint.warn) amberText() else soft,
+                    modifier = Modifier.padding(top = 4.dp))
             }
         }
+        // Not right beside them: the arrow page's own buttons (Light up Jo's phone, Ring, Message, Map) are under this.
+        if (!flood) return@Column
         val primaryBg = if (flood) ink else MaterialTheme.colorScheme.primary
         val primaryFg = if (flood) color else MaterialTheme.colorScheme.onPrimary
         // Not while their Alert is on: a lit, ringing phone could give them away.
         val alerts by com.bitchat.android.mosh.MoshRuntime.store.activeHelp.collectAsState()
-        if (peerID !in alerts) PillButton(if (lightOn) "Turn off the light" else "Light up $name's phone",
+        if (peerID !in alerts) PillButton(if (lightOn) "Turn off the light" else "Light up their phone",
             if (lightOn) MaterialTheme.colorScheme.surface else primaryBg,
             if (lightOn) MaterialTheme.colorScheme.onSurface else primaryFg, Modifier.fillMaxWidth().padding(top = 12.dp),
             androidx.compose.material.icons.Icons.Outlined.Lightbulb) {
@@ -207,7 +219,7 @@ internal fun CloseRangePanel(peerID: String, name: String, color: Color, compass
         }
         // Found them: ends the search; leaving the page sends the stop that turns their light off.
         PillButton("Found $name", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
-            Modifier.fillMaxWidth().padding(top = 8.dp), androidx.compose.material.icons.Icons.Outlined.CheckCircle) {
+            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), androidx.compose.material.icons.Icons.Outlined.CheckCircle) {
             MoshFlash.stopAsking(peerID)
             onFound()
         }
