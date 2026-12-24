@@ -226,6 +226,8 @@ object MoshRuntime {
             // Every MoshGrid notification goes too ("is OK now", "is your friend now", requests): they show names.
             runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
             store.wipe()
+            // At a gig ends before the clear: a minute tick in between would write its day and budget back.
+            runCatching { com.bitchat.android.mesh.PowerManager.endAtAGig(app, count = false) }
             prefs.clear()
             // After the clear: emptying what was heard wakes Looking for, which must not load the old key back.
             MoshLooking.wipe(prefs)
