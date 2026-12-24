@@ -295,7 +295,8 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                     else MenuEntry("Mute notifications", Icons.Outlined.NotificationsOff) { MoshGroups.store.setMuted(groupId, true) },
                 ) + null + listOfNotNull(
                     MenuEntry("Clear chat", Icons.Outlined.CleaningServices) { confirm = "clear" },
-                    MenuEntry("Delete chat", Icons.Outlined.Delete, danger = true) { confirm = "delete" },
+                    // 1.9 (R1): every chat shows on Chats, so Delete chat is only for a group I left (it goes from this phone).
+                    if (g.closed) MenuEntry("Delete chat", Icons.Outlined.Delete, danger = true) { confirm = "delete" } else null,
                     if (!g.closed) MenuEntry("Leave group", Icons.AutoMirrored.Outlined.Logout, danger = true) { confirm = "leave" } else null,
                 ))
             }
@@ -377,13 +378,8 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                             com.bitchat.android.services.ConversationListPreferences.getInstance(context)
                                 .showChat(com.bitchat.android.mosh.HiddenChats.groupKey(groupId))
                         }
-                        // Out of the group: it goes from this phone. Still in it: cleared and off Chats until a new message.
-                        "delete" -> if (g.closed) { MoshGroups.store.delete(groupId); onBack() } else {
-                            MoshGroups.clearChat(groupId)
-                            com.bitchat.android.services.ConversationListPreferences.getInstance(context)
-                                .hideChat(com.bitchat.android.mosh.HiddenChats.groupKey(groupId))
-                            onBack()
-                        }
+                        // Out of the group: it goes from this phone.
+                        "delete" -> { MoshGroups.store.delete(groupId); onBack() }
                         else -> MoshGroups.leave(groupId)
                     }
                     confirm = null

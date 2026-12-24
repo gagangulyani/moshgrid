@@ -1,20 +1,13 @@
 package com.bitchat.android.mosh
 
 /**
- * 1.8 (W5.2) "Delete chat": the chat's messages go (like "Clear chat") and its row leaves Chats until it has a
- * message again. Keys are saved in the encrypted list preferences (wiped by panic and Erase everything).
+ * 1.8 (W5.2) "Delete chat" took a chat's row off Chats until it had a message again. 1.9 (Ruling R1) has no Delete
+ * chat for people and shows every chat again; the saved keys stay untouched so a later version can still read them.
+ * Keys are saved in the encrypted list preferences (wiped by panic and Erase everything).
  */
 object HiddenChats {
     fun personKey(noiseKeyHex: String): String = "p:" + noiseKeyHex.lowercase()
     fun groupKey(groupId: String): String = "g:" + groupId.lowercase()
-
-    /**
-     * On Chats: not deleted, or it has messages again; a search finds deleted chats too, to write to them again.
-     * The key stays until Clear chat or adding them again (un-hiding as soon as messages show would race the
-     * deletion: the chat list updates a moment after the delete).
-     */
-    fun shown(key: String, hasMessages: Boolean, hidden: Set<String>, searching: Boolean): Boolean =
-        searching || hasMessages || key !in hidden
 }
 
 enum class ChatRemoval { CLEAR, DELETE }

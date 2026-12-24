@@ -1,18 +1,11 @@
 package com.bitchat.android.ui.mosh
 
 import androidx.compose.ui.semantics.heading
-import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.MarkChatRead
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.background
-import androidx.compose.material.icons.outlined.QrCode
-import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,20 +26,20 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.People
-import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Group
@@ -61,7 +54,6 @@ import androidx.compose.material.icons.outlined.FrontHand
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -77,7 +69,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -110,49 +101,39 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** The five places in the bottom bar (owner, 2026-12-12). Find is in the middle and larger: it is why people open MoshGrid. */
-enum class HomeTab { CHATS, FRIENDS, FIND, SOCIALS, YOU }
+/** The three places in the bottom bar (1.9, board Main): equal, none highlighted. Friends live in Chats. */
+enum class HomeTab { CHATS, FIND, YOU }
 
-/**
- * The open tab is one green block, icon and label together; Find keeps a green outline when it isn't open.
- * [friendsDot]: a friend asked to be added, or my own alert is on ([friendsNote] says which, for TalkBack).
- */
+/** Three equal tabs; the open one is marked by a quiet grey pill behind its icon and a bolder label. */
 @Composable
-fun MoshHomeNav(selected: HomeTab, friendsDot: Color? = null, friendsNote: String? = null, onSelect: (HomeTab) -> Unit) {
+fun MoshHomeNav(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 14.dp).fillMaxWidth()
-            .clip(RoundedCornerShape(30.dp)).background(cs.surface).padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        NavTab("Chats", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, selected == HomeTab.CHATS) { onSelect(HomeTab.CHATS) }
-        NavTab("Friends", Icons.Filled.Group, Icons.Outlined.Group, selected == HomeTab.FRIENDS, dot = friendsDot, note = friendsNote) { onSelect(HomeTab.FRIENDS) }
-        NavTab("Find", Icons.Filled.Explore, Icons.Outlined.Explore, selected == HomeTab.FIND, main = true) { onSelect(HomeTab.FIND) }
-        NavTab("Socials", Icons.Filled.QrCode, Icons.Outlined.QrCode, selected == HomeTab.SOCIALS) { onSelect(HomeTab.SOCIALS) }
-        NavTab("You", Icons.Filled.Person, Icons.Outlined.Person, selected == HomeTab.YOU) { onSelect(HomeTab.YOU) }
+    Column(Modifier.fillMaxWidth().background(cs.background).navigationBarsPadding()) {
+        androidx.compose.material3.HorizontalDivider(color = cs.surfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            NavTab("Chats", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, selected == HomeTab.CHATS) { onSelect(HomeTab.CHATS) }
+            NavTab("Find", Icons.Filled.Explore, Icons.Outlined.Explore, selected == HomeTab.FIND) { onSelect(HomeTab.FIND) }
+            NavTab("You", Icons.Filled.Person, Icons.Outlined.Person, selected == HomeTab.YOU) { onSelect(HomeTab.YOU) }
+        }
     }
 }
 
 @Composable
-private fun RowScope.NavTab(label: String, on: ImageVector, off: ImageVector, selected: Boolean, main: Boolean = false,
-                            dot: Color? = null, note: String? = null, onClick: () -> Unit) {
+private fun RowScope.NavTab(label: String, on: ImageVector, off: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    val ink = if (selected) cs.onPrimary else if (main) cs.primary else cs.onSurfaceVariant
-    val shape = RoundedCornerShape(24.dp)
     Column(
-        Modifier.weight(if (main) 1.25f else 1f).heightIn(min = if (main) 66.dp else 58.dp).clip(shape)
-            .background(if (selected) cs.primary else Color.Transparent)
-            .then(if (main) Modifier.border(2.dp, cs.primary, shape) else Modifier)
-            .clickable(role = Role.Tab, onClick = onClick).semantics { this.selected = selected; if (note != null) stateDescription = note }.padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(16.dp))
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        Box {
-            Icon(if (selected) on else off, contentDescription = null, tint = ink, modifier = Modifier.size(if (main) 28.dp else 23.dp))
-            if (dot != null) Box(Modifier.align(Alignment.TopEnd).offset(x = 5.dp, y = (-2).dp).size(11.dp).clip(CircleShape).background(dot)
-                .border(1.5.dp, if (selected) cs.primary else cs.surface, CircleShape))
+        Box(Modifier.size(width = 64.dp, height = 32.dp).clip(RoundedCornerShape(16.dp))
+            .background(if (selected) cs.onSurface.copy(alpha = 0.18f) else Color.Transparent), contentAlignment = Alignment.Center) {
+            Icon(if (selected) on else off, contentDescription = null, tint = if (selected) cs.onSurface else cs.onSurfaceVariant,
+                modifier = Modifier.size(23.dp))
         }
-        Text(label, fontSize = if (main) 13.sp else 12.sp, maxLines = 1, softWrap = false,
-            fontWeight = if (selected || main) FontWeight.ExtraBold else FontWeight.Bold, color = ink)
+        Text(label, fontSize = 13.sp, maxLines = 1, softWrap = false,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (selected) cs.onSurface else cs.onSurfaceVariant)
     }
 }
 
@@ -177,19 +158,60 @@ fun HelpButton(helpOn: Boolean, modifier: Modifier = Modifier, onColour: Boolean
     }
 }
 
-/** Add a friend, floating at the bottom right of Chats and Friends. Lists under it need [ADD_FRIEND_ROOM] at the end. */
+/** "New", floating at the bottom right of Chats (board Main): the one place to add anything. */
 @Composable
-internal fun AddFriendButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun NewButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Box(modifier.padding(16.dp).size(60.dp).clip(RoundedCornerShape(18.dp))
-        .background(cs.primary).clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = "Add a friend" }, contentAlignment = Alignment.Center) {
-        Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(26.dp))
+    Row(modifier.padding(16.dp).heightIn(min = 58.dp).clip(RoundedCornerShape(20.dp))
+        .background(cs.primary).clickable(role = Role.Button, onClick = onClick).padding(start = 18.dp, end = 24.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Icon(Icons.Filled.Add, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(24.dp))
+        Text("New", color = cs.onPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
     }
 }
 
-/** So the last row can scroll clear of [AddFriendButton]. */
-internal val ADD_FRIEND_ROOM = 92.dp
+/** So the last row can scroll clear of [NewButton]. */
+internal val NEW_BUTTON_ROOM = 92.dp
+
+/** The sheet under New (board New): add a friend, make a group, or message several friends. */
+@Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+internal fun NewSheet(onDismiss: () -> Unit, onAddFriend: () -> Unit, onNewGroup: () -> Unit, onSeveral: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    com.bitchat.android.core.ui.component.sheet.BitchatBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("New", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f).semantics { heading() })
+                Box(Modifier.size(48.dp).clip(CircleShape).background(cs.surfaceVariant).clickable(role = Role.Button, onClick = onDismiss)
+                    .semantics { contentDescription = "Close" }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(cs.surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+                NewRow(Icons.Outlined.PersonAdd, "Add a friend", "Or swap socials with someone new") { onDismiss(); onAddFriend() }
+                NewRow(Icons.Outlined.GroupAdd, "New group", "Chat and find each other together") { onDismiss(); onNewGroup() }
+                NewRow(Icons.Outlined.Campaign, "Message several friends", "One message, separate chats") { onDismiss(); onSeveral() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewRow(icon: ImageVector, title: String, line: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.5.sp)
+            Text(line, fontSize = 14.5.sp, color = cs.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = cs.onSurfaceVariant)
+    }
+}
 
 /** One row of the home list: a friend, and their latest message if you have talked. */
 private data class ChatRow(
@@ -206,41 +228,39 @@ private data class ChatRow(
     val isGroup: Boolean = false,
     val sender: String? = null,
     val noiseKeyHex: String = "",
-    /** Has messages on this phone (a deleted chat comes back with one). */
-    val hasMessages: Boolean = false,
-    /** [com.bitchat.android.mosh.HiddenChats] key, for Delete chat. */
-    val hideKey: String = "",
     /** Notifications muted (1.8: 1:1 chats too). */
     val muted: Boolean = false,
 )
 
-/** Chats: the bell, the ⋮ menu, search, one row per friend or group, and the add-friend button. Nothing about settings here: that is the bell's. */
+/**
+ * Chats (1.9, boards Main, ChatsMany, ChatsEmpty, ChatsHelp): Help and the bell on top, a friend's call for help as
+ * the only strip, requests, then one row per friend or group, and New. Friends live here: the Friends tab is gone.
+ * Search and chips only past [SEARCH_FROM] rows. No hold menu: Mute and Clear chat are in the chat's ⋮.
+ */
 @Composable
 fun ChatsHome(
     chatViewModel: ChatViewModel,
     onOpenChat: (String) -> Unit,
+    onOpenFriend: (String) -> Unit,
     onAddFriend: () -> Unit,
+    onNew: () -> Unit,
+    helpOn: Boolean,
+    onHelp: () -> Unit,
+    onSeeAllRequests: () -> Unit,
     notices: List<com.bitchat.android.mosh.Notices.Notice> = emptyList(),
     onNotices: () -> Unit = {},
-    onTurnOff: () -> Unit = {},
     onOpenGroup: (String) -> Unit = {},
-    onNewGroup: () -> Unit = {},
     banners: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     val conversations by chatViewModel.conversations.collectAsState()
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     LaunchedEffect(Unit) { while (true) { delay(5_000); friends = MoshRuntime.friends.friends() } }
+    val requests by com.bitchat.android.mosh.MoshInvites.requests.collectAsState()
     // Someone I just added (1.7.5): their row is highlighted at the top of the list and scrolled into view.
     val justAdded by com.bitchat.android.mosh.JustAdded.added.collectAsState()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     var query by remember { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
-    // Long-pressed chat (WhatsApp-style actions) and the action waiting for a yes.
-    var held by remember { mutableStateOf<ChatRow?>(null) }
-    var confirm by remember { mutableStateOf<Pair<ChatRow, String>?>(null) }
-    // 1.8: chats deleted from this list; each comes back with a new message.
-    val hidden by chatViewModel.hiddenChats.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
 
     val groups by com.bitchat.android.mosh.MoshGroups.store.groups.collectAsState()
@@ -250,25 +270,15 @@ fun ChatsHome(
     val rows = remember(conversations, friends, groups, mutedAlways, mutedUntil) {
         (buildRows(friends, conversations) { chatViewModel.chatMutedUntil(it) != null } + groupRows(groups)).sortedWith(compareByDescending<ChatRow> { it.at }.thenBy { it.name.lowercase() })
     }
-    var chip by remember { mutableStateOf(0) }
-    val locations by MoshRuntime.store.locations.collectAsState()
-    val me by MoshRuntime.myLocation.collectAsState()
-    // Close by: a fresh location (under 10 min) within 200 m of you.
-    fun isClose(peer: String): Boolean {
-        val l = locations[peer] ?: return false; val m = me ?: return false
-        return System.currentTimeMillis() - l.takenAtMs < 600_000 && com.bitchat.android.mosh.distanceM(m.lat, m.lon, l.lat, l.lon) <= 200
-    }
-    val shown = rows.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
-        .filter { com.bitchat.android.mosh.HiddenChats.shown(it.hideKey, it.hasMessages, hidden, searching = query.isNotBlank()) }
-        .filter { when (chip) { 1 -> it.unread > 0; 2 -> !it.isGroup && isClose(it.peerID); 3 -> it.isGroup; else -> true } }
+    var chip by remember { mutableStateOf(ChatsListRules.Chip.ALL) }
+    val searching = ChatsListRules.searchShown(rows.size)
+    val shown = rows.filter { ChatsListRules.shown(rows.size, query, chip, it.name, it.unread, it.isGroup) }
 
     val highlightKey = justAdded?.takeIf { com.bitchat.android.mosh.JustAdded.current() != null }?.noiseKeyHex
     LaunchedEffect(justAdded?.seq) {
         if (justAdded == null) return@LaunchedEffect
-        // Added again after I deleted our chat: show it.
-        justAdded?.noiseKeyHex?.let { chatViewModel.showChat(com.bitchat.android.mosh.HiddenChats.personKey(it)) }
         friends = MoshRuntime.friends.friends()
-        query = ""; chip = 0
+        query = ""; chip = ChatsListRules.Chip.ALL
         delay(300)
         val i = shown.indexOfFirst { !it.isGroup && it.noiseKeyHex == justAdded?.noiseKeyHex }
         if (i >= 0) listState.animateScrollToItem(i + 1)
@@ -276,52 +286,34 @@ fun ChatsHome(
         com.bitchat.android.mosh.JustAdded.dismiss()
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 96.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = NEW_BUTTON_ROOM)) {
             item {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("MoshGrid", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Chats", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f).semantics { heading() })
+                    HelpButton(helpOn, onClick = onHelp)
                     NoticesBell(notices, onNotices)
-                    Box {
-                        IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "More options")
-                        }
-                        MoshMenu(menu, { menu = false }, listOf(
-                            MenuEntry("New group", Icons.Outlined.GroupAdd, onClick = onNewGroup),
-                            MenuEntry("Share MoshGrid", Icons.Outlined.Share) { shareMoshGrid(context) },
-                            null,
-                            MenuEntry("Turn off MoshGrid", Icons.Outlined.PowerSettingsNew, danger = true, onClick = onTurnOff),
-                        ))
-                    }
                 }
             }
             item { banners() }
-            if (rows.isNotEmpty()) {
-                item {
-                    Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp).fillMaxWidth().height(48.dp)
-                        .clip(RoundedCornerShape(24.dp)).background(cs.surface).padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Outlined.Search, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                        Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) Text("Search chats", color = cs.onSurfaceVariant, fontSize = 16.sp)
-                            BasicTextField(query, { query = it }, singleLine = true,
-                                textStyle = TextStyle(color = cs.onSurface, fontSize = 16.sp), cursorBrush = SolidColor(cs.primary),
-                                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search chats" })
-                        }
-                    }
+            if (requests.isNotEmpty()) item {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(vertical = 4.dp)) {
+                    WaitingRequests(requests, onSeeAllRequests)
                 }
             }
-            if (rows.isNotEmpty()) {
+            if (searching) {
+                item { MoshSearch("Search chats", query, { query = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)) }
                 item {
-                    // Slides sideways when larger text makes the four wider than the phone.
+                    // Slides sideways when larger text makes the chips wider than the phone.
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("All", "Unread", "Close by", "Groups").forEachIndexed { i, label ->
-                            val on = chip == i
-                            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                                .background(if (on) cs.primary.copy(alpha = 0.16f) else cs.surface)
-                                .selectable(selected = on, role = Role.RadioButton) { chip = i }.padding(horizontal = 16.dp),
+                        ChatsListRules.Chip.entries.forEach { c ->
+                            val on = chip == c
+                            Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp))
+                                .background(if (on) cs.onSurface else cs.surfaceVariant)
+                                .selectable(selected = on, role = Role.RadioButton) { chip = c }.padding(horizontal = 15.dp),
                                 contentAlignment = Alignment.Center) {
-                                Text(label, fontSize = 14.sp, maxLines = 1, softWrap = false, fontWeight = FontWeight.SemiBold, color = if (on) cs.primary else cs.onSurfaceVariant)
+                                Text(c.label, fontSize = 15.sp, maxLines = 1, softWrap = false, fontWeight = FontWeight.Bold,
+                                    color = if (on) cs.background else cs.onSurface)
                             }
                         }
                     }
@@ -330,28 +322,15 @@ fun ChatsHome(
             items(shown, key = { (if (it.isGroup) "g:" else "p:") + it.peerID }) { r ->
                 val lit = !r.isGroup && highlightKey != null && r.noiseKeyHex == highlightKey
                 Column(if (lit) Modifier.background(cs.primaryContainer).semantics { stateDescription = "Just added" } else Modifier) {
-                    if (lit) Text("Just added. Say hi!", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer,
-                        modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-                    val isHeld = held?.peerID == r.peerID
-                    // Hold: this chat stays bright, the others fade, and its menu opens beside it, as with a held message.
-                    Box(Modifier.graphicsLayer { alpha = if (held != null && !isHeld) 0.4f else 1f }
-                        .then(if (isHeld) Modifier.background(cs.surfaceVariant) else Modifier)) {
-                        ChatRowItem(r, onLongClick = { held = r }) {
-                            if (lit) com.bitchat.android.mosh.JustAdded.dismiss()
-                            if (r.isGroup) onOpenGroup(r.peerID) else onOpenChat(r.peerID)
-                        }
-                        Box(Modifier.align(Alignment.BottomStart).padding(start = 64.dp)) {
-                            MoshMenu(isHeld, { held = null }, buildList {
-                                if (r.unread > 0 && !r.isGroup) add(MenuEntry("Mark as read", Icons.Outlined.MarkChatRead) { chatViewModel.markChatRead(r.conversationID) })
-                                add(if (r.muted) MenuEntry("Unmute", Icons.Outlined.Notifications) {
-                                    if (r.isGroup) com.bitchat.android.mosh.MoshGroups.store.setMuted(r.peerID, false) else chatViewModel.unmuteChat(r.conversationID)
-                                } else MenuEntry("Mute", Icons.Outlined.NotificationsOff) {
-                                    if (r.isGroup) com.bitchat.android.mosh.MoshGroups.store.setMuted(r.peerID, true) else chatViewModel.muteChat(r.conversationID, null)
-                                })
-                                add(null)
-                                add(MenuEntry("Clear chat", Icons.Outlined.CleaningServices) { confirm = r to "clear" })
-                                add(MenuEntry("Delete chat", Icons.Outlined.Delete, danger = true) { confirm = r to "delete" })
-                            })
+                    if (lit) Text(if (r.mutual) "Added. Say hi!" else "Added. Waiting for ${r.name} to accept", fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold, color = cs.onPrimaryContainer, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+                    ChatRowItem(r) {
+                        if (lit) com.bitchat.android.mosh.JustAdded.dismiss()
+                        when {
+                            r.isGroup -> onOpenGroup(r.peerID)
+                            // Not added back yet: their page says so and can send the link again (board ProfileWaiting).
+                            !r.mutual && r.preview == null -> onOpenFriend(r.peerID)
+                            else -> onOpenChat(r.peerID)
                         }
                     }
                 }
@@ -360,69 +339,31 @@ fun ChatsHome(
                 item {
                     Text(when {
                         query.isNotBlank() -> "No chats match \"$query\""
-                        chip == 1 -> "No unread messages."
-                        chip == 3 -> "No groups yet. Make one from ⋮ → New group."
-                        chip == 0 -> "No chats. Search for a friend's name to write to them."
-                        else -> "Nobody within 200 m right now."
+                        chip == ChatsListRules.Chip.UNREAD -> "No unread messages."
+                        else -> "No groups yet. Make one with New."
                     }, color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(32.dp))
                 }
             }
             if (rows.isEmpty()) {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(96.dp).clip(CircleShape).background(cs.surface), contentAlignment = Alignment.Center) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(Modifier.size(92.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Group, contentDescription = null, tint = cs.primary, modifier = Modifier.size(44.dp))
                         }
-                        Text("No friends here yet", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("Add one friend and you can message, find each other and send Alerts, even without signal.",
-                            color = cs.onSurfaceVariant, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        Box(Modifier.padding(top = 8.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(cs.primary)
-                            .clickable(role = Role.Button, onClick = onAddFriend).padding(horizontal = 28.dp),
-                            contentAlignment = Alignment.Center) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(20.dp))
-                                Text("Add a friend", color = cs.onPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                            }
-                        }
+                        Text("Add your first friend", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text("Then you can chat and find each other, even without signal.",
+                            color = cs.onSurfaceVariant, fontSize = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        PillButton("Add a friend", primary = true, icon = Icons.Outlined.PersonAdd, onClick = onAddFriend)
+                        PillButton("Paste an invite link", primary = false, icon = Icons.Outlined.ContentPaste) { pasteInvite(context) }
                     }
                 }
             }
         }
-        confirm?.let { (r, what) ->
-            val action = if (what == "clear") com.bitchat.android.mosh.ChatRemoval.CLEAR else com.bitchat.android.mosh.ChatRemoval.DELETE
-            val (title, body, ok) = com.bitchat.android.mosh.ChatRemovalCopy.of(action, r.name, when {
-                    !r.isGroup -> com.bitchat.android.mosh.ChatRemovalCopy.Kind.PERSON
-                    r.mutual -> com.bitchat.android.mosh.ChatRemovalCopy.Kind.GROUP
-                    else -> com.bitchat.android.mosh.ChatRemovalCopy.Kind.LEFT_GROUP
-                })
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { confirm = null },
-                title = { Text(title) },
-                text = { Text(body) },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = {
-                        confirm = null
-                        when {
-                            // A group I'm out of: Delete removes it from this phone (as in its ⋮ menu).
-                            r.isGroup && !r.mutual && action == com.bitchat.android.mosh.ChatRemoval.DELETE ->
-                                com.bitchat.android.mosh.MoshGroups.store.delete(r.peerID)
-                            r.isGroup -> {
-                                com.bitchat.android.mosh.MoshGroups.clearChat(r.peerID)
-                                if (action == com.bitchat.android.mosh.ChatRemoval.DELETE) chatViewModel.hideChat(r.hideKey)
-                                else chatViewModel.showChat(r.hideKey)
-                            }
-                            action == com.bitchat.android.mosh.ChatRemoval.CLEAR -> chatViewModel.clearChat(r.conversationID, r.noiseKeyHex)
-                            else -> chatViewModel.deleteChat(r.conversationID, r.noiseKeyHex)
-                        }
-                    }) { Text(ok, color = cs.error) }
-                },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancel") } },
-            )
-        }
         if (rows.isNotEmpty()) {
-            AddFriendButton(Modifier.align(Alignment.BottomEnd), onAddFriend)
+            NewButton(Modifier.align(Alignment.BottomEnd), onNew)
         }
     }
 }
@@ -434,8 +375,7 @@ private fun buildRows(friends: List<com.bitchat.android.mosh.Friend>, conversati
         val c = conversations.firstOrNull { it.conversationID == canonical || it.conversationID == f.peerID || f.peerID in it.identityAliases }
         ChatRow(f.peerID, c?.conversationID ?: canonical, f.displayName, f.status == FriendStatus.FRIEND,
             c?.latestMessagePreview, c?.latestMessageIsOutgoing == true, c?.latestDeliveryStatus, c?.latestMessageAt ?: 0L, c?.unreadCount ?: 0,
-            noiseKeyHex = f.noiseKeyHex.lowercase(), hasMessages = c != null,
-            hideKey = com.bitchat.android.mosh.HiddenChats.personKey(f.noiseKeyHex),
+            noiseKeyHex = f.noiseKeyHex.lowercase(),
             muted = isMuted(c?.conversationID ?: canonical))
     }
     // Talked-to friends first, newest on top; the rest by name.
@@ -455,8 +395,7 @@ private fun groupRows(groups: List<com.bitchat.android.mosh.Group>): List<ChatRo
             com.bitchat.android.mosh.GroupDelivery.WAITING -> DeliveryStatus.Sending
         } else null
         ChatRow(g.id, g.id, g.roster.name, mutual = !g.closed, preview = last?.text, outgoing = mine, status = status,
-            at = g.lastAtMs, unread = g.unread, isGroup = true, sender = who, hasMessages = last != null,
-            hideKey = com.bitchat.android.mosh.HiddenChats.groupKey(g.id), muted = g.muted)
+            at = g.lastAtMs, unread = g.unread, isGroup = true, sender = who, muted = g.muted)
     }
 }
 
@@ -469,14 +408,13 @@ fun GroupAvatar(name: String, key: String, size: androidx.compose.ui.unit.Dp = 5
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowItem(r: ChatRow, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun ChatRowItem(r: ChatRow, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Chat options")
-        .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (r.isGroup) GroupAvatar(r.name, r.peerID) else MoshAvatar(r.name, r.peerID, 52.dp)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 72.dp)
+        .padding(horizontal = 20.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        if (r.isGroup) GroupAvatar(r.name, r.peerID, 54.dp) else MoshAvatar(r.name, r.peerID, 54.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(r.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -490,9 +428,8 @@ private fun ChatRowItem(r: ChatRow, onLongClick: (() -> Unit)? = null, onClick: 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (r.outgoing && r.status != null) StatusIcon(r.status)
                 val text = when {
-                    r.isGroup && r.preview == null -> if (r.mutual) "Group made. Say hi." else "You're no longer in this group"
+                    r.preview == null -> ChatsListRules.emptyLine(r.name, r.isGroup, r.mutual)
                     r.isGroup -> "${r.sender}: ${com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())}"
-                    r.preview == null -> if (r.mutual) "Say hi" else "Waiting for them to add you"
                     r.outgoing -> "You: ${com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())}"
                     else -> com.bitchat.android.mosh.MessageMarkup.preview(r.preview.orEmpty())
                 }

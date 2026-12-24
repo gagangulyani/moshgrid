@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,19 +15,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,13 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bitchat.android.mosh.FriendStatus
 import com.bitchat.android.mosh.MoshInvites
 import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.ui.ChatViewModel
@@ -72,109 +67,7 @@ object PeopleRequests {
     fun take(): Boolean? = openFriendCode.getAndUpdate { null }
 }
 
-/**
- * The Friends tab: requests first, then your friends. Help is in the top bar, Add a friend floats.
- * Mockup: canvas "MoshGrid People hub", board 1.
- */
-@Composable
-fun PeopleScreen(
-    helpOn: Boolean, onHelp: () -> Unit, onAddFriend: () -> Unit, onSeeAllRequests: () -> Unit, onOpenFriend: (String) -> Unit,
-    onBroadcast: () -> Unit, onLocation: () -> Unit, banners: @Composable () -> Unit = {},
-) {
-    val context = LocalContext.current
-    val cs = MaterialTheme.colorScheme
-    val requests by MoshInvites.requests.collectAsState()
-    var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
-    var paused by remember { mutableStateOf(MoshRuntime.prefs.pausedFriends) }
-    var sharing by remember { mutableStateOf(MoshRuntime.prefs.shareLocation) }
-    LaunchedEffect(Unit) { while (true) { delay(3_000); friends = MoshRuntime.friends.friends(); paused = MoshRuntime.prefs.pausedFriends; sharing = MoshRuntime.prefs.shareLocation } }
-    val mutual = friends.count { it.status == FriendStatus.FRIEND }
-    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
-        MoshTitle("Friends") { HelpButton(helpOn, onClick = onHelp) }
-        banners()
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (friends.isEmpty()) 24.dp else ADD_FRIEND_ROOM),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (requests.isNotEmpty() && friends.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(vertical = 4.dp)) { WaitingRequests(requests, onSeeAllRequests) }
-            }
-            // With words while there is nobody yet; after that it floats at the bottom right.
-            if (friends.isEmpty()) item {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MoshShapes.Pill).background(cs.primary)
-                    .clickable(role = Role.Button, onClick = onAddFriend), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Filled.Add, null, tint = cs.onPrimary)
-                    Spacer(Modifier.size(8.dp))
-                    Text("Add a friend", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = cs.onPrimary)
-                }
-            }
-            if (friends.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("No friends yet", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("Find and Alerts only work with friends. Add your crew before the gig, while you have signal.",
-                        fontSize = 15.sp, color = cs.onSurfaceVariant)
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    Text("Got an invite link? Paste it", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = cs.primary,
-                        modifier = Modifier.clip(MoshShapes.Pill).clickable(role = Role.Button) { pasteInvite(context) }
-                            .padding(vertical = 10.dp))
-                }
-            } else {
-                item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.Bottom) {
-                        Text("Your friends", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                        Text("Alert reaches $mutual of ${friends.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            color = if (mutual < friends.size) amberText() else cs.onSurfaceVariant)
-                    }
-                }
-                // The switch on the Location page, where its effect shows.
-                if (!sharing) item {
-                    Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).clickable(role = Role.Button, onClick = onLocation)
-                        .heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Your location is off for everyone", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text("Turn on", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.primary)
-                    }
-                }
-                if (friends.size > SEARCH_FROM) item { MoshSearch("Search friends", query, { query = it }) }
-                item {
-                    Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(vertical = 4.dp)) {
-                        WaitingRequests(requests, onSeeAllRequests)
-                        friends.filter { query.isBlank() || it.displayName.contains(query.trim(), ignoreCase = true) }.forEach { f ->
-                            val waiting = f.status == FriendStatus.WAITING_FOR_THEM
-                            Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open") { onOpenFriend(f.peerID) }
-                                .padding(horizontal = 14.dp, vertical = 9.dp).heightIn(min = 44.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                MoshAvatar(f.displayName, f.peerID, 40.dp)
-                                Column(Modifier.weight(1f)) {
-                                    Text(f.displayName, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
-                                    Text(when {
-                                        waiting -> "Waiting for them to add you"
-                                        !sharing || f.peerID in paused -> "Not sharing your location"
-                                        else -> "Sees your location"
-                                    }, fontSize = 13.sp, color = if (waiting) amberText() else cs.onSurfaceVariant, maxLines = 1)
-                                }
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-                if (mutual > 1) item {
-                    PeopleRow(Icons.Outlined.Campaign, MoshColors.Amber, "Message everyone", "One message, to everyone you tick", null, onBroadcast,
-                        iconBg = broadcastWash())
-                }
-            }
-            item {
-                PeopleRow(Icons.Outlined.Share, cs.primary, "Share MoshGrid", "Send the app to anyone. Nobody is added as a friend.", null,
-                    { shareMoshGrid(context) })
-            }
-        }
-    }
-    if (friends.isNotEmpty()) AddFriendButton(Modifier.align(Alignment.BottomEnd), onAddFriend)
-    }
-}
-
-/** People who want to be friends, as rows at the top of the friends list: the newest three, then the way to the rest. */
+/** People who want to be friends, as rows at the top of Chats: the newest three, then the way to the rest. */
 @Composable
 internal fun WaitingRequests(requests: List<com.bitchat.android.mosh.InviteRequest>, onSeeAll: () -> Unit) {
     val cs = MaterialTheme.colorScheme
@@ -189,24 +82,6 @@ internal fun WaitingRequests(requests: List<com.bitchat.android.mosh.InviteReque
 }
 
 private const val SHOWN_REQUESTS = 3
-
-@Composable
-private fun PeopleRow(icon: ImageVector, tint: Color, title: String, line: String, trailing: String?, onClick: () -> Unit,
-                      iconBg: Color? = null) {
-    val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(iconBg ?: cs.surfaceVariant), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text(line, fontSize = 13.sp, color = cs.onSurfaceVariant)
-        }
-        if (trailing != null) Text(trailing, fontSize = 13.sp, color = cs.onSurfaceVariant)
-    }
-}
 
 /** Board 1a: every waiting request, newest first. */
 @Composable
@@ -229,7 +104,7 @@ fun RequestsPage(onWhatShared: () -> Unit) {
  * paste a link). Replaces 1.6's "Not together yet?" / "Standing together?" page.
  */
 @Composable
-fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatShared: () -> Unit) {
+fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatShared: () -> Unit, onSocials: () -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var scanning by rememberSaveable { mutableStateOf(startWithScan) }
@@ -249,13 +124,13 @@ fun FriendCodePage(chatViewModel: ChatViewModel, startWithScan: Boolean, onWhatS
         if (scanning) ScanAnyCode(chatViewModel, onShowMine = { scanning = false }) {
             PillButton("Paste a link", primary = false, icon = Icons.Outlined.ContentPaste) { pasteInvite(context) }
         }
-        else MyCodeTab(code, name, MoshRuntime.prefs.internet, invite, onWhatShared)
+        else MyCodeTab(code, name, MoshRuntime.prefs.internet, invite, onWhatShared, onSocials)
     }
 }
 
 /** Add a friend's My code tab: my code for a friend next to me, then my link for one who isn't. */
 @Composable
-internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite: InviteActions, onWhatShared: () -> Unit) {
+internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite: InviteActions, onWhatShared: () -> Unit, onSocials: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         FullBrightness()
@@ -265,6 +140,8 @@ internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite:
         PillButton("Copy link", primary = false, icon = Icons.Outlined.ContentCopy, onClick = invite.copy)
         InviteLinkNote(internetOn, invite.renew)
         InfoLink("What can friends see?", onWhatShared)
+        // Until the Friend / Socials switch (6.2): the way to Swap socials, which had its own tab before 1.9.
+        PillButton("Swap socials with someone new", primary = false, icon = Icons.Outlined.QrCode, onClick = onSocials)
     }
 }
 

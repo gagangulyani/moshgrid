@@ -48,7 +48,7 @@ class AddFriendPageTest {
     private fun show(internetOn: Boolean = true) = compose.setContent {
         MyCodeTab(code = "moshgrid://verify?n=Priya", name = "Priya", internetOn = internetOn,
             invite = InviteActions(share = { shared++ }, renew = { renewed++ }, copy = { copied++ }),
-            onWhatShared = {})
+            onWhatShared = {}, onSocials = {})
     }
 
     @Test fun `my code comes first, then the link to send`() {
