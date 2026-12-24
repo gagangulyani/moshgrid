@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,7 +47,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bitchat.android.mosh.CitySave
 import com.bitchat.android.mosh.GeoBox
-import com.bitchat.android.mosh.sizeKm
 import com.bitchat.android.mosh.MoshRuntime
 import com.bitchat.android.mosh.OfflineMapMath
 import com.bitchat.android.mosh.OfflineMaps
@@ -59,66 +60,27 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
 import java.util.Date
 
 /**
- * Offline maps: move the street map to any place and save it, so Find can draw it with no signal.
- * Built-in venue maps need nothing; this is for everywhere else (the walk to the gig, the hotel).
+ * Offline maps (board Maps): the saved maps with their size and day, or how far a save got, and "Add a map".
+ * Saved maps let Find draw streets with no signal; built-in venue maps need nothing.
  */
 @Composable
-fun OfflineMapsScreen() {
+fun OfflineMapsScreen(onAdd: () -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val maps by OfflineMaps.maps.collectAsState()
     val internet = MoshRuntime.prefs.internet
-    var box by remember { mutableStateOf<GeoBox?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf(false) }
-    var pickingCity by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<SavedMap?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    // A tap counter rides along so tapping the same map again still moves there.
-    var goTo by remember { mutableStateOf<Pair<GeoBox, Int>?>(null) }
-
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            StreetMap(goTo = goTo, onFailed = { failed = true }, onMoved = { box = it; failed = false })
-            val b = box
-            val hint = when {
-                !internet -> "Internet is off: only saved maps show"
-                b == null -> null
-                !OfflineMapMath.fits(b) -> "Too big to save: zoom in"
-                else -> b.sizeKm().let { (w, h) -> "Area about %s × %s km".format(km(w), km(h)) }
-            }
-            hint?.let { MapChip(it, Modifier.align(Alignment.TopCenter).padding(12.dp), bold = true) }
-            if (failed) {
-                Text(if (internet) "The map couldn't load. Check your connection."
-                    else "Turn Internet on (Network) to see and save maps of new places.",
-                    fontSize = 14.sp, color = cs.onSurface,
-                    modifier = Modifier.align(Alignment.Center).padding(24.dp).clip(MoshShapes.Card)
-                        .background(cs.surface.copy(alpha = 0.95f)).padding(16.dp))
-            }
-            Text("OpenFreeMap © OpenMapTiles © OpenStreetMap", fontSize = 11.sp, color = cs.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                    .background(cs.surface.copy(alpha = 0.9f), MoshShapes.Pill).padding(horizontal = 6.dp, vertical = 2.dp))
-        }
-        Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val canSave = internet && box?.let { OfflineMapMath.fits(it) } == true
-            if (internet) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (canSave) FindPill("Save this area") { naming = true }
-                FindPill("Save a city") { pickingCity = true }
-                MoshRuntime.myLocation.collectAsState().value?.let { at ->
-                    FindPill("Around me") { com.bitchat.android.mosh.fitBox(listOf(at.lat to at.lon), minSpanM = 3_000.0)?.let { goTo = it to ((goTo?.second ?: 0) + 1) } }
-                }
-            }
-            Text(if (internet) "Move and zoom the map to the place you need, then save it. Saving tells OpenFreeMap your internet address and the area; the map then stays on this phone and works with no signal."
-                else "Saved maps work with Internet off. Turn it on in Network to save more.",
-                fontSize = 13.sp, color = cs.onSurfaceVariant)
-            error?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error) }
-            if (maps.isEmpty()) Text("No saved maps yet.", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            else Text("${maps.size} saved, ${mb(maps.sumOf { it.bytes })} in all", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Maps you can use without signal.", fontSize = 16.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
+        if (!internet) Text("Use internet is off: saved maps still work. Turn it on in Phone check to save more.", fontSize = 14.sp,
+            color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
+        error?.let { Text(it, fontSize = 14.sp, color = cs.error, modifier = Modifier.padding(horizontal = 8.dp)) }
+        if (maps.isNotEmpty()) RowCard {
             val nextParts = CitySave.nextParts(maps)
             maps.forEach { m ->
                 val next = nextParts[m.id]
@@ -126,46 +88,16 @@ fun OfflineMapsScreen() {
                 SavedMapRow(m,
                     onNextPart = if (next != null && part != null && internet) ({
                         error = null
-                        if (OfflineMaps.savePart(context, m.name, part.area, next) { error = it }) goTo = part.area to ((goTo?.second ?: 0) + 1)
-                        else error = "Couldn't save this part."
+                        if (!OfflineMaps.savePart(context, m.name, part.area, next) { error = it }) error = "Couldn't save this part."
                     }) else null,
-                    nextLabel = if (next != null && part != null) "Save part $next of ${part.of}" else "", onOpen = { goTo = m.box to ((goTo?.second ?: 0) + 1) }, onResume = { OfflineMaps.resume(m.id) }.takeIf { internet },
+                    nextLabel = if (next != null && part != null) "Save part $next of ${part.of}" else "",
+                    onResume = { OfflineMaps.resume(m.id) }.takeIf { internet },
                     onUpdate = { error = null; if (!OfflineMaps.saveAgain(context, m.id) { error = it }) error = "Couldn't save this map again." }
                         .takeIf { internet },
                     onDelete = { deleting = m })
             }
         }
-    }
-
-    if (naming) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { naming = false },
-            title = { Text("Save this map?") },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, label = { Text("Name it") },
-                placeholder = { Text("e.g. Hotel and the walk to the gig") }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = {
-                    naming = false
-                    val b = box ?: return@TextButton
-                    error = null
-                    if (!OfflineMaps.save(context, name.ifBlank { "Saved map" }, b) { error = it }) error = "That area is too big. Zoom in and try again."
-                }) { Text("Save map") }
-            },
-            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
-        )
-    }
-    if (pickingCity) {
-        CityDialog(
-            center = box?.let { (it.south + it.north) / 2 to (it.west + it.east) / 2 },
-            onShow = { goTo = it to ((goTo?.second ?: 0) + 1) },
-            onDismiss = { pickingCity = false },
-            onSave = { name, area ->
-                pickingCity = false
-                error = null
-                if (!OfflineMaps.savePart(context, name, area, 1) { error = it }) error = "That city is too big to save."
-            },
-        )
+        if (internet) PillButton("Add a map", primary = true, onClick = onAdd)
     }
     deleting?.let { m ->
         AlertDialog(
@@ -179,24 +111,20 @@ fun OfflineMapsScreen() {
 }
 
 @Composable
-private fun SavedMapRow(m: SavedMap, onNextPart: (() -> Unit)?, nextLabel: String, onOpen: () -> Unit, onResume: (() -> Unit)?,
+private fun SavedMapRow(m: SavedMap, onNextPart: (() -> Unit)?, nextLabel: String, onResume: (() -> Unit)?,
                         onUpdate: (() -> Unit)?, onDelete: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).clickable(onClick = onOpen)
-        .padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             val part = m.part
             Text(if (part != null && part.of > 1) "${m.name} · part ${part.index} of ${part.of}" else m.name,
-                fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            val size = mb(m.bytes)
+                fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(when {
                 // Saved before 1.8: OpenFreeMap's weekly data switch can leave it blank offline.
-                m.needsUpdate && !m.downloading -> "Needs update · $size"
+                m.needsUpdate && !m.downloading -> "Needs update · ${OfflineMapMath.sizeWords(m.bytes)}"
                 m.atSizeLimit -> "Stopped at 50 MB, the most per map. Save a smaller area."
-                m.percent == null -> "Saved · $size" + if (m.savedAtMs > 0) " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(m.savedAtMs)) else ""
-                m.downloading -> "Saving… ${m.percent}% · $size"
-                else -> "Stopped at ${m.percent}%"
-            }, fontSize = 13.sp, color = cs.onSurfaceVariant)
+                else -> OfflineMapMath.savedLine(m.bytes, if (m.savedAtMs > 0) dayWords(m.savedAtMs) else null, m.percent, m.downloading)
+            }, fontSize = 14.sp, color = cs.onSurfaceVariant)
             // Each part is its own download, started by a tap (OpenFreeMap's terms).
             if (onNextPart != null) TextButton(onClick = onNextPart) { Text(nextLabel) }
         }
@@ -208,12 +136,19 @@ private fun SavedMapRow(m: SavedMap, onNextPart: (() -> Unit)?, nextLabel: Strin
     }
 }
 
+/** "2 December". */
+private fun dayWords(ms: Long): String = java.text.SimpleDateFormat("d MMMM", java.util.Locale.getDefault()).format(Date(ms))
+
+/** "About 12 MB" for an area before it's saved, from its tile count (a guess: saved sizes are real). */
+private fun aboutSize(area: GeoBox): String? = CitySave.parts(area)?.let { "About " + OfflineMapMath.sizeWords(it.sumOf { p -> CitySave.estimateBytes(p) }) +
+    if (it.size > 1) ", in ${it.size} parts" else "" }
+
 /**
- * Pick a city from the bundled list (nearest to the map first) or "Around me", see its size, then save it:
- * one download, or part 1 of several (W7.3). [onShow] moves the map to the chosen area.
+ * Add a map (board MapAdd): around where I am, an area picked on the map, or a city near the map, each with its size
+ * and Save. A city too big for one download is saved in parts, one tap each (OpenFreeMap's rule).
  */
 @Composable
-private fun CityDialog(center: Pair<Double, Double>?, onShow: (GeoBox) -> Unit, onDismiss: () -> Unit, onSave: (String, GeoBox) -> Unit) {
+internal fun MapAddPage(onPickArea: () -> Unit, onSaved: () -> Unit) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val cities by produceState(emptyList<CitySave.City>()) {
@@ -222,66 +157,101 @@ private fun CityDialog(center: Pair<Double, Double>?, onShow: (GeoBox) -> Unit, 
                 .getOrDefault(emptyList())
         }
     }
-    val me = MoshRuntime.myLocation.value
+    val me = MoshRuntime.myLocation.collectAsState().value
+    val internet = MoshRuntime.prefs.internet
     var query by remember { mutableStateOf("") }
-    var chosen by remember { mutableStateOf<Pair<String, GeoBox>?>(null) }
-    fun choose(name: String, area: GeoBox) { chosen = name to area; onShow(area) }
-
-    val pick = chosen
-    if (pick == null) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Save a city") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedTextField(value = query, onValueChange = { query = it.take(40) }, label = { Text("Search cities") }, singleLine = true)
-                    if (me != null && query.isBlank()) {
-                        Text("Around me", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CitySave.AROUND_ME_KM.forEach { km ->
-                                TextButton(onClick = { choose("Around me, $km km", CitySave.boxAround(me.lat, me.lon, km.toDouble())) }) { Text("$km km") }
-                            }
-                        }
-                    }
-                    val list = if (query.isBlank()) (center ?: me?.let { it.lat to it.lon })?.let { (lat, lon) -> CitySave.nearest(cities, lat, lon, 5) }.orEmpty()
-                        else CitySave.search(cities, query).take(8)
-                    if (query.isBlank() && list.isNotEmpty()) Text("Near the map", fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-                    list.forEach { c ->
-                        Text(c.name, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable { choose(c.name, CitySave.cityArea(c)) }.padding(vertical = 12.dp))
-                    }
-                    if (query.isNotBlank() && list.isEmpty())
-                        Text("No city by that name here. Move the map there and use Save this area.", fontSize = 13.sp, color = cs.onSurfaceVariant)
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        )
-        return
+    var error by remember { mutableStateOf<String?>(null) }
+    fun save(name: String, area: GeoBox) {
+        error = null
+        if (OfflineMaps.savePart(context, name, area, 1) { error = it }) onSaved() else if (error == null) error = "That area is too big to save."
     }
-    val (name, area) = pick
-    val parts = CitySave.parts(area)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Save $name?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (parts == null) Text("Too big to save here. Pick a smaller distance.")
-                else {
-                    val (w, h) = area.sizeKm()
-                    Text("Area about %s × %s km · about %s".format(km(w), km(h), mb(parts.sumOf { CitySave.estimateBytes(it) })))
-                    if (parts.size > 1) Text("Saved in ${parts.size} parts, one download each (OpenFreeMap's rule). " +
-                        "When part 1 is done, tap Save part 2 of ${parts.size} in the list.")
-                }
+    @Composable fun SaveRow(title: String, area: GeoBox) {
+        val size = aboutSize(area)
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(size ?: "Too big to save", fontSize = 14.sp, color = cs.onSurfaceVariant)
             }
-        },
-        confirmButton = {
-            if (parts != null) TextButton(onClick = { onSave(name, area) }) {
-                Text(if (parts.size > 1) "Save part 1 of ${parts.size}" else "Save city")
+            if (size != null && internet) androidx.compose.material3.OutlinedButton(onClick = { save(title, area) },
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Save $title" }) {
+                Text("Save", fontWeight = FontWeight.Bold)
             }
-        },
-        dismissButton = { TextButton(onClick = { chosen = null }) { Text("Back") } },
-    )
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!internet) Text("Use internet is off. Turn it on in Phone check to save maps.", fontSize = 14.sp, color = cs.onSurfaceVariant)
+        error?.let { Text(it, fontSize = 14.sp, color = cs.error) }
+        RowHeading("Near you")
+        RowCard {
+            if (me != null) SaveRow("Around here, ${CitySave.AROUND_ME_KM.first()} km", CitySave.boxAround(me.lat, me.lon, CitySave.AROUND_ME_KM.first().toDouble()))
+            else MoshActionRow("Around here", "Waiting for where you are", null) {}
+            MoshActionRow("Pick an area", "Move the map to it", null, onPickArea)
+        }
+        OutlinedTextField(value = query, onValueChange = { query = it.take(40) }, label = { Text("Search cities") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        val list = if (query.isBlank()) me?.let { CitySave.nearest(cities, it.lat, it.lon, 5) }.orEmpty() else CitySave.search(cities, query).take(8)
+        if (list.isNotEmpty()) RowCard { list.forEach { c -> SaveRow(c.name, CitySave.cityArea(c)) } }
+        else if (query.isNotBlank()) Text("No city by that name here. Use Pick an area.", fontSize = 14.sp, color = cs.onSurfaceVariant)
+        Text("Saving tells OpenFreeMap your internet address and the area. The map then stays on this phone.", fontSize = 13.sp,
+            color = cs.onSurfaceVariant)
+    }
+}
+
+/** Pick an area (board MapArea): move the street map to any place, see its size, and save it. */
+@Composable
+internal fun MapAreaPage(onSaved: () -> Unit) {
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val internet = MoshRuntime.prefs.internet
+    var box by remember { mutableStateOf<GeoBox?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val fits = box?.let { OfflineMapMath.fits(it) } == true
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            StreetMap(goTo = null, onFailed = { failed = true }, onMoved = { box = it; failed = false })
+            val b = box
+            val hint = when {
+                !internet -> "Use internet is off: only saved maps show"
+                b == null -> null
+                !fits -> "Too big to save: zoom in"
+                else -> "About " + OfflineMapMath.sizeWords(CitySave.estimateBytes(b))
+            }
+            hint?.let { MapChip(it, Modifier.align(Alignment.TopCenter).padding(12.dp), bold = true) }
+            if (failed) Text(if (internet) "The map couldn't load. Check your connection." else "Turn on Use internet in Phone check to see new places.",
+                fontSize = 14.sp, color = cs.onSurface,
+                modifier = Modifier.align(Alignment.Center).padding(24.dp).clip(MoshShapes.Card).background(cs.surface.copy(alpha = 0.95f)).padding(16.dp))
+            Text("OpenFreeMap © OpenMapTiles © OpenStreetMap", fontSize = 11.sp, color = cs.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                    .background(cs.surface.copy(alpha = 0.9f), MoshShapes.Pill).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            error?.let { Text(it, fontSize = 14.sp, color = cs.error) }
+            if (internet && fits) PillButton("Save this area", primary = true) { naming = true }
+        }
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Save this area?") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it.take(40) }, label = { Text("Name it") },
+                placeholder = { Text("e.g. Hotel and the walk to the gig") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    naming = false
+                    val b = box ?: return@TextButton
+                    error = null
+                    if (OfflineMaps.save(context, name.ifBlank { "Saved area" }, b) { error = it }) onSaved()
+                    else if (error == null) error = "That area is too big. Zoom in and try again."
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 /** The street map, reporting the area in view when it stops moving. */
@@ -345,5 +315,3 @@ private fun StreetMap(goTo: Pair<GeoBox, Int>?, onFailed: () -> Unit, onMoved: (
     }
 }
 
-private fun km(v: Double) = if (v < 10) "%.1f".format(v) else v.toInt().toString()
-private fun mb(bytes: Long) = if (bytes < 1_000_000) "${bytes / 1000} KB" else "%.1f MB".format(bytes / 1e6)

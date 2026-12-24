@@ -41,4 +41,17 @@ class OfflineMapMathTest {
         assertEquals(111.3, w, 0.5)
         assertEquals(110.6, h, 0.5)
     }
+
+    @Test fun size_words_read_as_on_the_board() {
+        assertEquals("84 MB", OfflineMapMath.sizeWords(84_000_000L))
+        assertEquals("12 MB", OfflineMapMath.sizeWords(11_600_000L))
+        assertEquals("1 MB", OfflineMapMath.sizeWords(300_000L))
+    }
+
+    @Test fun a_saved_map_line_says_size_and_day_or_how_far_it_got() {
+        assertEquals("84 MB · saved 2 December", OfflineMapMath.savedLine(84_000_000L, "2 December", percent = null, downloading = false))
+        assertEquals("Saving, 40%", OfflineMapMath.savedLine(30_000_000L, "2 December", percent = 40, downloading = true))
+        assertEquals("Stopped at 40%", OfflineMapMath.savedLine(30_000_000L, "2 December", percent = 40, downloading = false))
+        assertEquals("84 MB", OfflineMapMath.savedLine(84_000_000L, null, percent = null, downloading = false))
+    }
 }

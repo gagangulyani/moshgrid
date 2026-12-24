@@ -32,6 +32,17 @@ object OfflineMapMath {
             (x2 - x1 + 1).toLong() * (y2 - y1 + 1).toLong()
         }
 
+    /** "84 MB" (board Maps): whole megabytes, at least 1. */
+    fun sizeWords(bytes: Long): String = "${((bytes + 500_000) / 1_000_000).coerceAtLeast(1)} MB"
+
+    /** A saved map's line on Offline maps: "84 MB · saved 2 December", "Saving, 40%", or where it stopped. */
+    fun savedLine(bytes: Long, savedOn: String?, percent: Int?, downloading: Boolean): String = when {
+        percent != null && downloading -> "Saving, $percent%"
+        percent != null -> "Stopped at $percent%"
+        savedOn != null -> "${sizeWords(bytes)} · saved $savedOn"
+        else -> sizeWords(bytes)
+    }
+
     fun fits(box: GeoBox): Boolean = box.valid && tileCount(box) <= MAX_TILES
 
     /** Slippy-map tile x, y holding a point at zoom [z]. */
