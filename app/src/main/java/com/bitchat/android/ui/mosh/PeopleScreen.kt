@@ -22,7 +22,6 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -67,22 +66,6 @@ object PeopleRequests {
     /** The pending ask (and clears it): true = open on Scan. */
     fun take(): Boolean? = openFriendCode.getAndUpdate { null }
 }
-
-/** People who want to be friends, as rows at the top of Chats: the newest three, then the way to the rest. */
-@Composable
-internal fun WaitingRequests(requests: List<com.bitchat.android.mosh.InviteRequest>, onSeeAll: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    requests.sortedByDescending { it.atMs }.take(SHOWN_REQUESTS).forEach { r ->
-        androidx.compose.runtime.key(r.noiseKeyHex) { Box(Modifier.padding(horizontal = 14.dp)) { RequestRow(r) } }
-    }
-    if (requests.size > SHOWN_REQUESTS) Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onSeeAll).heightIn(min = 48.dp)
-        .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("See all ${requests.size} requests", color = cs.secondary, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.secondary)
-    }
-}
-
-private const val SHOWN_REQUESTS = 3
 
 /** Board Requests: every waiting request, newest first. Its title says how many ([requestsTitle]). */
 internal fun requestsTitle(n: Int) = when (n) { 0 -> "Friend requests"; 1 -> "1 wants to be friends"; else -> "$n want to be friends" }

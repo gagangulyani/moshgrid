@@ -190,7 +190,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             else -> openSettingFor(context, n.id)
         }
     }
-    // Only a friend's Alert gets a strip (owner, 2026-12-12; board ChatsHelp). Settings, updates and requests are in the bell, and requests also on Chats.
+    // Only a friend's Alert gets a strip (owner, 2026-12-12; board ChatsHelp). Settings, updates and requests are in the bell.
     val banners: @Composable () -> Unit = {
         com.bitchat.android.mosh.Notices.banners(facts, hiddenNotices).filter { it.id == com.bitchat.android.mosh.Notices.Id.FRIENDS_ALERT }
             .forEach { n -> NoticeTile(n, onClose = if (n.hideKeys.isEmpty()) null else ({ hiddenNotices = hiddenNotices + n.hideKeys })) { onNotice(n) } }
@@ -276,7 +276,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             onAddFriend = addFriend,
                             onNew = { newSheet = true },
                             helpOn = ownHelpOn, onHelp = { showHelp = true },
-                            onSeeAllRequests = { page = Page.REQUESTS },
                             notices = needYou,
                             onNotices = { noticesSeen = true; page = Page.NOTICES },
                             onOpenGroup = { groupOpen = it },

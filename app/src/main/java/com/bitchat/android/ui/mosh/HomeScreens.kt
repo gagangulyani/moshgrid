@@ -223,7 +223,8 @@ private data class ChatRow(
 
 /**
  * Chats (1.9, boards Main, ChatsMany, ChatsEmpty, ChatsHelp): Help and the bell on top, a friend's call for help as
- * the only strip, requests, then one row per friend or group, and New. Friends live here: the Friends tab is gone.
+ * the only strip, then one row per friend or group, and New. Friends live here: the Friends tab is gone.
+ * Friend requests are behind the bell (Notifications, then Requests), not rows here (board Main).
  * Search and chips only past [SEARCH_FROM] rows. No hold menu: Mute and Clear chat are in the chat's ⋮.
  */
 @Composable
@@ -235,7 +236,6 @@ fun ChatsHome(
     onNew: () -> Unit,
     helpOn: Boolean,
     onHelp: () -> Unit,
-    onSeeAllRequests: () -> Unit,
     notices: List<com.bitchat.android.mosh.Notices.Notice> = emptyList(),
     onNotices: () -> Unit = {},
     onOpenGroup: (String) -> Unit = {},
@@ -245,7 +245,6 @@ fun ChatsHome(
     val conversations by chatViewModel.conversations.collectAsState()
     var friends by remember { mutableStateOf(MoshRuntime.friends.friends()) }
     LaunchedEffect(Unit) { while (true) { delay(5_000); friends = MoshRuntime.friends.friends() } }
-    val requests by com.bitchat.android.mosh.MoshInvites.requests.collectAsState()
     // Someone I just added (1.7.5): their row is highlighted at the top of the list and scrolled into view.
     val justAdded by com.bitchat.android.mosh.JustAdded.added.collectAsState()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -285,11 +284,6 @@ fun ChatsHome(
                 }
             }
             item { banners() }
-            if (requests.isNotEmpty()) item {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(vertical = 4.dp)) {
-                    WaitingRequests(requests, onSeeAllRequests)
-                }
-            }
             if (searching) {
                 item { MoshSearch("Search chats", query, { query = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)) }
                 item {

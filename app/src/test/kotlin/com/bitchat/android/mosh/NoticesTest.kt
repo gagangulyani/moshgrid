@@ -77,6 +77,12 @@ class NoticesTest {
         assertEquals("p1", Notices.banners(Facts(alerts = listOf(a.copy(alertId = "h2"), b)), hidden).single().peer)
     }
 
+    @Test fun `waiting friend requests keep the bell's dot, also after the page was looked at (Chats has no request rows)`() {
+        val f = Facts(requests = listOf("k1" to "Maya", "k2" to "Rosa"))
+        assertEquals(listOf(Id.REQUESTS), Notices.dot(Notices.of(f), seen = true).map { it.id })
+        assertEquals("2 want to be friends", one(f).title)
+    }
+
     @Test fun `restricted shows as a banner, the rest of the battery settings only in the bell`() {
         val restricted = Facts(backgroundOff = true, batteryLimited = true)
         assertEquals("one problem, said once", Id.BACKGROUND_OFF, one(restricted).id)
