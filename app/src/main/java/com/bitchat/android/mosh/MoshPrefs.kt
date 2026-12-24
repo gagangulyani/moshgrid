@@ -114,6 +114,13 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getLong("auto_gig_used_ms", 0L)
         set(v) = prefs.edit().putLong("auto_gig_used_ms", v).apply()
 
+    /** 1.9 "Tell me when Jo is nearby" (task 6.8): friends' noise keys, lower case. Local only, wiped. */
+    val nearbyWatch: Set<String> get() = prefs.getStringSet("nearby_watch", emptySet())?.toSet() ?: emptySet()
+    fun setNearbyWatch(noiseKeyHex: String, on: Boolean) {
+        val key = noiseKeyHex.lowercase()
+        prefs.edit().putStringSet("nearby_watch", if (on) nearbyWatch + key else nearbyWatch - key).apply()
+    }
+
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         set(v) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, v).apply()

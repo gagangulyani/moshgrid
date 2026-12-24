@@ -40,6 +40,7 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
                 runCatching { ProfilePhotos.tick() }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshInvites.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshFindSession.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
+                runCatching { MoshNearby.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshImprove.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshAnnouncements.start(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshUpdater.maybeCheck(context) }.onFailure { MoshMonitor.event(context, "update_check_failed", e = it) }
