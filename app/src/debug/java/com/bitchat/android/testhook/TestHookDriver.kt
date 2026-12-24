@@ -668,8 +668,10 @@ object TestHookDriver {
                 val lat0 = 0.5; val lon0 = 0.25  // synthetic test point
                 val n = intent.getStringExtra("n")?.toDoubleOrNull() ?: 0.0
                 val e = intent.getStringExtra("e")?.toDoubleOrNull() ?: 0.0
+                // "ago": minutes old (1.9 board MeetWait: Meet me here with a fix that is too old).
+                val ago = intent.getStringExtra("ago")?.toLongOrNull() ?: 0L
                 com.bitchat.android.mosh.MoshRuntime.updateMyLocation(com.bitchat.android.mosh.LocationUpdate(
-                    lat0 + n / 111_320.0, lon0 + e / (111_320.0 * Math.cos(Math.toRadians(lat0))), 4f, System.currentTimeMillis(), 80))
+                    lat0 + n / 111_320.0, lon0 + e / (111_320.0 * Math.cos(Math.toRadians(lat0))), 4f, System.currentTimeMillis() - ago * 60_000L, 80))
                 ok("mosh_me")
             }
             "improve_endpoint" -> {

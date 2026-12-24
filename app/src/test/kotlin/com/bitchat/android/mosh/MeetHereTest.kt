@@ -17,11 +17,36 @@ class MeetHereTest {
     }
 
     @Test
-    fun says_who_sees_it_and_who_does_not() {
-        assertEquals("Ben, Priya and Sam will see this exact place until 09:00, or until you remove it. " +
-            "Not Jo: you stopped sharing your location with Jo.", MeetHere.who(listOf("Ben", "Priya", "Sam"), listOf("Jo"), "09:00"))
-        assertEquals("Ben will see this exact place until 09:00, or until you remove it.", MeetHere.who(listOf("Ben"), emptyList(), "09:00"))
-        assertTrue(MeetHere.who(listOf("Ben", "Priya", "Sam", "Kai", "Maya"), emptyList(), "09:00").startsWith("Ben, Priya, Sam and 2 more will"))
+    fun says_who_sees_it_and_who_does_not_in_the_board_words() {
+        // Board MeetHere.
+        assertEquals("Ben, Jo and Priya see this spot until 09:30. Not Sam: you stopped sharing with Sam.",
+            MeetHere.who(listOf("Ben", "Jo", "Priya"), listOf("Sam"), "09:30"))
+        // Board MeetGroup.
+        assertEquals("Ben and Jo see this spot until 09:30. Not Sam: you stopped sharing with Sam.",
+            MeetHere.who(listOf("Ben", "Jo"), listOf("Sam"), "09:30"))
+        assertEquals("Ben sees this spot until 09:30.", MeetHere.who(listOf("Ben"), emptyList(), "09:30"))
+        assertEquals("Ben sees this spot until 09:30. Not Sam or Kai: you stopped sharing with them.",
+            MeetHere.who(listOf("Ben"), listOf("Sam", "Kai"), "09:30"))
+        assertTrue(MeetHere.who(listOf("Ben", "Priya", "Sam", "Kai", "Maya"), emptyList(), "09:30").startsWith("Ben, Priya, Sam and 2 more see"))
+    }
+
+    @Test
+    fun the_send_button_names_one_or_two_and_counts_more() {
+        assertEquals("Send to 3 friends", MeetHere.sendLabel(listOf("Ben", "Jo", "Priya")))
+        assertEquals("Send to Ben and Jo", MeetHere.sendLabel(listOf("Ben", "Jo")))
+        assertEquals("Send to Ben", MeetHere.sendLabel(listOf("Ben")))
+    }
+
+    @Test
+    fun the_chip_word_is_the_label_and_always_fits_the_wire() {
+        assertEquals(listOf("Main stage", "Bar", "Food", "Toilets", "Entrance"), MeetHere.CHIPS)
+        MeetHere.CHIPS.forEach { assertEquals(it, MeetHere.label(it)) }
+        assertEquals("Meeting point", MeetHere.label(null))
+        assertEquals("Meeting point", MeetHere.label("  "))
+        val long = MeetHere.label("Ü".repeat(80))
+        assertTrue(long.toByteArray(Charsets.UTF_8).size <= MoshCodec.MAX_LABEL_BYTES)
+        assertTrue(long.isNotEmpty() && long.all { it == 'Ü' })
+        MeetHere.CHIPS.forEach { assertTrue(MeetHere.label(it).toByteArray(Charsets.UTF_8).size <= MoshCodec.MAX_LABEL_BYTES) }
     }
 
     @Test

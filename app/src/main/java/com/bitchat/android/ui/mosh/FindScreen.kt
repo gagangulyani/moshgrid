@@ -201,14 +201,24 @@ internal fun FindScreen(
     }
     val turnOnLocation = rememberTurnOnLocation { locationOn = locationUsable(context) }
     var meetHere by remember { mutableStateOf(false) }
+    // Board MeetMap: the pin picker; [pickedSpot]: the spot it gave, for the sheet (board MeetPicked).
+    var pickingSpot by remember { mutableStateOf(false) }
+    var pickedSpot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var meetLabel by remember { mutableStateOf("") }
     var missingOpen by remember { mutableStateOf(false) }
     val (kept, audience) = friends.filter { it.status == FriendStatus.FRIEND }.partition { it.peerID in MoshRuntime.prefs.pausedFriends }
     val ends = android.text.format.DateFormat.getTimeFormat(context)
         .format(java.util.Date(now + com.bitchat.android.mosh.FriendStateStore.MEETING_MS))
-    val whoSees = com.bitchat.android.mosh.MeetHere.who(audience.map { it.displayName }.ifEmpty { listOf("Nobody") }, kept.map { it.displayName }, ends)
 
     val target = friends.firstOrNull { it.peerID == selected }
     val mp = meeting
+    if (pickingSpot) {
+        MeetMapPage(venues, me, pickedSpot ?: mp?.takeIf { meetLabel.isNotEmpty() }?.let { it.lat to it.lon },
+            onBack = { pickingSpot = false; meetHere = true }) { lat, lon ->
+            pickedSpot = lat to lon; pickingSpot = false; meetHere = true
+        }
+        return
+    }
     // Finding someone fills the screen; back returns to the view it was opened from.
     androidx.activity.compose.BackHandler(enabled = selected != null) { selected = null }
     if (selected == MEETING && mp != null) {
@@ -349,32 +359,75 @@ internal fun FindScreen(
         }
     }
     if (missingOpen) FindMissingSheet(faces.missing, now, onDismiss = { missingOpen = false }, onOpen = { selected = it }, onSend = onSend)
-    if (meetHere) {
-        val spot = com.bitchat.android.mosh.MeetHere.spot(me, now)
-        val here = me
-        if (spot == com.bitchat.android.mosh.MeetHere.Spot.GOOD && here != null) AlertDialog(
-            onDismissRequest = { meetHere = false },
-            title = { Text("Meet at your spot?") },
-            text = { Text(whoSees) },
-            confirmButton = { TextButton(onClick = {
-                MoshRuntime.setMeetingPoint(MeetingPoint(UUID.randomUUID().toString().take(12), here.lat, here.lon, "Meeting point",
-                    System.currentTimeMillis(), "me", cleared = false))
-                meetHere = false
-            }) { Text("Show them this spot") } },
-            dismissButton = { TextButton(onClick = { meetHere = false }) { Text("Cancel") } },
-        ) else AlertDialog(
-            onDismissRequest = { meetHere = false },
-            title = { Text("Not sure where you are yet") },
-            text = { Text(when {
-                !locationOn -> "Your location is off. Turn it on, so friends are sent to the right place."
-                spot == com.bitchat.android.mosh.MeetHere.Spot.ROUGH ->
-                    "Your phone only knows roughly where you are, so friends could end up somewhere else. Step into the open and try again."
-                else -> "Your phone has no fresh position. Step into the open, wait a moment and try again."
-            }) },
-            confirmButton = { TextButton(onClick = { meetHere = false; if (!locationOn) turnOnLocation() }) {
-                Text(if (locationOn) "OK" else "Turn on location") } },
-            dismissButton = if (locationOn) null else ({ TextButton(onClick = { meetHere = false }) { Text("Cancel") } }),
-        )
+    if (meetHere) MeetHereSheet(com.bitchat.android.mosh.MeetHere.spot(me, now), locationOn, picked = pickedSpot != null,
+        audience = audience.map { it.displayName }, paused = kept.map { it.displayName }, until = ends, startLabel = meetLabel,
+        onDismiss = { meetHere = false; pickedSpot = null; meetLabel = "" },
+        onSend = { label ->
+            val at = pickedSpot ?: me?.let { it.lat to it.lon }
+            if (at != null) MoshRuntime.setMeetingPoint(MeetingPoint(UUID.randomUUID().toString().take(12), at.first, at.second, label,
+                System.currentTimeMillis(), "me", cleared = false))
+            meetHere = false; pickedSpot = null; meetLabel = ""
+        },
+        onPickOnMap = { meetHere = false; pickingSpot = true }, onTurnOnLocation = turnOnLocation,
+        onTryAgain = {
+            if (com.bitchat.android.mosh.MeetHere.spot(MoshRuntime.myLocation.value, System.currentTimeMillis()) != com.bitchat.android.mosh.MeetHere.Spot.GOOD)
+                android.widget.Toast.makeText(context, "Still not sure where you are", android.widget.Toast.LENGTH_SHORT).show()
+        })
+}
+
+/**
+ * Board MeetMap: move the map under the pin, then "Use this spot". Opens on [start] (the spot being moved or picked
+ * before), else on me.
+ */
+@Composable
+private fun MeetMapPage(venues: List<Venue>, me: LocationUpdate?, start: Pair<Double, Double>?, onBack: () -> Unit,
+                        onUse: (Double, Double) -> Unit) {
+    val context = LocalContext.current
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    val centre = start ?: me?.let { it.lat to it.lon }
+    val pts = listOfNotNull(centre)
+    val pins = listOfNotNull(me?.let { Pin(it.lat, it.lon, CYAN, 7f) })
+    val saved by com.bitchat.android.mosh.OfflineMaps.maps.collectAsState()
+    val venue = VenueRegistry.around(pts, venues)
+    var streetFailed by remember { mutableStateOf(false) }
+    var savedFailed by remember { mutableStateOf(false) }
+    val internet = MoshRuntime.prefs.internet
+    val openOn = com.bitchat.android.mosh.MapChoice.openOn(pts.isNotEmpty(), saved)
+    val savedCoversView = com.bitchat.android.mosh.MapChoice.coversView(pts, openOn, saved)
+    val streetMap = com.bitchat.android.mosh.MapChoice.streetMap(venue != null, streetFailed, internet, saved, savedCoversView, savedFailed)
+    val savedHere = com.bitchat.android.mosh.MapChoice.covers(pts, saved)
+    var at by remember { mutableStateOf(centre) }
+    var recenter by remember { mutableIntStateOf(0) }
+    val heading = rememberHeadingState()
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxSize().background(cs.background)) {
+        FindHeader("Pick a spot", null, null, helpOn = false, onHelp = null, onBack = onBack)
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            VenueMap(venue = venue, pins = pins, markers = emptyList(), picked = null, fitRequest = 0, openOn = openOn, recenter = recenter,
+                me = me, heading = heading, streetMap = streetMap, fromSaved = streetFailed && streetMap,
+                lightStreetOk = pts.any { com.bitchat.android.mosh.SavedMapPairs.lightCovers(saved.map { m -> m.box to m.lightReady }, it.first, it.second) } ||
+                    (internet && !savedHere && com.bitchat.android.mosh.TakeOver.isOnline(context)),
+                onStreetMapFailed = { if (venue == null) { if (streetFailed) savedFailed = true else streetFailed = true } },
+                onMarkerTap = {}, onMapTap = {}, startAt = centre, onCenter = { lat, lon -> at = lat to lon })
+            // The pin stands on the map's centre: its tip is the spot.
+            Icon(Icons.Outlined.PinDrop, contentDescription = null, tint = cs.primary,
+                modifier = Modifier.align(Alignment.Center).offset(y = (-22).dp).size(44.dp))
+            if (venue != null) MapChip(venue.name, Modifier.align(Alignment.TopStart).padding(12.dp), bold = true)
+            MapRoundButton(Icons.Filled.MyLocation, "Go to where I am",
+                Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp), size = 52.dp) { if (me != null) recenter++ }
+            Text(if (streetMap) "OpenFreeMap © OpenMapTiles © OpenStreetMap" else "© OpenStreetMap contributors",
+                fontSize = 11.sp, color = cs.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+                    .background(cs.surface.copy(alpha = 0.9f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            if (venue == null && !streetMap) FindStateCard(Icons.Outlined.Map, MoshColors.Amber, "No map here",
+                "You're offline and this area isn't saved, so there is nothing to pick on.",
+                Modifier.fillMaxSize().background(cs.background))
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Move the map under the pin", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            PillButton("Use this spot", cs.primary, cs.onPrimary, Modifier.fillMaxWidth()) { at?.let { (lat, lon) -> onUse(lat, lon) } }
+        }
     }
 }
 
@@ -985,7 +1038,9 @@ private fun buildPins(
 private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, picked: String?, fitRequest: Int, openOn: com.bitchat.android.mosh.GeoBox?, recenter: Int,
                      me: LocationUpdate?, heading: androidx.compose.runtime.State<Compass>, streetMap: Boolean, fromSaved: Boolean = false, onStreetMapFailed: () -> Unit,
                      lightStreetOk: Boolean = false,
-                     onMarkerTap: (String) -> Unit, onMapTap: () -> Unit) {
+                     onMarkerTap: (String) -> Unit, onMapTap: () -> Unit,
+                     /** The pin picker: open here, and say where the map's centre is after each move. */
+                     startAt: Pair<Double, Double>? = null, onCenter: ((Double, Double) -> Unit)? = null) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
@@ -997,6 +1052,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
     var styleReady by remember { mutableStateOf<Style?>(null) }
     // Bumped whenever the camera moves, so the name labels follow their dots while panning and zooming.
     var cameraTick by remember { mutableIntStateOf(0) }
+    val centerTo = androidx.compose.runtime.rememberUpdatedState(onCenter)
 
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
@@ -1021,7 +1077,7 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
             m.uiSettings.isLogoEnabled = false
             m.addOnMapClickListener { onMapTap(); false }
             m.addOnCameraMoveListener { cameraTick++ }
-            m.addOnCameraIdleListener { cameraTick++ }
+            m.addOnCameraIdleListener { cameraTick++; m.cameraPosition.target?.let { t -> centerTo.value?.invoke(t.latitude, t.longitude) } }
             mapView.addOnDidFailLoadingMapListener {
                 com.bitchat.android.mosh.MoshMonitor.event(context, "map_failed")
                 onStreetMapFailed()
@@ -1126,6 +1182,8 @@ private fun VenueMap(venue: Venue?, pins: List<Pin>, markers: List<MapMarker>, p
         val m = map ?: return@LaunchedEffect
         styleReady ?: return@LaunchedEffect
         if (picked != null && fitted == fitRequest) return@LaunchedEffect
+        // The pin picker opens on its spot, close in, once.
+        if (startAt != null) { if (fitted < 0) m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(startAt.first, startAt.second), 17.5)); fitted = fitRequest; return@LaunchedEffect }
         fitted = fitRequest
         val box = fitBox(pins.map { it.lat to it.lon })
         if (box != null) {

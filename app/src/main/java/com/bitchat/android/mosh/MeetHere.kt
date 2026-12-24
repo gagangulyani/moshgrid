@@ -25,10 +25,33 @@ object MeetHere {
         else -> Spot.GOOD
     }
 
-    /** Who sees the spot, who doesn't and why, and until when. */
+    /** Who sees the spot, who doesn't and why, and until when (boards MeetHere, MeetGroup). */
     fun who(friends: List<String>, paused: List<String>, until: String): String =
-        "${names(friends)} will see this exact place until $until, or until you remove it." +
-            if (paused.isEmpty()) "" else " Not ${names(paused)}: you stopped sharing your location with ${if (paused.size == 1) paused[0] else "them"}."
+        "${names(friends)} ${if (friends.size == 1) "sees" else "see"} this spot until $until." + when (paused.size) {
+            0 -> ""
+            1 -> " Not ${paused[0]}: you stopped sharing with ${paused[0]}."
+            else -> " Not ${paused.dropLast(1).joinToString(", ")} or ${paused.last()}: you stopped sharing with them."
+        }
+
+    /** The near-chips (board MeetHere); the one picked becomes [MeetingPoint.label]. */
+    val CHIPS = listOf("Main stage", "Bar", "Food", "Toilets", "Entrance")
+
+    /** "Send to Ben", "Send to Ben and Jo", "Send to 3 friends". */
+    fun sendLabel(names: List<String>): String = when (names.size) {
+        1 -> "Send to ${names[0]}"
+        2 -> "Send to ${names[0]} and ${names[1]}"
+        else -> "Send to ${names.size} friends"
+    }
+
+    const val DEFAULT_LABEL = "Meeting point"
+
+    /** The label sent: the chip word cut to fit the wire ([MoshCodec.MAX_LABEL_BYTES]), or "Meeting point". */
+    fun label(chip: String?): String {
+        var out = chip?.trim().orEmpty()
+        if (out.isEmpty()) return DEFAULT_LABEL
+        while (out.toByteArray(Charsets.UTF_8).size > MoshCodec.MAX_LABEL_BYTES) out = out.dropLast(1)
+        return out
+    }
 
     private fun names(n: List<String>): String = when {
         n.size == 1 -> n[0]
