@@ -24,10 +24,11 @@ object ProfileCopy {
     fun waitingWhy(name: String) = "Until $name accepts, you can't find each other, and your call for help won't reach $name."
 
     fun removeTitle(name: String) = "Remove $name?"
-    fun removeBody(name: String) = "You stop seeing each other on Find, and can't call each other for help. $name isn't told. " +
-        "To only hide where you are, use the switch instead."
+    fun removeBody(name: String) = "You stop seeing each other on Find, and can't call each other for help. $name gets no message, " +
+        "but will see you're no longer friends. To only hide where you are, use the switch instead."
     fun blockTitle(name: String) = "Block $name?"
-    fun blockBody(name: String) = "$name is removed and can't message, ring or ask to be friends again. $name isn't told."
+    fun blockBody(name: String) = "$name is removed and can't message, ring or ask to be friends again. $name gets no message, " +
+        "but will see you're no longer friends."
 
     private const val DAY_MS = 86_400_000L
 }

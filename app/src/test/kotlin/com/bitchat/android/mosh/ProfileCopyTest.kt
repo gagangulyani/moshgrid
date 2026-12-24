@@ -28,9 +28,10 @@ class ProfileCopyTest {
 
     @Test fun `remove and block say what happens`() {
         assertEquals("Remove Jo?", ProfileCopy.removeTitle("Jo"))
-        assertEquals("You stop seeing each other on Find, and can't call each other for help. Jo isn't told. " +
-            "To only hide where you are, use the switch instead.", ProfileCopy.removeBody("Jo"))
+        assertEquals("You stop seeing each other on Find, and can't call each other for help. Jo gets no message, " +
+            "but will see you're no longer friends. To only hide where you are, use the switch instead.", ProfileCopy.removeBody("Jo"))
         assertEquals("Block Jo?", ProfileCopy.blockTitle("Jo"))
-        assertEquals("Jo is removed and can't message, ring or ask to be friends again. Jo isn't told.", ProfileCopy.blockBody("Jo"))
+        assertEquals("Jo is removed and can't message, ring or ask to be friends again. Jo gets no message, " +
+            "but will see you're no longer friends.", ProfileCopy.blockBody("Jo"))
     }
 }
