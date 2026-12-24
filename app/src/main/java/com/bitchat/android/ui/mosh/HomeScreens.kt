@@ -347,10 +347,11 @@ fun ChatsHome(
             }
             if (rows.isEmpty()) {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Box(Modifier.size(92.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Group, contentDescription = null, tint = cs.primary, modifier = Modifier.size(44.dp))
+                    // Kept short so Add a friend shows without scrolling on a small phone with large text.
+                    Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(72.dp).clip(CircleShape).background(cs.surfaceVariant), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Group, contentDescription = null, tint = cs.primary, modifier = Modifier.size(36.dp))
                         }
                         Text("Add your first friend", fontSize = 25.sp, fontWeight = FontWeight.ExtraBold,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
