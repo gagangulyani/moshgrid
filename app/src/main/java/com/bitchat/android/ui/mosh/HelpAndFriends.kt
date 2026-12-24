@@ -405,9 +405,14 @@ private fun AlertHeader(title: String, onBack: () -> Unit, subtitle: String? = n
         androidx.compose.material3.IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
         }
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+          Column {
+            // A small phone: the title stays on one line beside Call 112, a little smaller when it would wrap.
+            val size = if (maxWidth < 150.dp) 17.sp else 20.sp
+            Text(title, fontSize = size, fontWeight = FontWeight.ExtraBold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             if (subtitle != null) Text(subtitle, fontSize = 14.sp, color = cs.onSurfaceVariant)
+          }
         }
         Call112()
     }
