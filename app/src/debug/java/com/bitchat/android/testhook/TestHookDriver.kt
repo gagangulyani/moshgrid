@@ -169,7 +169,8 @@ object TestHookDriver {
                 com.bitchat.android.ui.theme.ThemePreferenceManager.set(context, pref)
                 ok("theme").put("value", pref.name)
             }
-            "mosh_demo" -> moshDemo(context, intent.getStringExtra("lat")?.toDoubleOrNull() ?: 0.5, intent.getStringExtra("lon")?.toDoubleOrNull() ?: 0.25, intent.getStringExtra("help") == "true", intent.getStringExtra("meeting"))
+            "mosh_demo" -> moshDemo(context, intent.getStringExtra("lat")?.toDoubleOrNull() ?: 0.5, intent.getStringExtra("lon")?.toDoubleOrNull() ?: 0.25, intent.getStringExtra("help") == "true", intent.getStringExtra("meeting"),
+                intent.getStringExtra("count")?.toIntOrNull() ?: 0)
             "mosh_help" -> moshHelp(context, intent.requiredString("action"))
             // Debug only: move my synthetic position (metres north/east of the public venue point) for screen recordings.
             // Debug only: drive the demo group for screen recordings (sent, receipts, a reply).
@@ -972,15 +973,21 @@ object TestHookDriver {
      * Debug only: synthetic friends with synthetic positions around a public venue point, for
      * screenshots and UI checks without a second phone. Keys are random; names are made up.
      */
-    private fun moshDemo(context: Context, lat: Double, lon: Double, help: Boolean, meeting: String? = null): JSONObject {
+    private fun moshDemo(context: Context, lat: Double, lon: Double, help: Boolean, meeting: String? = null, count: Int = 0): JSONObject {
         FavoritesPersistenceService.initialize(context)
         val identity = com.bitchat.android.identity.SecureIdentityStateManager(context)
         com.bitchat.android.mosh.MoshRuntime.init(context)
         val now = System.currentTimeMillis()
         val made = org.json.JSONArray()
         // name, metres north, metres east, minutes since the position, they scanned us back
-        listOf(Triple("Priya", 60.0 to 25.0, 1 to true), Triple("Jo", -110.0 to 70.0, 3 to true),
-            Triple("Sam", 420.0 to -380.0, 14 to true), Triple("Kai", 0.0 to 0.0, 0 to false)).forEach { (name, off, meta) ->
+        // Ben stands next to me (2 m); Sam is about 310 m away, as on the design boards. [count]: more made-up
+        // friends until there are that many, so Chats grows past 10 rows (search shows from 11).
+        val base = listOf(Triple("Priya", 60.0 to 25.0, 1 to true), Triple("Jo", -110.0 to 70.0, 3 to true),
+            Triple("Sam", 220.0 to -220.0, 14 to true), Triple("Kai", 0.0 to 0.0, 0 to false), Triple("Ben", 2.0 to 0.0, 0 to true))
+        val extra = demoExtraNames.take((count - base.size).coerceAtLeast(0)).mapIndexed { i, n ->
+            Triple(n, (150.0 + 40 * i) to (-90.0 + 30 * i), (5 + i) to true)
+        }
+        (base + extra).forEach { (name, off, meta) ->
             // Run again (e.g. to add an Alert): reuse the demo friend of that name, don't make a second one.
             val existing = com.bitchat.android.mosh.MoshRuntime.friends.friends().firstOrNull { it.displayName == name }?.peerID
             val peer = existing ?: run {
@@ -1016,6 +1023,8 @@ object TestHookDriver {
         com.bitchat.android.mosh.ProfilePhotos.setMine(demoPhoto(0xFFB39DDB.toInt(), 0xFF4527A0.toInt()))
         return ok("mosh_demo").put("friends", made)
     }
+
+    private val demoExtraNames = listOf("Alex", "Leo", "Mira", "Tess", "Omar", "Lina", "Dev", "Noor", "Ravi", "Zoe", "Ivo", "Rosa", "Finn", "Maya", "Eli")
 
     private val demoPhotoColors = mapOf(
         "Priya" to (0xFFFFCC80.toInt() to 0xFFE65100.toInt()),
