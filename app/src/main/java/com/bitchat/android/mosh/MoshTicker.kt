@@ -14,6 +14,7 @@ import java.io.File
 class MoshTicker(private val context: Context, private val scope: CoroutineScope) {
     private val sharer = LocationSharer(context)
     private var job: Job? = null
+    private var looking: Job? = null
 
     fun start() {
         if (job != null) return
@@ -22,6 +23,8 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
         // Always read the position: Find and Help need it even while sharing is paused.
         // LocationSharer checks the setting before sending anything.
         sharer.start()
+        // 1.9 Looking for: started from what was saved, so it runs in the background and after a reboot.
+        looking = MoshLooking.watch(scope, context)
         val heartbeat = MoshStartup.heartbeat(context)
         // Off the main thread: the loop writes files, reads the Keystore and builds packets every minute.
         job = scope.launch(kotlinx.coroutines.Dispatchers.Default) {
@@ -40,6 +43,7 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
                 runCatching { ProfilePhotos.tick() }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshInvites.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshFindSession.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
+                runCatching { MoshLooking.check(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshImprove.tick(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshAnnouncements.start(context) }.onFailure { MoshMonitor.event(context, "tick_failed", e = it) }
                 runCatching { MoshUpdater.maybeCheck(context) }.onFailure { MoshMonitor.event(context, "update_check_failed", e = it) }
@@ -58,6 +62,7 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
 
     fun stop() {
         job?.cancel(); job = null
+        looking?.cancel(); looking = null
         sharer.stop()
         // Only the minute tick ends At a gig's tail: without it, it would stay on.
         AutoGigRunner.stopped(context)

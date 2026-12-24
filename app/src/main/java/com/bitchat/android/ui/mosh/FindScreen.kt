@@ -176,6 +176,8 @@ internal fun FindScreen(
     groupId: String? = null,
     /** A group's Find: back to the group chat. */
     onBack: (() -> Unit)? = null,
+    /** 1.9 (8.1): "Look for Jo" on a quiet friend opens the QuietJo page; null: Ring them instead. */
+    onLookFor: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val venues = remember { loadVenues(context) }
@@ -414,7 +416,7 @@ internal fun FindScreen(
         }
     }
     if (ringAll && group != null) GroupRingSheet(group.id, group.roster.name) { ringAll = false }
-    if (missingOpen) FindMissingSheet(faces.missing, now, onDismiss = { missingOpen = false }, onOpen = { selected = it }, onSend = onSend)
+    if (missingOpen) FindMissingSheet(faces.missing, now, onDismiss = { missingOpen = false }, onOpen = { selected = it }, onSend = onSend, onLookFor = onLookFor)
     if (meetHere) MeetHereSheet(com.bitchat.android.mosh.MeetHere.spot(me, now), locationOn, picked = pickedSpot != null,
         audience = audience, paused = kept, until = ends, startLabel = meetLabel,
         onDismiss = { meetHere = false; pickedSpot = null; meetLabel = ""; moving = false },
@@ -567,7 +569,7 @@ internal fun FindStateCard(icon: androidx.compose.ui.graphics.vector.ImageVector
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun FindMissingSheet(missing: List<com.bitchat.android.mosh.FindFaces.Missing>, now: Long, onDismiss: () -> Unit,
-                             onOpen: (String) -> Unit, onSend: (String, String) -> Unit) {
+                             onOpen: (String) -> Unit, onSend: (String, String) -> Unit, onLookFor: ((String) -> Unit)? = null) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val invite = rememberInviteActions()
@@ -600,7 +602,7 @@ private fun FindMissingSheet(missing: List<com.bitchat.android.mosh.FindFaces.Mi
                                 .clickable(role = Role.Button) {
                                     when (m.why) {
                                         com.bitchat.android.mosh.FindFaces.Why.WAITING -> invite.share()
-                                        com.bitchat.android.mosh.FindFaces.Why.QUIET -> ring?.invoke()
+                                        com.bitchat.android.mosh.FindFaces.Why.QUIET -> if (onLookFor != null) { onDismiss(); onLookFor(m.peerID) } else ring?.invoke()
                                         com.bitchat.android.mosh.FindFaces.Why.NO_PLACE -> {
                                             onSend(m.peerID, com.bitchat.android.mosh.FindActions.ASK_PLACE_TEXT)
                                             android.widget.Toast.makeText(context, "Asked ${m.name} in your chat", android.widget.Toast.LENGTH_SHORT).show()

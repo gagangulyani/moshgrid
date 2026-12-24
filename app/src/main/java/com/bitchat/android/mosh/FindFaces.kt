@@ -34,11 +34,11 @@ object FindFaces {
             Why.NO_PLACE -> "No place from $name yet"
         }
 
-        /** The sheet's button; none when there is nothing to do (they chose not to share). Quiet: "Look for" in Phase 8. */
+        /** The sheet's button; none when there is nothing to do (they chose not to share). Quiet: "Look for", which opens QuietJo (8.1). */
         val action: String? get() = when (why) {
             Why.WAITING -> "Send your link again"
             Why.PAUSED -> null
-            Why.QUIET -> "Ring $name"
+            Why.QUIET -> "Look for $name"
             Why.NO_PLACE -> "Ask $name"
         }
     }

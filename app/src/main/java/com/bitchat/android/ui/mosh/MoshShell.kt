@@ -71,6 +71,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     LaunchedEffect(groupOpen) { groupCompass = false }
     var newGroup by remember { mutableStateOf(false) }
     var showHelp by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // 1.9 Phase 8: a quiet friend's page (QuietJo, QuietWait), and asking friends near there (QuietAsk).
+    var quietFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var askNear by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var showKeepOn by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // "Turn off MoshGrid?" (You page, or the service notification's Turn off).
     var turnOffAsk by remember { mutableStateOf(false) }
@@ -94,7 +97,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // Everything drawn over the tabs. Whatever asks for a tab from outside must close all of it, or the tab stays hidden.
     val closeOverlays = {
         showHelp = false; page = null; newGroup = false; newSheet = false; groupOpen = null; groupInfo = false; groupCompass = false
-        profileOpen = null; safetyFor = null
+        profileOpen = null; safetyFor = null; quietFor = null; askNear = null
         chatViewModel.hidePrivateChatSheet(); chatViewModel.endPrivateChat()
     }
     // The same, and a socials card someone left open. Not for opening a card itself.
@@ -206,7 +209,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             groupOpen != null && groupCompass -> FindScreen(groupId = groupOpen!!, onBack = { groupCompass = false },
                 onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) }, helpOn = ownHelpOn, onHelp = { showHelp = true },
                 onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) }, onOfflineMaps = { groupCompass = false; groupOpen = null; page = Page.MAPS },
-                onAddFriend = { groupCompass = false; groupOpen = null; addFriend() })
+                onAddFriend = { groupCompass = false; groupOpen = null; addFriend() }, onLookFor = { quietFor = it })
             groupOpen != null -> GroupThreadScreen(groupOpen!!, onBack = { groupOpen = null }, onInfo = { groupAdding = false; groupInfo = true },
                 onAddPeople = { groupAdding = true; groupInfo = true },
                 onCompass = { groupCompass = true })
@@ -274,6 +277,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                         )
                         HomeTab.FIND -> Column {
                             banners()
+                            LookingStrips(onOpen = { quietFor = it })
                             Box(Modifier.weight(1f)) {
                                 androidx.compose.runtime.key(openFind?.second, findRequest) {
                                     FindScreen(focusPeerID = findFocus, focusMeeting = findMeeting, tabAgain = findAgain, lastView = findView,
@@ -281,7 +285,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                                         onAddFriend = addFriend,
                                         onMessage = { peer -> chatViewModel.showPrivateChatSheet(peer) },
                                         onSend = { peer, text -> chatViewModel.sendPrivateTo(peer, text) },
-                                        onOfflineMaps = { page = Page.MAPS })
+                                        onOfflineMaps = { page = Page.MAPS }, onLookFor = { quietFor = it })
                                 }
                             }
                         }
@@ -381,6 +385,22 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                     chatViewModel.blockFriend(peer, f?.noiseKeyHex, f?.displayName)
                 },
                 onRemoved = { profileOpen = null; closeChat() })
+        }
+    }
+    quietFor?.let { peer ->
+        val name = MoshRuntime.friends.displayName(peer) ?: "a friend"
+        Box(Modifier.fillMaxSize().statusBarsPadding().background(MaterialTheme.colorScheme.background)) {
+            if (askNear == peer) {
+                MoshPage("Ask friends", { askNear = null }) {
+                    QuietAskPage(peer, onSend = { to, text -> chatViewModel.sendPrivateTo(to, text) }, onDone = { askNear = null })
+                }
+            } else {
+                MoshPage("Look for $name", { quietFor = null }) {
+                    QuietPage(peer, onAsk = { askNear = peer },
+                        onMessage = { quietFor = null; chatViewModel.showPrivateChatSheet(peer) },
+                        onFind = { quietFor = null; goFind(peer, false) })
+                }
+            }
         }
     }
     // Close-range Find: a friend asked this phone to flash and I said yes. Over everything.

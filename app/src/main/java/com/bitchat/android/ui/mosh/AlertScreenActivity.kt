@@ -91,6 +91,7 @@ class AlertScreenActivity : ComponentActivity() {
                     TakeOver.KIND_HELP -> if (peer != null) HelpScreen(peer) else finish()
                     TakeOver.KIND_FLASH -> if (peer != null) FlashScreen(peer) else finish()
                     TakeOver.KIND_SEEK -> if (peer != null) SeekScreen(peer) else finish()
+                    TakeOver.KIND_FOUND -> if (peer != null) FoundScreen(peer) else finish()
                     else -> finish()
                 }
             }
@@ -210,6 +211,28 @@ class AlertScreenActivity : ComponentActivity() {
                 AskTile("See where", Icons.Outlined.LocationOn, seeWhere)
                 AskTile("Silence", Icons.Outlined.NotificationsOff) { HelpNotifier.quiet(this@AlertScreenActivity, peer); finish() }
             }
+        }
+    }
+
+    /**
+     * 1.9 (board FoundRing): a friend I was looking for is found. Rings like a call for 30 s. Locked: only the name
+     * (lock screen rule); Show me the way unlocks first, then opens Find on them.
+     */
+    @Composable
+    private fun FoundScreen(peer: String) {
+        val ringing by com.bitchat.android.mosh.MoshLooking.ringing.collectAsState()
+        val found = ringing[peer]
+        if (found == null) { LaunchedEffect(Unit) { finish() }; return }
+        val name = MoshRuntime.friends.displayName(peer) ?: "A friend"
+        val locked by lockedState
+        val copy = com.bitchat.android.mosh.FoundCopy.page(name, found.route, found.away, locked)
+        AskPage(copy.title, copy.sub, picture = { RingPicture(name, peer, it) }) {
+            AskButton("Show me the way", Icons.AutoMirrored.Filled.DirectionsWalk) {
+                com.bitchat.android.mosh.MoshLooking.answer(this@AlertScreenActivity, peer)
+                openApp(Intent(this@AlertScreenActivity, MainActivity::class.java).putExtra(HelpNotifier.EXTRA_OPEN_FIND, peer)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+            AskNo("Stop ringing") { com.bitchat.android.mosh.MoshLooking.stopRinging(this@AlertScreenActivity, peer); finish() }
         }
     }
 }

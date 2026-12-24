@@ -220,6 +220,7 @@ object MoshRuntime {
             friendHeal?.wipe()
             MoshFlash.wipe()
             MoshFindSession.wipe()
+            MoshLooking.wipe()
             OfflineMaps.wipe(app)
             HelpNotifier.cancel(app, store.activeHelp.value.keys)
             // Every MoshGrid notification goes too ("is OK now", "is your friend now", requests): they show names.

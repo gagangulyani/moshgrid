@@ -41,4 +41,12 @@ class LockedCopyTest {
         }
     }
 
+    @Test fun `the found ring, locked, says only who (8_4)`() {
+        for (r in LookingFor.Route.entries) {
+            val p = FoundCopy.page("Jo", r, "30 m", locked = true)
+            listOf(p.title, p.sub).forEach { assertFalse("locked shows a place: $it", places.containsMatchIn(it)) }
+            val n = FoundCopy.note("Jo", r, "30 m")
+            listOfNotNull(n.publicTitle, n.publicText).forEach { assertFalse(it.contains("Jo") || places.containsMatchIn(it)) }
+        }
+    }
 }
