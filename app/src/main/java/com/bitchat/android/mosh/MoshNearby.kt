@@ -38,7 +38,8 @@ object MoshNearby {
         val friends = MoshRuntime.friends.friends().filter { it.status == FriendStatus.FRIEND && it.noiseKeyHex.lowercase() in watched }
         val mesh = com.bitchat.android.service.MeshServiceHolder.getOrCreate(context.applicationContext)
         val inRange = friends.filter { runCatching { mesh.getPeerInfo(it.peerID)?.isConnected == true }.getOrDefault(false) }
-        val looking = MoshFindSession.finding().toSet()
+        // Finding them, or Looking for them (its own ring says they're back): no "Jo is nearby" on top.
+        val looking = MoshFindSession.finding().toSet() + friends.filter { MoshLooking.isLooking(it.peerID) }.map { it.peerID }
         val keyOf = friends.associate { it.noiseKeyHex.lowercase() to it }
         val told = watch.tick(inRange.map { it.noiseKeyHex.lowercase() }.toSet(), keyOf.keys,
             friends.filter { it.peerID in looking }.map { it.noiseKeyHex.lowercase() }.toSet())
@@ -56,15 +57,26 @@ object MoshNearby {
 
     fun wipe() { watch.clear(); _strip.value = null }
 
-    private fun id(peerID: String) = 0x4E000 + (peerID.hashCode() and 0xFFF)
+    internal fun id(peerID: String) = 0x4E000 + (peerID.hashCode() and 0xFFF)
+
+    /** Plan 6.8: quiet. Android can't lower a channel's importance once it has shipped. */
+    internal fun channel(context: Context): String {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL_ID) == null)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Friends nearby", NotificationManager.IMPORTANCE_LOW))
+        return CHANNEL_ID
+    }
+
+    /** "Jo is back" (Looking for) takes the place of "Jo is nearby": one note per friend. */
+    fun cancelNote(context: Context, peerID: String) {
+        runCatching { NotificationManagerCompat.from(context).cancel(id(peerID)) }
+    }
 
     private fun notify(context: Context, peerID: String, name: String) {
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
                 context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         runCatching {
-            val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            if (nm.getNotificationChannel(CHANNEL_ID) == null)
-                nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Friends nearby", NotificationManager.IMPORTANCE_DEFAULT))
+            channel(context)
             val id = id(peerID)
             val find = PendingIntent.getActivity(context, id,
                 Intent(context, MainActivity::class.java).putExtra(HelpNotifier.EXTRA_OPEN_FIND, peerID)

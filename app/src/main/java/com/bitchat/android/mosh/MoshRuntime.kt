@@ -221,13 +221,14 @@ object MoshRuntime {
             friendHeal?.wipe()
             MoshFlash.wipe()
             MoshFindSession.wipe()
-            MoshLooking.wipe()
             OfflineMaps.wipe(app)
             HelpNotifier.cancel(app, store.activeHelp.value.keys)
             // Every MoshGrid notification goes too ("is OK now", "is your friend now", requests): they show names.
             runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
             store.wipe()
             prefs.clear()
+            // After the clear: emptying what was heard wakes Looking for, which must not load the old key back.
+            MoshLooking.wipe(prefs)
             MoshNetworkGate.apply(app, prefs)
         }
         _myLocation.value = null
@@ -245,6 +246,8 @@ object MoshRuntime {
      */
     fun removeFriend(context: Context, friend: Friend) {
         if (!isInitialised) return
+        // Removed or blocked: no Looking for them, no ring or "Jo is back" still to come.
+        MoshLooking.stop(context.applicationContext, friend.peerID)
         val key = com.bitchat.android.services.ContactIdentityResolver.bytesFromHex(friend.noiseKeyHex) ?: return
         com.bitchat.android.favorites.FavoritesPersistenceService.initialize(context.applicationContext)
         com.bitchat.android.favorites.FavoritesPersistenceService.shared.updateFavoriteStatus(key, friend.displayName, false)

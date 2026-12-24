@@ -88,6 +88,7 @@ object MoshLooking {
         if (key != null) save(LookingFor.stop(_entries.value, key))
         stopRinging(context, peerID)
         NotificationManagerCompat.from(context).cancel(notificationId(peerID))
+        NotificationManagerCompat.from(context).cancel(backId(peerID))
     }
 
     /** Which phones are connected over Bluetooth now ([com.bitchat.android.services.AppStateStore.peers]). */
@@ -167,6 +168,8 @@ object MoshLooking {
         if (loud) n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
         val nm = NotificationManagerCompat.from(app)
         nm.cancel(id)
+        nm.cancel(backId(f.peerID))
+        MoshNearby.cancelNote(app, f.peerID)
         try { nm.notify(id, n) } catch (_: SecurityException) { MoshMonitor.event(app, "looking_notify_blocked"); return }
         if (loud) TakeOver.maybeOpen(app, TakeOver.KIND_FOUND, f.peerID)
         // 8.5: a ring nobody answered leaves a quiet "Jo is back" in the shade.
@@ -206,7 +209,7 @@ object MoshLooking {
                     description = "A friend you were looking for was heard again"; setSound(null, null)
                 })
             val copy = NoteCopy.back(f.displayName, found.away)
-            val open = openFind(app, f.peerID, notificationId(f.peerID))
+            val open = openFind(app, f.peerID, backId(f.peerID))
             val n = NotificationCompat.Builder(app, BACK_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(copy.title).setContentText(copy.text)
@@ -216,7 +219,9 @@ object MoshLooking {
                 .setPublicVersion(NotificationCompat.Builder(app, BACK_CHANNEL_ID).setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(copy.publicTitle).build())
                 .build()
-            NotificationManagerCompat.from(app).notify(notificationId(f.peerID), n)
+            NotificationManagerCompat.from(app).notify(backId(f.peerID), n)
+            // One note per friend: "Jo is back" replaces "Jo is nearby".
+            MoshNearby.cancelNote(app, f.peerID)
         }.onFailure { MoshMonitor.failed("notify_failed", it) }
     }
 
@@ -230,15 +235,20 @@ object MoshLooking {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-    private fun notificationId(peerID: String) = NOTIFICATION_BASE + (peerID.hashCode() and 0xFFF)
+    internal fun notificationId(peerID: String) = NOTIFICATION_BASE + (peerID.hashCode() and 0xFFF)
+    /** "Jo is back" has its own id: the ring's timeout must not take it away. */
+    internal fun backId(peerID: String) = BACK_BASE + (peerID.hashCode() and 0xFFF)
 
     /** Erase everything and the panic wipe ([MoshRuntime.wipe] clears the saved key and every notification). */
-    @Synchronized fun wipe() {
+    @Synchronized fun wipe(prefs: MoshPrefs? = null) {
         _entries.value = emptyMap(); _ringing.value = emptyMap(); answered.clear(); loaded = false
         connected = emptySet(); connectedAt.clear(); quietMs = LookingFor.QUIET_MS
+        // A check that ran during the wipe may have saved again after prefs.clear(): clear the key once more.
+        prefs?.lookingFor = emptySet()
     }
 
     private const val NOTIFICATION_BASE = 0x4C4F0000
+    private const val BACK_BASE = 0x4C420000
     private const val EXTRA_FOUND = "moshgrid_found_answer"
     private const val BACK_CHANNEL_ID = "mosh_found_again"
 }
