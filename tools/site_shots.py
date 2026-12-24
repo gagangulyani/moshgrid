@@ -102,9 +102,10 @@ def seed(a: Phone, b: Phone):
 def compass(a, b): fresh(a, "Find"); a.tap("Compass"); expect(a, "Phone facing")
 def find_list(a, b): fresh(a, "Find"); a.tap("List"); expect(a, "Meeting point")
 def chats(a, b): fresh(a, "Chats"); expect(a, "Search chats")
-def friends(a, b): fresh(a, "Friends"); expect(a, "Your friends")
+# 1.9: no Friends tab. Friends live in Chats; adding one starts from New (board New).
+def friends(a, b): fresh(a, "Chats"); a.tap("New"); expect(a, "Add a friend")
 def hold(a, b): fresh(a, "Find"); a.tap("Help. Alert your friends"); expect(a, "Alert. Hold for 3 seconds.", lambda: a.tap("Help. Alert your friends"))
-def add_code(a, b): fresh(a, "Friends"); a.tap("Add a friend"); expect(a, "Share invite link")
+def add_code(a, b): fresh(a, "Chats"); a.tap("New"); a.tap("Add a friend"); expect(a, "Share invite link")
 def chat_reply(a, b): fresh(a, "Chats"); a.tap("Ben"); expect(a, "On my way now")
 def close_range(a, b):
     fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); a.tap("Priya")
