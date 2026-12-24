@@ -99,7 +99,7 @@ internal fun PhoneCheckPage(chatViewModel: ChatViewModel, onBatterySteps: () -> 
     }
     val flip: (PhoneCheck.Id, Boolean) -> Unit = { id, on ->
         when (id) {
-            PhoneCheck.Id.BLUETOOTH -> prefs.bluetooth = on
+            PhoneCheck.Id.BLUETOOTH, PhoneCheck.Id.USE_BLUETOOTH -> prefs.bluetooth = on
             PhoneCheck.Id.INTERNET -> prefs.internet = on
             else -> Unit
         }

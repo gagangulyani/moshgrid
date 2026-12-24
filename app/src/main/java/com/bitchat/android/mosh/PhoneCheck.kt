@@ -6,7 +6,7 @@ package com.bitchat.android.mosh
  * Network page (R13): Use Bluetooth, Use internet and Wi-Fi nearby keep their switches here. Pure, so it can be tested.
  */
 object PhoneCheck {
-    enum class Id { BLUETOOTH, INTERNET, WIFI, LOCATION, NOTIFICATIONS, KEEPS_RUNNING, RING_SILENT, FULL_SCREEN, RESTART, READY }
+    enum class Id { BLUETOOTH, USE_BLUETOOTH, INTERNET, WIFI, LOCATION, NOTIFICATIONS, KEEPS_RUNNING, RING_SILENT, FULL_SCREEN, RESTART, READY }
     enum class Fix { ALLOW_NEARBY, BLUETOOTH_SETTINGS, ALLOW_LOCATION, LOCATION_SETTINGS, NOTIFICATIONS, BATTERY_STEPS, KEEP_ON, SILENT, FULL_SCREEN, BACKGROUND_LOCATION, UNUSED_APPS }
 
     /** [switch]: the row is MoshGrid's own switch, in this state. [fix]/[action]: the button, if there is something to do. */
@@ -33,6 +33,9 @@ object PhoneCheck {
                     fix = Fix.BLUETOOTH_SETTINGS, action = "Turn on")
                 else -> Row(Id.BLUETOOTH, "Use Bluetooth", "Works without signal" + nearby(f.phonesNearby), switch = true)
             },
+            // The phone's Bluetooth is off or not allowed: MoshGrid's own switch stays too, as on the old Network page.
+            if (f.useBluetooth && (!p.bluetoothAllowed || !p.bluetoothOn)) Row(Id.USE_BLUETOOTH, "Use Bluetooth", "Works without signal", switch = true)
+            else null,
             // Internet off is a choice (MoshGrid works without it), so it's said, not counted.
             if (!f.useInternet) Row(Id.INTERNET, "Use internet", "Off · Friends far away can't reach you", switch = false)
             else Row(Id.INTERNET, "Use internet", f.internetProblem ?: "When there's signal", switch = true),

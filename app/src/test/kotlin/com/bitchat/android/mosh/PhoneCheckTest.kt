@@ -116,4 +116,15 @@ class PhoneCheckTest {
         row(f, Id.READY).let { assertEquals("Stay ready for the next gig", it.title); assertEquals("Not done yet", it.line); assertEquals(Fix.UNUSED_APPS, it.fix) }
         assertNull(row(ok, Id.RING_SILENT).fix)
     }
+
+    @Test fun `with phone Bluetooth off or not allowed, MoshGrid's Use Bluetooth switch stays in the list`() {
+        for (phone in listOf(Notices.Facts(bluetoothOn = false), Notices.Facts(bluetoothAllowed = false))) {
+            val r = rows(ok.copy(phone = phone))
+            assertTrue(r.single { it.id == Id.BLUETOOTH }.broken)
+            val sw = r.single { it.id == Id.USE_BLUETOOTH }
+            assertEquals("Use Bluetooth", sw.title); assertEquals(true, sw.switch); assertFalse(sw.broken)
+        }
+        assertTrue("all good: one Bluetooth row only", rows(ok).none { it.id == Id.USE_BLUETOOTH })
+        assertTrue("MoshGrid's own switch off: that row is the switch", rows(ok.copy(useBluetooth = false)).none { it.id == Id.USE_BLUETOOTH })
+    }
 }
