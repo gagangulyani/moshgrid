@@ -223,7 +223,7 @@ internal fun NoticesBell(notices: List<Notices.Notice>, onClick: () -> Unit) {
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun NoticesPage(sections: Notices.Sections, fixes: List<Notices.Notice>, whatsNew: Changes.Version?, onWhatsNewSeen: () -> Unit,
+internal fun NoticesPage(sections: Notices.Sections, whatsNew: Changes.Version?, onWhatsNewSeen: () -> Unit,
                          onAnnouncements: () -> Unit, onTap: (Notices.Notice) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -231,7 +231,6 @@ internal fun NoticesPage(sections: Notices.Sections, fixes: List<Notices.Notice>
     val news = com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState().value
     var accepting by remember { mutableStateOf<com.bitchat.android.mosh.InviteRequest?>(null) }
     var long by remember { mutableStateOf<Notices.Notice?>(null) }
-    var fixing by remember { mutableStateOf(false) }
     var stayReady by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
     accepting?.let { r -> AcceptOnceDialog(r) { accepting = null } }
@@ -239,7 +238,6 @@ internal fun NoticesPage(sections: Notices.Sections, fixes: List<Notices.Notice>
     val act: (Notices.Notice) -> Unit = { n ->
         when (n.id) {
             Notices.Id.REQUEST -> requests.firstOrNull { it.noiseKeyHex == n.peer }?.let { accepting = it }
-            Notices.Id.FIX -> fixing = true
             Notices.Id.NEWS -> long = n
             Notices.Id.WHATS_NEW -> showNew = true
             Notices.Id.UNUSED_APP -> stayReady = true
@@ -279,12 +277,6 @@ internal fun NoticesPage(sections: Notices.Sections, fixes: List<Notices.Notice>
                     PillButton(n.action, primary = true) { long = null; act(n) }
                 }
             }
-        }
-    }
-    if (fixing) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { fixing = false }) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("${fixes.size} things to fix", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            fixes.forEach { f -> NoticeTile(f, onClose = null) { fixing = false; onTap(f) } }
         }
     }
     if (stayReady) StayReadySheet(onOpen = { stayReady = false; KeepRunning.openAppSettings(context) }, onClose = { stayReady = false })

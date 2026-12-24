@@ -184,6 +184,8 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
             com.bitchat.android.mosh.Notices.Id.REQUESTS -> go(ShellRoute.Entry.REQUESTS_NOTICE)
             com.bitchat.android.mosh.Notices.Id.UPDATE -> { pageFrom = page; page = Page.UPDATE }
             com.bitchat.android.mosh.Notices.Id.NOT_ALLOWED -> page = Page.FIX
+            // "N things to fix" (Lane A's fold) opens Phone check too: each fix is there with its one button.
+            com.bitchat.android.mosh.Notices.Id.FIX -> page = Page.FIX
             // 1.9: "MoshGrid was off" and what Android wasn't allowed both open Phone check; Back returns to the bell.
             com.bitchat.android.mosh.Notices.Id.STOPPED -> { MoshRuntime.stopSeen(); page = Page.FIX }
             else -> openSettingFor(context, n.id)
@@ -247,7 +249,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                 val newest = com.bitchat.android.mosh.MoshAnnouncements.history.collectAsState().value.firstOrNull()
                 val pageFacts = facts.copy(whatsNew = whatsNewRow?.version,
                     news = newest?.let { com.bitchat.android.mosh.Notices.newsLine(com.bitchat.android.mosh.MessageMarkup.preview(it.text), it.atSec * 1000, clockNow) })
-                NoticesPage(com.bitchat.android.mosh.Notices.sections(pageFacts), com.bitchat.android.mosh.Notices.fixes(pageFacts), whatsNewRow,
+                NoticesPage(com.bitchat.android.mosh.Notices.sections(pageFacts), whatsNewRow,
                     onWhatsNewSeen = {
                         whatsNewRow = null
                         shellContext.getSharedPreferences("moshgrid_whats_new", android.content.Context.MODE_PRIVATE).edit()

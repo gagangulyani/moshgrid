@@ -2639,11 +2639,15 @@ def sc_notices(r: Run):
                 wait(lambda: "Downloading 9.9.9" in p.texts(), 5), p.texts()[:12])
         p.hook("update_show", state="idle")
         p.sh("svc bluetooth disable")
-        bt = lambda: any(t == "Bluetooth is off" or ("Bluetooth" in t and "things to fix" not in t and t[:1].isupper() and " and " in t)
-                         for t in p.texts()) or ("Bluetooth is off" in p.texts())
+        # Exact copy: the row "Bluetooth is off", or the fold "N things to fix" whose line names Bluetooth ("Bluetooth and battery").
+        fold_names_bt = lambda: any(t.endswith("things to fix") for t in p.texts()) and any(
+            "Bluetooth" in re.split(r", | and ", t) for t in p.texts() if t[:1].isupper() and (" and " in t or t == "Bluetooth"))
+        bt = lambda: "Bluetooth is off" in p.texts() or fold_names_bt()
         r.check("Bluetooth off is listed (alone, or in N things to fix)", wait(bt, 20), p.texts()[:12])
         if any(t.endswith("things to fix") for t in p.texts()):
-            r.check("the fold opens each thing to fix", p.tap("Fix") and wait(lambda: "Bluetooth is off" in p.texts(), 5), p.texts()[:12])
+            # 1.9 merge: the fold's Fix opens Phone check, where each thing has its one button.
+            r.check("the fold opens Phone check with Bluetooth on top", p.tap("Fix") and
+                    wait(lambda: "Phone check" in p.texts() and "Bluetooth is off" in p.texts(), 5), p.texts()[:12])
             p.sh("input keyevent 4"); time.sleep(1)
         p.sh("svc bluetooth enable")
         r.check("and goes once it's on again", wait(lambda: "Bluetooth is off" not in p.texts()
