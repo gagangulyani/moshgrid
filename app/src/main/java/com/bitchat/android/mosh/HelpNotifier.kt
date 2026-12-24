@@ -31,9 +31,13 @@ object HelpNotifier {
     fun ensureChannel(context: Context): String {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return CHANNEL_ID
         val id = if (nm.isNotificationPolicyAccessGranted) CHANNEL_ID_DND else CHANNEL_ID
-        if (nm.getNotificationChannel(id) != null) return id
-        val ch = NotificationChannel(id, "Alerts from friends", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "A friend asked for help"
+        nm.getNotificationChannel(id)?.let { old ->
+            // 1.9 renamed it ("Help" everywhere). Android keeps the person's settings and changes only the words.
+            if (old.name != HelpCopy.CHANNEL) nm.createNotificationChannel(old.apply { name = HelpCopy.CHANNEL; description = HelpCopy.CHANNEL_INFO })
+            return id
+        }
+        val ch = NotificationChannel(id, HelpCopy.CHANNEL, NotificationManager.IMPORTANCE_HIGH).apply {
+            description = HelpCopy.CHANNEL_INFO
             setBypassDnd(true)
             enableVibration(true)
             setSound(
@@ -119,7 +123,7 @@ object HelpNotifier {
     /** They stopped it. On 1.8.0 that could also be MoshGrid being turned off, so it doesn't say they're fine. */
     private fun showOk(context: Context, fromPeerID: String) {
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
-        calm(context, notificationId(fromPeerID), "$name stopped their alert", "You can stop looking. Message them if you're not sure.", fromPeerID)
+        HelpCopy.stopped(name).let { (title, line) -> calm(context, notificationId(fromPeerID), title, line, fromPeerID) }
     }
 
     /** A friend's alert timed out after a day, or they turned MoshGrid off with it on. */
@@ -128,7 +132,7 @@ object HelpNotifier {
         rings.remove(fromPeerID)
         val name = MoshRuntime.friends.displayName(fromPeerID) ?: "Your friend"
         NotificationManagerCompat.from(context).cancel(notificationId(fromPeerID))
-        calm(context, notificationId(fromPeerID), "$name's alert has ended", "They didn't say they're OK. Check on them.", fromPeerID, keep = true)
+        HelpCopy.ended(name).let { (title, line) -> calm(context, notificationId(fromPeerID), title, line, fromPeerID, keep = true) }
     }
 
     enum class Mine { STILL_NEED, RAN_OUT }
@@ -137,20 +141,20 @@ object HelpNotifier {
     /** About my own alert, without a sound: it could give me away. [on]: an alert is on now. */
     @Synchronized
     fun showMine(context: Context, what: Mine?, on: Boolean) {
-        if (what == Mine.RAN_OUT) calm(context, RAN_OUT_ID, "Your alert ended after 24 hours", "Friends are told it timed out, not that you're OK.", OPEN_MY_ALERT, keep = true)
+        if (what == Mine.RAN_OUT) calm(context, RAN_OUT_ID, HelpCopy.RAN_OUT.first, HelpCopy.RAN_OUT.second, OPEN_MY_ALERT, keep = true)
         else if (on) NotificationManagerCompat.from(context).cancel(RAN_OUT_ID)
         val need = what == Mine.STILL_NEED
         if (need == stillNeedShown) return
         stillNeedShown = need
-        if (need) calm(context, STILL_NEED_ID, "Still need help?", "Your alert has been on for an hour. It stays on if you do nothing.", OPEN_MY_ALERT, keep = true)
+        if (need) calm(context, STILL_NEED_ID, HelpCopy.STILL_NEED.first, HelpCopy.STILL_NEED.second, OPEN_MY_ALERT, keep = true)
         else NotificationManagerCompat.from(context).cancel(STILL_NEED_ID)
     }
 
     /** Its own quiet channel: calm news is not an alarm (and shouldn't look like one in settings). */
     private fun calm(context: Context, id: Int, title: String, line: String, open: String, keep: Boolean = false) {
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm?.createNotificationChannel(NotificationChannel(OK_CHANNEL_ID, "When an alert ends", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "An alert was stopped or ended"
+        nm?.createNotificationChannel(NotificationChannel(OK_CHANNEL_ID, HelpCopy.ENDS_CHANNEL, NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = HelpCopy.ENDS_CHANNEL_INFO
             setSound(null, null)
         })
         val n = NotificationCompat.Builder(context, OK_CHANNEL_ID)

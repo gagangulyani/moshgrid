@@ -81,7 +81,7 @@ fun SafetyCodePage(peerID: String, onRemove: () -> Unit) {
             }
             true -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Filled.Check, null, tint = cs.primary)
-                Text("Good. It's really $name. Messages and Alerts between you can't be read or faked by anyone else.", fontSize = 15.sp)
+                Text("Good. It's really $name. Messages and calls for help between you can't be read or faked by anyone else.", fontSize = 15.sp)
             }
             false -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

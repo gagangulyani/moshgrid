@@ -46,10 +46,10 @@ fun TurnOffDialog(onDismiss: () -> Unit) {
     var going by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!going) onDismiss() },
         icon = { Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null) },
-        title = { Text(if (helpOn) "Your Alert is on" else "Turn off MoshGrid?") },
+        title = { Text(if (helpOn) "Help is on" else "Turn off MoshGrid?") },
         text = {
-            Text(if (helpOn) "Turning off MoshGrid ends your Alert. Friends are told it ended, not that you're OK."
-                else "Friends can't find you, and you won't get their messages or Alerts until you turn it on again.")
+            Text(if (helpOn) "Turning off MoshGrid ends your call for help. Friends are told it ended, not that you're OK."
+                else "Friends can't find you, and you won't get their messages or calls for help until you turn it on again.")
         },
         confirmButton = {
             TextButton(enabled = !going, onClick = {
@@ -62,7 +62,7 @@ fun TurnOffDialog(onDismiss: () -> Unit) {
                     }
                     TurnOff.turnOff(context)
                 }
-            }) { Text(if (helpOn) "End Alert and turn off" else "Turn off") }
+            }) { Text(if (helpOn) "End Help and turn off" else "Turn off") }
         },
         dismissButton = { TextButton(enabled = !going, onClick = onDismiss) { Text(if (helpOn) "Keep on" else "Cancel") } })
 }
@@ -76,7 +76,7 @@ fun TurnedOffScreen(turningOff: Boolean, onTurnOn: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Outlined.PowerSettingsNew, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(56.dp))
         Text("MoshGrid is off", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
-        Text("Friends can't find you. You won't get messages or Alerts. Your chats and friends are kept.",
+        Text("Friends can't find you. You won't get messages or calls for help. Your chats and friends are kept.",
             fontSize = 16.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         if (turningOff) {
             Text("Turning off…", fontSize = 16.sp, color = cs.onSurfaceVariant)

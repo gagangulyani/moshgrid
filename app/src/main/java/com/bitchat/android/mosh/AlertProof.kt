@@ -128,6 +128,6 @@ class AlertActionReceiver : BroadcastReceiver() {
         val peer = intent.getStringExtra(HelpNotifier.EXTRA_PEER) ?: return
         if (TurnOff.isOff(context)) return  // turned off: nothing goes out
         if (!AlertProof.sayComing(context, peer, intent.getStringExtra(HelpNotifier.EXTRA_ALERT)))
-            android.widget.Toast.makeText(context, "That alert has ended.", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, HelpCopy.ALREADY_ENDED, android.widget.Toast.LENGTH_LONG).show()
     }
 }

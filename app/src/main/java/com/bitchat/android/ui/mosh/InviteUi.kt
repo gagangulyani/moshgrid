@@ -211,7 +211,7 @@ internal fun RequestRow(r: InviteRequest) {
                 title = { Text(if (r.inPerson) "Add ${r.name} back?" else "Add ${r.name}?") },
                 text = {
                     Text((if (sameName) "You already have a friend called ${r.name}. Check it's really them.\n\n" else "") +
-                        (if (r.inPerson) "Only if you just showed ${r.name} your code. " else "") + "Friends see where you are and get your Alerts.\n\n" +
+                        (if (r.inPerson) "Only if you just showed ${r.name} your code. " else "") + "Friends see where you are and get your calls for help.\n\n" +
                         "Their key starts ${com.bitchat.android.mosh.shortKey(r.noiseKeyHex)}.")
                 },
                 confirmButton = { TextButton(onClick = { confirm = false; accept() }) { Text(if (r.inPerson) "Add back" else "Add") } },
@@ -293,7 +293,7 @@ fun OpenedInviteDialog() {
             Text(when {
                 expired -> "Ask ${l.name} to share their link again. Their MoshGrid makes a new one."
                 !MoshRuntime.prefs.internet -> "Invites travel over the internet. Turn Internet on in Network, then open the link again."
-                else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and get each other's Alerts. You can pause or remove ${l.name} any time."
+                else -> "${l.name} gets your request. Once they accept, you're friends: you can find each other and call each other for help. You can pause or remove ${l.name} any time."
             } + if (pasted && !expired) "\n\n${l.name}'s key starts ${com.bitchat.android.mosh.shortKey(l.noiseKeyHex)}. " +
                 "If you weren't expecting an invite from ${l.name}, check it with them first." else "")
         },
@@ -318,7 +318,7 @@ fun FriendshipBar(friend: com.bitchat.android.mosh.Friend?, noiseKeyHex: String?
     when {
         friend?.status == com.bitchat.android.mosh.FriendStatus.FRIEND -> Unit
         request != null -> Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) { RequestRow(request) }
-        friend != null -> Text("Waiting for ${friend.displayName} to add you back. Until then they can't see your location or get your Alerts.",
+        friend != null -> Text("Waiting for ${friend.displayName} to add you back. Until then they can't see your location or get your calls for help.",
             fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         else -> Text("Not a friend. Scan each other's codes to be friends.",
             fontSize = 13.sp, color = cs.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))

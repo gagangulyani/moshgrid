@@ -158,7 +158,7 @@ internal fun YouScreen(
     if (erasing) AlertDialog(onDismissRequest = { erasing = false },
         title = { Text("Erase everything?") },
         text = { Text("Your friends, chats, groups, photos and saved maps go from this phone for good. Friends have to add you again." +
-            if (MoshRuntime.help.activeAlertId != null) " Your Alert ends, and friends are told." else "") },
+            if (MoshRuntime.help.activeAlertId != null) " Your call for help ends, and friends are told." else "") },
         confirmButton = { TextButton(onClick = { erasing = false; onErase() }) { Text("Erase everything", color = cs.error) } },
         dismissButton = { TextButton(onClick = { erasing = false }) { Text("Cancel") } })
 }
@@ -225,7 +225,7 @@ internal fun LocationPage(onFriend: (String) -> Unit) {
                 }
             }
         }
-        Text("Friends see you while this is on, even when MoshGrid is closed. An Alert always sends your place, also to paused friends.",
+        Text("Friends see you while this is on, even when MoshGrid is closed. Calling for help always sends your place, also to paused friends.",
             fontSize = 15.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
         RowCard {
             MoshActionRow("Phone's Location", when {
@@ -270,13 +270,13 @@ internal fun PreferencesPage(chatViewModel: ChatViewModel) {
                 }
             }
         }
-        RowHeading("Rings and Alerts")
+        RowHeading("Rings and Help")
         RowCard {
-            MoshSwitchRow("Let friends ring me", if (ring) "A friend can make your phone ring for 30 seconds" else "Rings arrive quietly. Alerts still ring", ring) {
+            MoshSwitchRow("Let friends ring me", if (ring) "A friend can make your phone ring for 30 seconds" else "Rings arrive quietly. Calls for help still ring", ring) {
                 prefs.letFriendsRing = it; ring = it
             }
             // Only Android can grant this, on its own page: the switch shows the answer and opens that page.
-            MoshSwitchRow("Ring Alerts on silent", if (silent) "Alerts ring even in Do Not Disturb" else "Needs Do Not Disturb access", silent) { openSilentSetting(context) }
+            MoshSwitchRow("Help rings on silent", if (silent) "Calls for help ring even in Do Not Disturb" else "Needs Do Not Disturb access", silent) { openSilentSetting(context) }
         }
         RowHeading("Privacy")
         RowCard {
@@ -419,7 +419,7 @@ internal fun AboutPage(onUpdate: () -> Unit) {
                 MoshActionRow("Instagram", null, null) { openWeb(context, "https://www.instagram.com/life_of_gulyani") }
             }
         }
-        Text("MoshGrid alerts your friends, not emergency services. In danger, call 112.", fontSize = 15.sp, color = cs.onSurfaceVariant,
+        Text("MoshGrid calls your friends, not emergency services. In danger, call 112.", fontSize = 15.sp, color = cs.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
     }
     if (showNew && thisVersion != null) WhatsNewDialog(thisVersion) { showNew = false }

@@ -56,10 +56,10 @@ object Notices {
         .filter { it.id !in QUIET && (it.hideKeys.isEmpty() || !hidden.containsAll(it.hideKeys)) }
 
     fun of(f: Facts): List<Notice> = buildList {
-        if (f.myAlertOn) add(Notice(Id.MY_ALERT, "Your alert is on", "Friends get an alert every minute or two.", Level.HELP, "Open"))
+        if (f.myAlertOn) add(Notice(Id.MY_ALERT, "Help is on", "Friends are told again every minute or two.", Level.HELP, "Open"))
         if (f.alerts.isNotEmpty()) add(friendsAlert(f.alerts, f.nowMs))
         if (!f.canNotify) add(Notice(Id.NOTIFICATIONS_OFF, "Notifications are off",
-            "You won't hear friends' Alerts or rings while MoshGrid is closed.", Level.WARN, "Turn on"))
+            "You won't hear friends' calls for help or rings while MoshGrid is closed.", Level.WARN, "Turn on"))
         // One banner for what Android was not allowed, naming what breaks. The phone's own switches are another matter.
         if (!f.bluetoothAllowed || !f.locationAllowed) add(when {
             f.locationAllowed -> Notice(Id.NOT_ALLOWED, "Bluetooth isn't allowed", "Friends nearby can't reach you without signal.", Level.WARN, "Allow")
@@ -67,9 +67,9 @@ object Notices {
             else -> Notice(Id.NOT_ALLOWED, "Bluetooth and location aren't allowed", "Friends can't find you, and can't reach you without signal.", Level.WARN, "Allow")
         })
         if (!f.bluetoothOn && f.bluetoothAllowed) add(Notice(Id.BLUETOOTH_OFF, "Bluetooth is off", "Friends nearby can't reach you, or you them.", Level.WARN, "Turn on"))
-        if (!f.locationOn && f.locationAllowed) add(Notice(Id.LOCATION_OFF, "Location is off", "Friends can't see you, and an Alert has no position.", Level.WARN, "Turn on"))
+        if (!f.locationOn && f.locationAllowed) add(Notice(Id.LOCATION_OFF, "Location is off", "Friends can't see you, and Help can't say where you are.", Level.WARN, "Turn on"))
         if (f.backgroundOff) add(Notice(Id.BACKGROUND_OFF, "MoshGrid stops when you close it",
-            "Your phone's battery setting blocks it. Set it to Unrestricted, or friends' Alerts won't reach you.", Level.WARN, "Fix"))
+            "Your phone's battery setting blocks it. Set it to Unrestricted, or friends' calls for help won't reach you.", Level.WARN, "Fix"))
         stopped(f)?.let(::add)
         if (f.requests.isNotEmpty()) add(Notice(Id.REQUESTS,
             if (f.requests.size == 1) "${f.requests[0].second} wants to add you" else "${f.requests.size} friend requests",
@@ -77,11 +77,11 @@ object Notices {
             hideKeys = f.requests.map { "request:" + it.first }.toSet()))
         update(f.update)?.let(::add)
         // Only when notifications work at all: otherwise the row above says it.
-        if (f.canNotify && !f.canFullScreen) add(Notice(Id.FULL_SCREEN_OFF, "Full-screen alerts are off",
-            "Friends' rings and Alerts won't show on your lock screen.", Level.WARN, "Turn on", hideKeys = setOf("full_screen")))
+        if (f.canNotify && !f.canFullScreen) add(Notice(Id.FULL_SCREEN_OFF, "Full-screen calls are off",
+            "Friends' rings and calls for help won't show on your lock screen.", Level.WARN, "Turn on", hideKeys = setOf("full_screen")))
         // "Restricted" is the bigger problem and has its own notice.
         if (f.batteryLimited && !f.backgroundOff) add(Notice(Id.BATTERY, "Battery saving can stop MoshGrid",
-            "Let it keep running, so Alerts and rings reach you in your pocket.", Level.WARN, "Allow"))
+            "Let it keep running, so calls for help and rings reach you in your pocket.", Level.WARN, "Allow"))
         if (f.losesPermissions) add(Notice(Id.UNUSED_APP, "Keep MoshGrid ready between gigs",
             "Android takes permissions away from apps you don't open for months. Turn off the switch about unused apps.", Level.INFO, "Fix"))
     }
@@ -142,7 +142,7 @@ object UpdateCopy {
         is MoshUpdater.State.Downloading -> Screen("Downloading ${state.update.versionName}",
             "You can keep using MoshGrid while it downloads.", null)
         is MoshUpdater.State.Ready -> if (alertLive) Screen("${state.update.versionName} is ready to install",
-            "An alert is on, so MoshGrid is waiting. Installing closes MoshGrid for a moment, and alerts can't arrive during that time.",
+            "Help is on, so MoshGrid is waiting. Installing closes MoshGrid for a moment, and calls for help can't arrive during that time.",
             "Install anyway" to Do.START_ANYWAY)
         else Screen("${state.update.versionName} is ready to install", if (confirms) "Android asks you to tap Install. Your friends and chats stay." else
             "It installs by itself after an hour without using MoshGrid. Or install it now: MoshGrid closes, then open it again.",

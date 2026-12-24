@@ -118,7 +118,7 @@ fun ProfilePage(
             ProfileLine(where ?: "No location from ${f.displayName} yet", loc?.let { l -> com.bitchat.android.mosh.FriendBattery.line(l.batteryPct) } ?: "When they share it, it shows here")
             MoshSwitchRow("Share my location with ${f.displayName}",
                 when {
-                    f.peerID in paused -> "Paused. An Alert still shows them where you are."
+                    f.peerID in paused -> "Paused. If you call for help, they still see where you are."
                     !MoshRuntime.prefs.shareLocation -> "Off for everyone right now: turn on Share my location in You > Location."
                     else -> "They see where you are."
                 },
@@ -141,7 +141,7 @@ fun ProfilePage(
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${f.displayName}?") },
-        text = { Text("They stop getting your location, Alerts and meeting points. Groups you share stay. MoshGrid doesn't tell them, but they may notice: to only hide where you are, turn off \"Share my location\" here instead. To add them again, scan each other or send them your invite link.") },
+        text = { Text("They stop getting your location, calls for help and meeting points. Groups you share stay. MoshGrid doesn't tell them, but they may notice: to only hide where you are, turn off \"Share my location\" here instead. To add them again, scan each other or send them your invite link.") },
         confirmButton = { TextButton(onClick = { MoshRuntime.removeFriend(context, f); removing = false; onRemoved() }) { Text("Remove", color = cs.error) } },
         dismissButton = { TextButton(onClick = { removing = false }) { Text("Cancel") } },
     )

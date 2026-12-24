@@ -196,11 +196,11 @@ private fun Welcome(onStart: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Feature(Icons.Outlined.LocationOn, cs.secondary, "See where your friends are")
                 Feature(Icons.Outlined.Bluetooth, cs.primary, "Works over Bluetooth, no signal needed")
-                Feature(Icons.Outlined.Sos, cs.error, "Alert your friends when you need them")
+                Feature(Icons.Outlined.Sos, cs.error, "Call your friends when you need them")
             }
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Alerts go to your friends, not the police. In danger, call 112.", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            Text("Help goes to your friends, not the police. In danger, call 112.", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                 Text("Set it up", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
@@ -292,8 +292,8 @@ private fun AllowStep() {
     AllowCard(Icons.Outlined.Bluetooth, "Bluetooth", if (bluetooth && !location) "Reaches friends nearby without signal, once Location is allowed too." else "Reaches friends nearby without signal.", bluetooth) { allow(nearby) }
     AllowCard(Icons.Outlined.LocationOn, "Location",
         if (rough) "You allowed an approximate place. Bluetooth and finding each other need the precise one."
-        else "Friends you add see where you are, even when MoshGrid is closed. An Alert shares it even if sharing is off.", location) { allow(Allowed.LOCATION) }
-    AllowCard(Icons.Outlined.NotificationsActive, "Notifications", "Messages, rings and Alerts from friends.", notifications) { allow(Allowed.NOTIFICATIONS) }
+        else "Friends you add see where you are, even when MoshGrid is closed. Calling for help shares it even if sharing is off.", location) { allow(Allowed.LOCATION) }
+    AllowCard(Icons.Outlined.NotificationsActive, "Notifications", "Messages, rings and calls for help from friends.", notifications) { allow(Allowed.NOTIFICATIONS) }
     Text("You can say no and change it later. MoshGrid still opens.", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -301,7 +301,7 @@ private fun AllowStep() {
 @Composable
 private fun KeepOnStep(facts: com.bitchat.android.mosh.KeepOn.Facts, onConfirm: (com.bitchat.android.mosh.KeepOn.Row) -> Unit) {
     StepTitle("Keep MoshGrid on in your pocket",
-        "Phones stop apps to save battery. If yours stops MoshGrid, friends can't find you and your Alerts don't go out.")
+        "Phones stop apps to save battery. If yours stops MoshGrid, friends can't find you and your calls for help don't go out.")
     KeepOnRows(facts, onConfirm)
 }
 
@@ -405,7 +405,7 @@ private fun CrewStep(onScan: () -> Unit) {
     StepTitle("Add your friends", when {
         from != null -> "${from.name} invited you. Send a request, and you're connected when ${from.name} accepts."
         sentTo != null -> "Request sent. $sentTo shows as waiting until they accept."
-        else -> "Finding and Alerts only work with friends. Add them now, while you have signal."
+        else -> "Finding and Help only work with friends. Add them now, while you have signal."
     })
     if (from != null) {
         PillButton("Send ${from.name} a request", primary = true, icon = Icons.Filled.Check) {

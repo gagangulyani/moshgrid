@@ -1,0 +1,7 @@
+# check_help_wording.py: literals that may say "alert" because they are IDs or logs, never shown to anyone.
+# One per line: <repo path> :: <the literal as written in the source>
+app/src/main/java/com/bitchat/android/mosh/AlertShortcut.kt :: com.moshgrid.action.ALERT
+app/src/main/java/com/bitchat/android/mosh/HelpNotifier.kt :: my-alert
+app/src/main/java/com/bitchat/android/mosh/MoshRuntime.kt :: alerts
+app/src/main/java/com/bitchat/android/mosh/Notices.kt :: alert:$peerID@$alertId
+app/src/main/java/com/bitchat/android/service/PeerAvailabilityNotifier.kt :: Notification permission changed before peer alert was posted

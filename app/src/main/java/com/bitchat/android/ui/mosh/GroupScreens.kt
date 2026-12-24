@@ -301,7 +301,7 @@ fun GroupThreadScreen(groupId: String, onBack: () -> Unit, onInfo: () -> Unit, o
                 ))
             }
         }
-        if (g.muted) Text("Notifications are muted for this group. Alerts still ring.", fontSize = 13.sp,
+        if (g.muted) Text("Notifications are muted for this group. Calls for help still ring.", fontSize = 13.sp,
             color = cs.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp))
         GroupRingStatus(groupId)
         Box(Modifier.weight(1f).fillMaxWidth()) {

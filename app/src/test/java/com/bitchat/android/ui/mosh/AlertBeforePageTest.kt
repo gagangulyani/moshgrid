@@ -58,7 +58,7 @@ class AlertBeforePageTest {
     @Test fun `hold starts on touch and stops on letting go`() {
         val holds = mutableListOf<Boolean>()
         compose.setContent { AlertBeforePage(friends, alertPlace(true, 0), true, null, { 0f }, { holds += it }, {}, {}) }
-        val hold = compose.onNodeWithContentDescription("Alert. Hold for 3 seconds.").assertIsDisplayed()
+        val hold = compose.onNodeWithContentDescription("Get help. Hold for 3 seconds.").assertIsDisplayed()
         hold.performTouchInput { down(center) }
         compose.waitForIdle()
         assertEquals(listOf(true), holds)

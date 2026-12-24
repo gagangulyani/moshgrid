@@ -124,13 +124,13 @@ internal fun ReadyDialog(onClose: () -> Unit) {
     val silent = remember(returns) { ringsOnSilent(context) }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("So friends' Alerts reach your pocket") },
+        title = { Text("So friends' calls for help reach your pocket") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionCard(Icons.Outlined.BatteryChargingFull, "Keep running", "Your phone may stop MoshGrid to save battery", battery, "Allow") {
                     KeepRunning.askBattery(context)
                 }
-                ActionCard(Icons.Outlined.NotificationsActive, "Ring on silent", "Alerts ring even in Do Not Disturb", silent, "Allow") {
+                ActionCard(Icons.Outlined.NotificationsActive, "Ring on silent", "Calls for help ring even in Do Not Disturb", silent, "Allow") {
                     openSilentSetting(context)
                 }
                 KeepRunningSteps()

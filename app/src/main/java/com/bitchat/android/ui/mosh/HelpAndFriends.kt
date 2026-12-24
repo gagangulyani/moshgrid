@@ -172,7 +172,7 @@ internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, place: Pair<S
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AlertHeader("Alert", onClose)
+                AlertHeader("Get help", onClose)
                 Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(horizontal = 14.dp, vertical = 6.dp)) {
                     AlertRow(Icons.Outlined.LocationOn, place, warn = !locationOn) {
                         if (!locationOn) TextButton(onClick = onLocation, modifier = Modifier.heightIn(min = 48.dp)) { Text("Turn on", fontWeight = FontWeight.Bold) }
@@ -191,7 +191,7 @@ internal fun AlertBeforePage(friends: List<Pair<String, Boolean>>, place: Pair<S
                             drawCircle(track)
                             drawArc(MoshColors.Red, startAngle = -90f, sweepAngle = 360f * progress(), useCenter = true)
                         }
-                        .semantics { role = androidx.compose.ui.semantics.Role.Button; contentDescription = "Alert. Hold for $HOLD_SECONDS seconds."
+                        .semantics { role = androidx.compose.ui.semantics.Role.Button; contentDescription = "Get help. Hold for $HOLD_SECONDS seconds."
                             // A screen reader or a switch can't hold: activating it starts the same countdown, and again stops it.
                             onClick(if (left == null) "start the $HOLD_SECONDS second countdown" else "stop") { onHold(left == null); true } }
                         .pointerInput(Unit) { detectTapGestures(onPress = { onHold(true); tryAwaitRelease(); onHold(false) }) },
@@ -227,7 +227,7 @@ private fun AlertOnPage(onClose: () -> Unit, onCancel: () -> Unit) {
     }
     var stopping by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (stopping) androidx.compose.material3.AlertDialog(onDismissRequest = { stopping = false },
-        title = { Text("Are you OK?") }, text = { Text("Your friends are told you stopped your alert.") },
+        title = { Text("Are you OK?") }, text = { Text("Your friends are told you are.") },
         confirmButton = { TextButton(onClick = onCancel) { Text("Yes, I'm OK", fontWeight = FontWeight.Bold) } },
         dismissButton = { TextButton(onClick = { stopping = false }) { Text("Keep it on") } })
     if (stillNeed) {
@@ -257,7 +257,7 @@ internal fun AlertOnContent(people: List<AlertPerson>, headline: Pair<String, St
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(top = 4.dp)) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            AlertHeader("Your alert is on", onClose)
+            AlertHeader("Help is on", onClose)
             // Read out when it changes: help coming is the news this page exists for.
             Column(Modifier.padding(horizontal = 6.dp).semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -322,7 +322,7 @@ private fun ComingWay(peerID: String) {
 @Composable
 private fun StopAlertButton(modifier: Modifier, onStop: () -> Unit) {
     androidx.compose.material3.OutlinedButton(onClick = onStop, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MoshShapes.Pill) {
-        Text("I'm OK, stop the alert", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+        Text("I'm OK now", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -331,11 +331,11 @@ private fun StopAlertButton(modifier: Modifier, onStop: () -> Unit) {
 private fun StillNeedPage(onClose: () -> Unit, onKeep: () -> Unit, onStop: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        AlertHeader("Your alert is on", onClose)
+        AlertHeader("Help is on", onClose)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Still need help?", fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
-            Text("Your alert has been on for an hour. It stays on if you do nothing.", fontSize = 17.sp, textAlign = TextAlign.Center)
+            Text("It stays on if you do nothing, and ends after 24 hours.", fontSize = 17.sp, textAlign = TextAlign.Center)
             Text("After 24 hours it ends. Friends are told it timed out, not that you're OK.", fontSize = 15.sp, color = cs.onSurfaceVariant, textAlign = TextAlign.Center)
         }
         Button(onClick = onKeep, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MoshShapes.Pill,
@@ -439,7 +439,7 @@ internal fun alertHeadline(people: List<AlertPerson>, saidAgoMs: Long?, away: St
     val coming = people.filter { it.answer == com.bitchat.android.mosh.AlertAnswer.COMING }
     val reached = people.filter { it.answer != null }
     return when {
-        restarting -> "Sending…" to "MoshGrid is starting again. Your alert is still on."
+        restarting -> "Sending…" to "MoshGrid is starting again. Help is still on."
         people.isEmpty() -> "Nobody gets this yet" to "No friend has added you back. In danger, call 112."
         coming.isNotEmpty() -> when (coming.size) {
             1 -> "${coming[0].name} is on the way"

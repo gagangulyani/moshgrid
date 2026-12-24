@@ -150,7 +150,7 @@ internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite:
 fun WhatFriendsSeePage(onDone: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SeeCard("Friends get", cs.primary, true, listOf("Where you are, on Find", "Your Alerts, always with your place", "Meeting points you set", "Your name, photo, messages and rings"))
+        SeeCard("Friends get", cs.primary, true, listOf("Where you are, on Find", "Your calls for help, always with your place", "Meeting points you set", "Your name, photo, messages and rings"))
         SeeCard("Never", cs.onSurfaceVariant, false, listOf("Your phone number or contacts", "Your chats with anyone else", "Anything once you remove them"))
         Column(Modifier.fillMaxWidth().clip(MoshShapes.Card).background(cs.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("You're in control", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)

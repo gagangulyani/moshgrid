@@ -149,7 +149,7 @@ fun HelpButton(helpOn: Boolean, modifier: Modifier = Modifier, onColour: Boolean
         modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
             .background(if (helpOn) MoshColors.Red else if (onColour) Color(0xFF111111) else MoshColors.Red.copy(alpha = 0.14f))
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = if (helpOn) "Help. Your alert to friends is on. Open it." else "Help. Alert your friends" }
+            .semantics(mergeDescendants = true) { contentDescription = if (helpOn) "Help. Your call for help is on" else "Help. Call your friends for help" }
             .padding(start = 13.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
