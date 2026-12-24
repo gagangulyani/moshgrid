@@ -169,6 +169,8 @@ class NoticesTest {
         assertEquals("News from MoshGrid" to "Gates open at 16:00 today", s.goodToKnow[1].title to s.goodToKnow[1].line)
         assertEquals("Stay ready for the next gig" to "Stop Android switching MoshGrid off", s.goodToKnow[2].title to s.goodToKnow[2].line)
         assertEquals("a failed update needs you", Id.UPDATE, Notices.sections(Facts(update = MoshUpdater.State.Failed(u, "x"))).needsYou.single().id)
+        assertEquals("the bell says why", "No space. MoshGrid still works as before",
+            Notices.sections(Facts(update = MoshUpdater.State.Failed(u, "No space."))).needsYou.single().line)
         assertEquals("Downloading 1.9.0", one(Facts(update = MoshUpdater.State.Downloading(u, 62))).title)
     }
 
@@ -187,7 +189,9 @@ class NoticesTest {
             "Install now" to UpdateCopy.Do.START), s(MoshUpdater.State.Ready(u)))
         assertEquals("Downloading 1.9.0" to "62%. You can keep using MoshGrid.", s(MoshUpdater.State.Downloading(u, 62)).let { it.title to it.line })
         val fail = s(MoshUpdater.State.Failed(u, "No space."))
-        assertEquals(UpdateCopy.Screen("The update didn't install", "MoshGrid still works as before. Try again when you have Wi-Fi.",
+        assertEquals(UpdateCopy.Screen("The update didn't install", "No space. MoshGrid still works as before. Try again when you have Wi-Fi.",
             "Try again" to UpdateCopy.Do.START, later = true), fail)
+        assertEquals("no reason given", "MoshGrid still works as before. Try again when you have Wi-Fi.",
+            s(MoshUpdater.State.Failed(u, " ")).line)
     }
 }

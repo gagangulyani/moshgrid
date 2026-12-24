@@ -201,7 +201,7 @@ object Notices {
             is MoshUpdater.State.Ready -> n("MoshGrid ${s.update.versionName} is ready", "Installs when you're not using it", "View", s.update)
             is MoshUpdater.State.Installing -> n("Installing MoshGrid ${s.update.versionName}", "MoshGrid closes when it's done.", "View", s.update)
             is MoshUpdater.State.NeedsConfirm -> n("Finish updating MoshGrid", "Android is waiting for your OK.", "View", s.update, Level.WARN)
-            is MoshUpdater.State.Failed -> n("The update didn't install", "MoshGrid still works as before", "View", s.update, Level.WARN)
+            is MoshUpdater.State.Failed -> n("The update didn't install", listOfNotNull(s.reason.trim().ifEmpty { null }, "MoshGrid still works as before").joinToString(" "), "View", s.update, Level.WARN)
         }
     }
 }
@@ -230,7 +230,7 @@ object UpdateCopy {
             "MoshGrid closes when it's done. Open it again after.", null)
         is MoshUpdater.State.NeedsConfirm -> Screen("Android needs your OK",
             "Tap Continue, then tap Update or Install on Android's screen.", "Continue" to Do.CONFIRM)
-        is MoshUpdater.State.Failed -> Screen("The update didn't install", "MoshGrid still works as before. Try again when you have Wi-Fi.",
+        is MoshUpdater.State.Failed -> Screen("The update didn't install", listOfNotNull(state.reason.trim().ifEmpty { null }, "MoshGrid still works as before. Try again when you have Wi-Fi.").joinToString(" "),
             "Try again" to Do.START, later = true)
         MoshUpdater.State.Idle -> when (check) {
             MoshUpdater.Check.Checking -> Screen("Checking for updates", "This takes a few seconds.", null)
