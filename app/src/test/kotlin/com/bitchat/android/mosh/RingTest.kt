@@ -171,4 +171,14 @@ class RingTest {
         assertEquals("Camp crew", RingBook.ringLine("Camp crew", Ring.REASON_NONE))
         assertNull(RingBook.ringLine(null, Ring.REASON_NONE))
     }
+
+    @Test fun `a group ring goes on the wire with groupSend's reason, never 4 or 5 (R7)`() {
+        for (choice in RingBook.GROUP_CHOICES) {
+            val r = RingBook.groupRing("r1", choice, "g1", 5L)
+            assertEquals(RingBook.groupSend(choice).reason, r.reason)
+            assertTrue("choice $choice sent ${r.reason}", r.reason <= Ring.REASON_MEETING_POINT)
+            assertEquals(Ring("r1", Ring.RING, r.reason, Ring.REPLY_NONE, "g1", 5L), r)
+        }
+        assertEquals(Ring.REASON_NONE, RingBook.groupRing("r1", Ring.REASON_WHERE_ARE_YOU, "g1", 5L).reason)
+    }
 }

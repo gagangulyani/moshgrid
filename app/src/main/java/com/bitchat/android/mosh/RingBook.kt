@@ -72,6 +72,10 @@ class RingBook(private val clock: () -> Long) {
             else -> GroupSend(Ring.REASON_NONE, null)
         }
 
+        /** The group ring that goes on the wire for the sheet's [choice]: its reason is [groupSend]'s, never 4 or 5. */
+        fun groupRing(ringId: String, choice: Int, groupId: String, nowMs: Long): Ring =
+            Ring(ringId, Ring.RING, groupSend(choice).reason, Ring.REPLY_NONE, groupId, nowMs)
+
         /** The ring page's and notification's title (board InRing). */
         fun ringTitle(names: List<String>): String = when (names.size) {
             0, 1 -> "${names.firstOrNull() ?: "A friend"} is ringing"

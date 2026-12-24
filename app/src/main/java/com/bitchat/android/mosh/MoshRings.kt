@@ -80,7 +80,7 @@ object MoshRings {
         book.nextAllowedAt(key)?.let { return RingResult.TooSoon(it) }
         val now = System.currentTimeMillis()
         val send = RingBook.groupSend(reason)
-        val r = Ring(UUID.randomUUID().toString(), Ring.RING, send.reason, Ring.REPLY_NONE, groupId, now)
+        val r = RingBook.groupRing(UUID.randomUUID().toString(), reason, groupId, now)
         val reached = MoshGroups.sendToMembers(groupId, r)
         if (reached.isEmpty()) return RingResult.NotReachable
         send.chatLine?.let { MoshGroups.sendText(groupId, it) }
