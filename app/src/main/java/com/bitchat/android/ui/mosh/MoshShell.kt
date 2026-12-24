@@ -172,7 +172,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // "Until 06:00" passed while MoshGrid wasn't running: sharing is off before anything draws it.
     LaunchedEffect(Unit) { com.bitchat.android.mosh.ShareUntil.check(prefs, System.currentTimeMillis()) }
     val needYou = com.bitchat.android.mosh.Notices.dot(notices, noticesSeen)
+    // A group's chat, info or Find page drawn over the tabs would hide the Find tab: close them, so Find opens on [peer].
     val goFind: (String?, Boolean) -> Unit = { peer, meeting ->
+        groupOpen = null; groupInfo = false; groupCompass = false
         findFocus = peer; findMeeting = meeting; findRequest++; page = null; savedTab = HomeTab.FIND.name
     }
     val onNotice: (com.bitchat.android.mosh.Notices.Notice) -> Unit = { n ->
