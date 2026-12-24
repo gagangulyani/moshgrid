@@ -1701,6 +1701,19 @@ def on_arrow_page(p: Phone, name: str) -> bool:
     return name in tx and any(x in tx for x in ("Ring", "Message", f"Ring {name}", f"Message {name}", f"Found {name}"))
 
 
+def apart(r: "Run", on: bool = True) -> bool:
+    """1.9: within 20 m the arrow page is the close one (board FindClose: Light up, no Stop), and both emulators sit at
+    the same synthetic point. [on]: B's emulator moves about 80 m north of A's (synthetic points only), and A waits for
+    a newer place from B. Off: B is back at A's point."""
+    a, b = r.a, r.b
+    if not (a.is_emulator() and b.is_emulator()):
+        return False
+    before = a.state_of(b).get("location_at") or 0
+    run_adb(a.serial, ["emu", "geo", "fix", "0.25", "0.5"])
+    run_adb(b.serial, ["emu", "geo", "fix", "0.25", "0.5007" if on else "0.5"])
+    return bool(wait(lambda: (a.state_of(b).get("location_at") or 0) > before, 90, 3))
+
+
 def open_find_on(a: Phone, b: Phone, tell: bool = True) -> bool:
     """A: Find, then B's face (the arrow page for B). [tell]: then "Tell B I'm coming", which is what asks B to
     stay put (1.8.1). Both test phones can be at the same spot, where the button gives way to "look up": then by hook.
@@ -1732,9 +1745,10 @@ def sc_friend_battery(r: Run):
         return
     level(9)
     try:
+        apart(r)  # B's own sharing may be quiet here; the made-up place below is 80 m off too
         time.sleep(3)
         before = a.state_of(b).get("location_at") or 0
-        b.hook("mosh_send", peer=a.peer_id, kind="location", battery="9")
+        b.hook("mosh_send", peer=a.peer_id, kind="location", battery="9", lat="0.5007", lon="0.25")  # where apart() put B
         # A newer one than A already had, not an old one left by an earlier scenario.
         r.check("A has B's new location", wait(lambda: (a.state_of(b).get("location_at") or 0) > before, 60))
         # 1.9 (R14): the arrow page shows it (Find's List is gone).
@@ -1746,6 +1760,7 @@ def sc_friend_battery(r: Run):
         a.sh("input keyevent 4"); a.sh("input keyevent 4")
     finally:
         level(100)
+        apart(r, False)
 
 
 def sc_find_stay_put(r: Run):
@@ -1793,6 +1808,7 @@ def sc_find_alert_resend(r: Run):
         return ask in b.sh("dumpsys notification --noredact")
     _internet_only(r, True)
     try:
+        r.check("B is 80 m from A (the close page has no Stop)", apart(r))
         a.hook("session_drop_starts", count="1")
         r.check("A opens Find on B", open_find_on(a, b))
         a.sh("input keyevent 4"); time.sleep(2)
@@ -1821,6 +1837,7 @@ def sc_find_alert_resend(r: Run):
     finally:
         a.hook("session_drop_starts", count="0")
         a.hook("session_stop")
+        apart(r, False)
         _internet_only(r, False)
 
 
@@ -1946,6 +1963,7 @@ def sc_find_ring_again(r: Run):
     "Ring again") starts a new search (new id) and B is asked again. Inside the next minute it is a plain ring."""
     a, b = r.a, r.b
     try:
+        r.check("B is 80 m from A (the close page has no Stop)", apart(r))
         r.check("A opens Find on B", open_find_on(a, b))
         r.check("B is asked to stay put", wait(lambda: f"{a.name} is coming to find you" in b.sh("dumpsys notification --noredact"), 90, 3))
         first = a.hook("session_state", peer=b.peer_id).get("session", "")
@@ -1962,6 +1980,7 @@ def sc_find_ring_again(r: Run):
             a.tap("Stop"); time.sleep(2)
         else:
             a.sh("input keyevent 4"); time.sleep(2)
+        apart(r, False)
 
 
 def sc_message_long_press(r: Run):
