@@ -68,7 +68,6 @@
     <!-- Mesh Service Foreground Notification -->
     <string name="mesh_service_channel_name">Mesh zerbitzua atzeko planoan</string>
     <string name="mesh_service_channel_desc">Bluetooth mesh sarea atzeko planoan martxan mantentzen du</string>
-    <string name="mesh_service_notification_content">Mesh martxan — %1$d kide</string>
 
     <!-- Favorites accessibility -->
     <string name="cd_add_favorite">Gehitu gogokoetara</string>

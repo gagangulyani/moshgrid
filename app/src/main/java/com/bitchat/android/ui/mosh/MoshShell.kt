@@ -78,7 +78,6 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     var turnOffAsk by remember { mutableStateOf(false) }
     LaunchedEffect(askTurnOff) { if (askTurnOff != null) turnOffAsk = true }
     // "What's new" once after an update (1.6), never on a fresh install.
-    var whatsNew by remember { mutableStateOf<com.bitchat.android.mosh.Changes.Version?>(null) }
     var whatsNewRow by remember { mutableStateOf<com.bitchat.android.mosh.Changes.Version?>(null) }
     val shellContext = LocalContext.current
     LaunchedEffect(Unit) {
@@ -337,7 +336,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     // People who set up before 1.8.2 never saw the keep-running step: once, when nothing else is in the way.
     var keepOnOnce by remember { mutableStateOf(false) }
     LaunchedEffect(clockNow / 30_000, showHelp, invite) {
-        if (!prefs.keepOnAsked && !keepOnOnce && !alerting && onATab && invite == null && whatsNew == null) {
+        if (!prefs.keepOnAsked && !keepOnOnce && !alerting && onATab && invite == null) {
             val left = com.bitchat.android.mosh.KeepOn.left(com.bitchat.android.mosh.KeepOn.read(context,
                 prefs.keepOnConfirmed.mapNotNull { n -> com.bitchat.android.mosh.KeepOn.Row.entries.find { it.name == n } }.toSet()))
             if (com.bitchat.android.mosh.KeepOn.askExisting(prefs.keepOnAsked, left)) keepOnOnce = true else prefs.keepOnAsked = true

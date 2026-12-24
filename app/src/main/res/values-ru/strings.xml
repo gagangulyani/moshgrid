@@ -332,7 +332,6 @@
   <string name="dismiss">закрыть</string>
   <string name="location_notes_input_placeholder">добавьте заметку для этого места</string>
     <string name="bluetooth_recommended">Рекомендуется Bluetooth</string>
-    <string name="mesh_service_notification_content">Mesh запущен — %1$d пиров</string>
 
   <string name="verify_title">проверить</string>
   <string name="verify_my_qr_title">сканируй для проверки</string>
