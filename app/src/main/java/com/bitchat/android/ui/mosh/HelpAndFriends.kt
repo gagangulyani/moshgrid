@@ -96,12 +96,14 @@ fun HelpScreen(onClose: () -> Unit, onAddFriend: () -> Unit = {}) {
 
     if (active) AlertOnPage(onClose) { MoshRuntime.help.cancel(); com.bitchat.android.mosh.AlertProof.tick(context); active = false }
     else {
-        val friends = remember { MoshRuntime.mutualFriends().map { it.displayName to (it.peerID in MoshRuntime.prefs.pausedFriends) } }
+        // Read again with the rest below: a friend who adds me back or drops while the page is open changes who Help reaches.
+        fun readFriends() = MoshRuntime.mutualFriends().map { it.displayName to (it.peerID in MoshRuntime.prefs.pausedFriends) }
+        var friends by remember { mutableStateOf(readFriends()) }
         val fix by MoshRuntime.myLocation.collectAsState()
         var locationOn by remember { mutableStateOf(locationAvailable(context)) }
         // Also after coming back from the phone's settings.
         var internetOnly by remember { mutableStateOf(bluetoothProblem(context)) }
-        LaunchedEffect(Unit) { while (true) { locationOn = locationAvailable(context); internetOnly = bluetoothProblem(context); delay(2_000) } }
+        LaunchedEffect(Unit) { while (true) { locationOn = locationAvailable(context); internetOnly = bluetoothProblem(context); friends = readFriends(); delay(2_000) } }
         val allow = rememberAllow()
         AlertBeforePage(friends, helpProblems(locationOn, fix?.let { System.currentTimeMillis() - it.takenAtMs }, internetOnly),
             left.takeIf { holding }, { ring.value }, onHold = { holding = it }, onFix = { what ->
