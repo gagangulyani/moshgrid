@@ -225,7 +225,10 @@ internal fun FindScreen(
     var pickedSpot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var meetLabel by remember { mutableStateOf("") }
     var missingOpen by remember { mutableStateOf(false) }
-    val (kept, audience) = friends.filter { it.status == FriendStatus.FRIEND }.partition { it.peerID in MoshRuntime.prefs.pausedFriends }
+    // Who the sheet names is who it is sent to: a new one goes to this page's people, Move it keeps the saved audience (R5).
+    val (audience, kept) = com.bitchat.android.mosh.MeetAudience.sheet(moving, group?.let { friends.map { f -> f.peerID }.toSet() },
+        MoshRuntime.prefs.meetAudience, MoshRuntime.mutualFriends().map { it.peerID }, MoshRuntime.prefs.pausedFriends)
+        .let { (gets, paused) -> gets.map(::friendName) to paused.map(::friendName) }
     val ends = android.text.format.DateFormat.getTimeFormat(context)
         .format(java.util.Date(now + com.bitchat.android.mosh.FriendStateStore.MEETING_MS))
 
@@ -413,7 +416,7 @@ internal fun FindScreen(
     if (ringAll && group != null) GroupRingSheet(group.id, group.roster.name) { ringAll = false }
     if (missingOpen) FindMissingSheet(faces.missing, now, onDismiss = { missingOpen = false }, onOpen = { selected = it }, onSend = onSend)
     if (meetHere) MeetHereSheet(com.bitchat.android.mosh.MeetHere.spot(me, now), locationOn, picked = pickedSpot != null,
-        audience = audience.map { it.displayName }, paused = kept.map { it.displayName }, until = ends, startLabel = meetLabel,
+        audience = audience, paused = kept, until = ends, startLabel = meetLabel,
         onDismiss = { meetHere = false; pickedSpot = null; meetLabel = ""; moving = false },
         onSend = { label ->
             val at = pickedSpot ?: me?.let { it.lat to it.lon }
@@ -1335,11 +1338,12 @@ private fun MeetingView(mp: MeetingPoint, friends: List<Friend>, me: LocationUpd
         onBack = onBack)
     if (ending) {
         val p = MoshRuntime.prefs
-        val gets = com.bitchat.android.mosh.MeetAudience.recipients(p.meetAudience, MoshRuntime.mutualFriends().map { it.peerID }, p.pausedFriends)
+        val gets = com.bitchat.android.mosh.MeetAudience.endNames(p.meetAudience, MoshRuntime.mutualFriends().map { it.peerID }, p.pausedFriends) {
+            MoshRuntime.friends.displayName(it) }
         AlertDialog(
             onDismissRequest = { ending = false },
             title = { Text("End the meet-up?") },
-            text = { Text(lines.endBody(gets.mapNotNull { id -> friends.firstOrNull { it.peerID == id }?.displayName })) },
+            text = { Text(lines.endBody(gets)) },
             confirmButton = {
                 TextButton(onClick = {
                     MoshRuntime.setMeetingPoint(mp.copy(setAtMs = System.currentTimeMillis(), setBy = "me", cleared = true))
@@ -1781,3 +1785,6 @@ internal fun worthShowing(shown: Compass, next: Compass): Boolean {
 internal fun nearestBlip(x: Double, y: Double, dots: List<Pair<String, Pair<Double, Double>>>, maxDp: Double): String? =
     dots.map { (id, p) -> id to Math.hypot(p.first - x, p.second - y) }
         .filter { it.second <= maxDp }.minByOrNull { it.second }?.first
+
+/** A friend's name for the meet-up sheet: from all friends, not only the ones this Find page shows. */
+private fun friendName(peerID: String): String = MoshRuntime.friends.displayName(peerID) ?: "A friend"

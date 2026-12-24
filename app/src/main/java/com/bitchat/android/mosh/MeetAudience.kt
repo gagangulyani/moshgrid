@@ -13,4 +13,18 @@ object MeetAudience {
         mutual.filter { allows(saved, it) && it !in paused }
 
     fun allows(saved: Set<String>?, to: String): Boolean = saved == null || to in saved
+
+    /**
+     * Who the Meet me here sheet names: (who gets it, friends left out because I paused them). A new meet-up from a
+     * group's Find goes to [group] (its member IDs), from Find to every friend; [moving] keeps the [saved] audience, so
+     * Move it names the people the moved spot really goes to, whichever Find page it was opened from.
+     */
+    fun sheet(moving: Boolean, group: Set<String>?, saved: Set<String>?, mutual: List<String>, paused: Set<String>): Pair<List<String>, List<String>> {
+        val wanted = if (moving) saved else group
+        return mutual.filter { allows(wanted, it) }.partition { it !in paused }
+    }
+
+    /** The names End's dialog says the spot disappears for: the same people End is sent to. */
+    fun endNames(saved: Set<String>?, mutual: List<String>, paused: Set<String>, name: (String) -> String?): List<String> =
+        recipients(saved, mutual, paused).mapNotNull(name)
 }
