@@ -101,7 +101,7 @@ fun ImagePickerButton(
         // The "+" variant (board ChatAttach): a sheet "Add a photo" with Camera and Gallery.
         androidx.compose.foundation.layout.Box(modifier) {
             androidx.compose.material3.IconButton(onClick = { menu.value = true }, modifier = Modifier.size(44.dp)) {
-                Icon(androidx.compose.material.icons.Icons.Filled.AddCircleOutline, contentDescription = "Add a photo", tint = tint)
+                Icon(androidx.compose.material.icons.Icons.Filled.AddCircleOutline, contentDescription = "Attach a photo", tint = tint)
             }
         }
         if (menu.value) com.bitchat.android.ui.mosh.AddPhotoSheet(onDismiss = { menu.value = false },
