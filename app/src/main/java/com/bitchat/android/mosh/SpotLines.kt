@@ -6,7 +6,7 @@ object SpotLines {
     const val HERE_M = 20.0
 
     /** The spot's face on the compass and the map: "Big tree · 90 m". */
-    fun face(label: String, distanceM: Double): String = "$label · ${distanceWords(distanceM)}"
+    fun face(label: String, distanceM: Double): String = "$label · ${if (isHere(distanceM)) "here" else distanceWords(distanceM)}"
 
     fun mine(until: String): String = "Yours, until $until"
 

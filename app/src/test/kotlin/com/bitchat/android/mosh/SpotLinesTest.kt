@@ -9,6 +9,10 @@ import org.junit.Test
 class SpotLinesTest {
     @Test fun `the spot's face on the compass and the map`() {
         assertEquals("Big tree · 90 m", SpotLines.face("Big tree", 90.0))
+        // Standing on it: "here", not "0 m" (its direction means nothing then).
+        assertEquals("Big tree · here", SpotLines.face("Big tree", 0.0))
+        assertEquals("Big tree · here", SpotLines.face("Big tree", 20.0))
+        assertEquals("Big tree · 21 m", SpotLines.face("Big tree", 21.0))
     }
 
     @Test fun `who set it and until when`() {
