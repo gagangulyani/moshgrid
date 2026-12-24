@@ -70,6 +70,9 @@ object FindActions {
     fun staleLine(name: String, ageMs: Long): String =
         (if (ageMs < 3_600_000L) "${ageMs / 60_000} min ago" else "${ageMs / 3_600_000} h ago") + ", so $name may have moved"
 
+    /** Close for the buttons: Bluetooth (or a fresh GPS fix) says close ([closeRange]), or GPS does with a fresh place. */
+    fun closeFor(closeRange: Boolean, gpsClose: Boolean, stale: Boolean): Boolean = closeRange || (gpsClose && !stale)
+
     /** What "Ask Sam" and "Ask Sam for a new place" send: a normal chat message (Ruling R3, no new payload). */
     const val ASK_PLACE_TEXT = "Can you send where you are?"
 }

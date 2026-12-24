@@ -1449,7 +1449,8 @@ private fun FindingView(
     }
     // The compass asks for a figure 8 (board FindCompass): the map is the better way until it's sure.
     val unsure = compass.headingDeg != null && compass.needsCalibration && !close
-    val friend = if (peerID != null && !place) rememberFriendFind(peerID, name, target, now, close = (close || closeRange) && !stale,
+    val friend = if (peerID != null && !place) rememberFriendFind(peerID, name, target, now,
+        close = com.bitchat.android.mosh.FindActions.closeFor(closeRange, close, stale),
         compassUnsure = unsure, onMap = false, onMessage = onMessage, onSend = onSend, onShowOnMap = onShowOnMap, onCompass = null,
         onMeet = onMeet, onStopped = onBack) else null
     // "Next to you": the whole screen turns the friend's colour (approved mockup, 2026-12-03).

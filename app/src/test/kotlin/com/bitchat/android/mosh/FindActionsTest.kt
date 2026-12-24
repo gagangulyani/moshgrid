@@ -96,6 +96,13 @@ class FindActionsTest {
         assertEquals(listOf("Ring", "Message"), row(s))
     }
 
+    @Test fun `close by Bluetooth wins over an old place`() {
+        assertTrue(FindActions.closeFor(closeRange = true, gpsClose = false, stale = true))
+        assertTrue(FindActions.closeFor(closeRange = false, gpsClose = true, stale = false))
+        assertFalse(FindActions.closeFor(closeRange = false, gpsClose = true, stale = true))
+        assertEquals("Light up Sam's phone", main(st("Sam", ageMs = 30 * 60_000L).copy(close = true)))
+    }
+
     @Test fun `their Help with no place yet has no map button`() {
         assertEquals(listOf("Call 112", "Message"), row(st("Priya", ageMs = null).copy(theirHelp = true)))
     }
