@@ -244,6 +244,8 @@ internal fun FindScreen(
             onShowOnMap = null, onCompass = { selected = f.peerID }, onMeet = { mapPick = null; meetHere = true },
             onStopped = { mapPick = null })
     }
+    // Board FindMapNone: the "No map here" card fills the page with its own two buttons, nothing under it.
+    var noMap = false
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (pickedFriend != null && pickedFind != null) {
             val l = locations[pickedFriend.peerID]
@@ -321,7 +323,8 @@ internal fun FindScreen(
                     }
                     // Maps are built in for festival grounds only (downloading one would tell a server where you are).
                     // Anywhere else there is nothing to draw but dots, so the page says so (board FindMapNone).
-                    if (venue == null && !streetMap) FindStateCard(Icons.Outlined.Map, MoshColors.Amber, "No map here",
+                    noMap = venue == null && !streetMap
+                    if (noMap) FindStateCard(Icons.Outlined.Map, MoshColors.Amber, "No map here",
                         (if (streetFailed) "The map couldn't load and this area isn't saved." else "You're offline and this area isn't saved.") +
                             " The compass still works.",
                         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -332,7 +335,7 @@ internal fun FindScreen(
         }
         if (pickedFind != null) FindButtons(pickedFind, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
         // Board Find: Map (or Compass on the map) and Meet me here, side by side. Nobody to meet yet: no Meet me here.
-        else if ((ready || view == FindView.MAP) && mapPick == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        else if ((ready || view == FindView.MAP) && mapPick == null && !noMap) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val onMap = view == FindView.MAP
             PillButton(if (onMap) "Compass" else "Map", MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface,
