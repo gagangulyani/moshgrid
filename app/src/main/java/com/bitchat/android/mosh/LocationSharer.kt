@@ -122,13 +122,14 @@ class LocationSharer(private val context: Context) : LocationListener {
         MoshRuntime.myLocation.value?.let { cur ->
             if (update.accuracyM > cur.accuracyM && update.takenAtMs - cur.takenAtMs < 30_000L) return
         }
+        // Always: my own position feeds Help, Find and staying put, also once "Until 06:00" has passed.
         MoshRuntime.updateMyLocation(update)
-        // A friend finding me, and I said I'd stay put (1.7.5): every fix goes to them straight away.
-        if (MoshRuntime.isInitialised) runCatching { MoshFindSession.seekers().forEach { MoshRuntime.sender.send(update, it, search = true) } }
-        if (!MoshRuntime.isInitialised || !MoshRuntime.prefs.shareLocation) return
-        // I'm finding a friend (1.7.7): my fixes go to them straight away, so their lit-up screen shows where I am.
-        // Only with sharing on: they're a friend who gets my location anyway, just more often while I look.
-        runCatching { (MoshFindSession.finding() - MoshFindSession.seekers().toSet() - MoshRuntime.prefs.pausedFriends).forEach { MoshRuntime.sender.send(update, it, search = true) } }
+        if (!MoshRuntime.isInitialised) return
+        val prefs = MoshRuntime.prefs
+        ShareUntil.check(prefs, now)
+        val routes = runCatching { routes(prefs.shareLocation, MoshFindSession.seekers(), MoshFindSession.finding(), prefs.pausedFriends) }.getOrNull() ?: return
+        runCatching { routes.direct.forEach { MoshRuntime.sender.send(update, it, search = true) } }
+        if (!routes.friends) return
         if (shouldSend(lastSent, update, now)) {
             lastSent = update
             MoshRuntime.sendToFriends(update)
@@ -151,8 +152,19 @@ class LocationSharer(private val context: Context) : LocationListener {
         return if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else 0
     }
 
+    /** Who a fix goes to straight away ([direct]), and whether it also goes to every friend ([friends]). */
+    data class Routes(val direct: Set<String>, val friends: Boolean)
+
     companion object {
         private const val TAG = "LocationSharer"
+
+        /**
+         * A friend finding me, and I said I'd stay put (1.7.5): every fix goes to them straight away, sharing or not.
+         * I'm finding a friend (1.7.7): my fixes go to them straight away too, so their lit-up screen shows where I am, but
+         * only with sharing on and not to a paused friend: they get my location anyway, just more often while I look.
+         */
+        fun routes(share: Boolean, seekers: Collection<String>, finding: Collection<String>, paused: Set<String>): Routes =
+            Routes(seekers.toSet() + if (share) finding.toSet() - seekers.toSet() - paused else emptySet(), friends = share)
         const val UPDATE_INTERVAL_MS = LocationCadence.MOVING_MS
 
         @Volatile private var instance: LocationSharer? = null

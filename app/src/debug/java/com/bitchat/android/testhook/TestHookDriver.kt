@@ -668,8 +668,11 @@ object TestHookDriver {
             "mosh_prefs" -> {
                 com.bitchat.android.mosh.MoshRuntime.init(context)
                 val p = com.bitchat.android.mosh.MoshRuntime.prefs
+                // 1.9 (5.2): share_until=six sets "Until 06:00", for sc_wipe.
+                if (intent.getStringExtra("share_until") == "six") com.bitchat.android.mosh.ShareUntil.untilSix(p, System.currentTimeMillis())
                 ok("mosh_prefs").put("meet_audience", p.meetAudience?.size ?: -1)
                     .put("auto_gig_day", p.autoGigDay).put("auto_gig_used_ms", p.autoGigUsedMs)
+                    .put("share_until_ms", p.shareUntilMs)
             }
             "mosh_me" -> {
                 val lat0 = 0.5; val lon0 = 0.25  // synthetic test point

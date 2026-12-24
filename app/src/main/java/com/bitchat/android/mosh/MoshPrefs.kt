@@ -76,11 +76,6 @@ class MoshPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getStringSet(KEY_BROADCAST_UNTICKED, emptySet())?.toSet() ?: emptySet()
         set(v) = prefs.edit().putStringSet(KEY_BROADCAST_UNTICKED, v).apply()
 
-    /** The one question about battery and Do Not Disturb was shown (after the first friend). */
-    var readyAsked: Boolean
-        get() = prefs.getBoolean("ready_asked", false)
-        set(v) = prefs.edit().putBoolean("ready_asked", v).apply()
-
     /** 1.8.2: keep-running rows the person marked done or "my phone doesn't have this" (KeepOn.Row names). */
     var keepOnConfirmed: Set<String>
         get() = prefs.getStringSet("keep_on_confirmed", emptySet())?.toSet() ?: emptySet()
@@ -113,6 +108,11 @@ class MoshPrefs(private val prefs: SharedPreferences) {
     var autoGigUsedMs: Long
         get() = prefs.getLong("auto_gig_used_ms", 0L)
         set(v) = prefs.edit().putLong("auto_gig_used_ms", v).apply()
+
+    /** 1.9 (WhoSees): when "Until 06:00" turns sharing off; 0: until I stop it. */
+    var shareUntilMs: Long
+        get() = prefs.getLong("share_until_ms", 0L)
+        set(v) = prefs.edit().putLong("share_until_ms", v).apply()
 
     var onboardingDone: Boolean
         get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)

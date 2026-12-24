@@ -19,6 +19,8 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
         if (job != null) return
         AutoGigRunner.started()
         if (!MoshRuntime.isInitialised) MoshRuntime.init(context)
+        // "Until 06:00" may have passed while the service was stopped.
+        runCatching { ShareUntil.check(MoshRuntime.prefs, System.currentTimeMillis()) }
         // Always read the position: Find and Help need it even while sharing is paused.
         // LocationSharer checks the setting before sending anything.
         sharer.start()
@@ -29,6 +31,8 @@ class MoshTicker(private val context: Context, private val scope: CoroutineScope
             var btWasOn = true
             while (isActive) {
                 heartbeat.beat()
+                // "Until 06:00" ends here too, so it ends with the phone in a pocket and no new fix.
+                runCatching { ShareUntil.check(MoshRuntime.prefs, System.currentTimeMillis()) }
                 // Location permission may have been granted after the service started.
                 runCatching { sharer.start() }.onFailure { MoshMonitor.event(context, "location_start_failed", e = it) }
                 // A failure in one tick must not end the loop: Help repeats depend on it.
