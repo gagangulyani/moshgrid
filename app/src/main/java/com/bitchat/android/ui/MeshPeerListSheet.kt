@@ -2171,8 +2171,10 @@ fun PrivateChatSheet(
                         onBack = { if (asPage) onDismiss() else dismiss?.invoke() ?: onDismiss() },
                         onTitleClick = onProfile?.let { open -> { open(moshFriend?.peerID ?: peerID) } },
                     ) {
-                        // MoshGrid: WhatsApp's call buttons sit top right; ours is Ring.
-                        if (onRing != null && moshFriend != null) {
+                        // MoshGrid: WhatsApp's call buttons sit top right; ours is Ring. On a very narrow phone it would leave
+                        // no room for the name: Ring stays on the friend page and Find's arrow page there.
+                        val narrowHeader = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 340
+                        if (onRing != null && moshFriend != null && !narrowHeader) {
                             ConversationHeaderAction(
                                 onClick = { onRing(moshFriend.peerID) },
                                 contentDescription = "Ring ${moshFriend.displayName}",
