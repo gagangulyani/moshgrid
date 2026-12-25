@@ -2036,7 +2036,10 @@ def sc_qr_add_over_internet(r: Run):
         r.check("A opens the request from the bell", open_requests(r, a))
         r.check("A accepts once", accept_once(r, a, b.name))
         r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
-        r.check("A lands on Chats with B highlighted (1.7.5)", wait(lambda: any(t.startswith("Added. ") for t in a.texts()), 15, 1), a.texts()[:15])
+        # The row says "Added. ..." only with no messages yet; after earlier scenarios it shows the last one. Either
+        # way it must be scrolled into view on a long list.
+        r.check("A lands on Chats with B's row in view (1.7.5)", wait(lambda: (lambda tx: any(t.startswith("Added. ") for t in tx)
+                or (b.name in tx and "Back to chats" not in tx and "Chats" in tx))(a.texts()), 15, 1), a.texts()[:15])
         r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
         r.check("no Verified notification on either phone",
                 not any(x in p.sh("dumpsys notification --noredact") for p in (a, b) for x in ("Mutual verification", "You verified")))
