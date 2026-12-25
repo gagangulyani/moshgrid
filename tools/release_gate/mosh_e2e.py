@@ -806,6 +806,8 @@ def sc_nearby_alert(r: Run):
         if label not in a.texts():
             a.sh("input swipe 540 1600 540 900 300"); time.sleep(1)
         r.check("the page offers the switch", a.tap(label), a.texts()[:16])
+        # Leave B's page: its own Find button is the lowest "Find" on it, which tab("Find") would tap.
+        a.sh("input keyevent 4"); time.sleep(1)
         time.sleep(70)  # one minute tick sees B in range: no news
         r.check("no notification while B was in range all along", f"{b.name} is nearby" not in a.sh("dumpsys notification --noredact"))
         b.bluetooth(False)
