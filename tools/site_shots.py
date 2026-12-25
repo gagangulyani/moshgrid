@@ -99,19 +99,25 @@ def seed(a: Phone, b: Phone):
         b.tap("Message"); b.type_text("'On%smy%sway%snow'"); expect(b, "On my way now"); b.tap("Send"); time.sleep(6)
 
 
-def compass(a, b): fresh(a, "Find"); a.tap("Compass"); expect(a, "Phone facing")
-def find_list(a, b): fresh(a, "Find"); a.tap("List"); expect(a, "Meeting point")
+# 1.9: Find opens on the compass (no Compass/List switch); the other view is the map. The file names stay, the site uses them.
+def compass(a, b): fresh(a, "Find"); expect(a, "Compass: friends around you")
+def find_list(a, b): fresh(a, "Find"); a.tap("Map"); expect(a, "Show all"); time.sleep(4)   # 1.9: the map replaced the list
 def chats(a, b): fresh(a, "Chats"); expect(a, "Search chats")
 # 1.9: no Friends tab. Friends live in Chats; adding one starts from New (board New).
 def friends(a, b): fresh(a, "Chats"); a.tap("New"); expect(a, "Add a friend")
-def hold(a, b): fresh(a, "Find"); a.tap("Help. Alert your friends"); expect(a, "Alert. Hold for 3 seconds.", lambda: a.tap("Help. Alert your friends"))
-def add_code(a, b): fresh(a, "Chats"); a.tap("New"); a.tap("Add a friend"); expect(a, "Share invite link")
+def hold(a, b):
+    fresh(a, "Find"); a.tap("Help. Call your friends for help")
+    expect(a, "Get help. Hold for 3 seconds.", lambda: a.tap("Help. Call your friends for help"))
+def add_code(a, b): fresh(a, "Chats"); a.tap("New"); a.tap("Add a friend"); expect(a, "Scan their code")
 def chat_reply(a, b): fresh(a, "Chats"); a.tap("Ben"); expect(a, "On my way now")
+def arrow_to(a, name: str):
+    """1.9: a friend's face on the compass opens their arrow page ("Priya · 64 m, ahead ... Get an arrow.")."""
+    fresh(a, "Find"); expect(a, f"{name} ·"); a.tap(f"{name} · ", starts=True)
 def close_range(a, b):
-    fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); a.tap("Priya")
-    a.hook("close_demo", name="Priya", seconds="40"); expect(a, "Light up Priya's phone"); time.sleep(3)
+    arrow_to(a, "Priya")
+    a.hook("close_demo", name="Priya", seconds="40"); expect(a, "Light up their phone"); time.sleep(3)
 def flash(a, b):
-    fresh(a, "Chats"); a.hook("flash_demo", name="Ben"); expect(a, "Hold it up high")
+    fresh(a, "Chats"); a.hook("flash_demo", name="Ben"); expect(a, "Hold me up")
 
 
 SHOTS = {
@@ -161,7 +167,7 @@ def clips(a: Phone, b: Phone, tmp: Path, theme: str):
         btn = next(bd for t, bd, _ in a.nodes() if t == "Hold")
         x, y = (btn[0] + btn[2]) // 2, (btn[1] + btn[3]) // 2
         record(a, "help_hold", theme, lambda: (a.sh(f"input swipe {x} {y} {x} {y} 3600"), time.sleep(1)), 6, tmp)
-        a.tap("I'm OK, stop the alert")
+        a.tap("I'm OK now")
         a.tap("Yes, I'm OK")
         compass(a, b)
         record(a, "compass", theme, lambda: time.sleep(4), 5, tmp)
@@ -199,7 +205,7 @@ def run(a: Phone, b: Phone, only=None):
             a.hook("mosh_demo", lat=LAT, lon=LON, help="true", meeting="Big tree by the bar")
             for theme in ("dark", "light"):
                 a.hook("theme", value=theme); time.sleep(2)
-                fresh(a, "Find"); a.tap("List"); expect(a, "Priya"); a.tap("Priya")
+                fresh(a, "Find"); expect(a, "Priya needs help"); a.tap("Priya needs help", starts=True)
                 expect(a, "needs help")
                 record(a, "help_alert", theme, lambda: time.sleep(4), 5, Path(t))
     a.hook("theme", value="dark")
