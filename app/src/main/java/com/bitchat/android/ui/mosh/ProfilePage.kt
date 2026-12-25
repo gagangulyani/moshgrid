@@ -184,7 +184,8 @@ internal fun ProfileAction(label: String, icon: androidx.compose.ui.graphics.vec
     Column(modifier.heightIn(min = 72.dp).clip(MoshShapes.Tile).background(cs.surface).clickable(role = Role.Button, onClick = onClick).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
         Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
-        Text(label, color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(label, color = cs.primary, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 18.sp)
     }
 }
 
