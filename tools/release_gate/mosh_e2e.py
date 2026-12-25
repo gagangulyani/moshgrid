@@ -2773,6 +2773,7 @@ def sc_looking_for(r: Run):
         time.sleep(35)
         a.hook("looking_start", peer=b.peer_id); time.sleep(10)
         r.check("no ring while B is quiet again", not found(), a.hook("looking_state", peer=b.peer_id))
+        a.sh("locksettings set-disabled false")   # the test image has no lock screen: use the swipe one
         a.sh("input keyevent 223"); time.sleep(1)
         b.launch()
         r.check("A rings when B's phone is back, Bluetooth on", wait(lambda: found(("BLUETOOTH", "HEARD")), 180, 3),
@@ -2786,7 +2787,7 @@ def sc_looking_for(r: Run):
                         for t in locked), locked[:10])
         a.tap("Stop ringing")
     finally:
-        a.sh("input keyevent 224"); a.sh("input keyevent 82")
+        a.sh("input keyevent 224"); a.sh("wm dismiss-keyguard"); a.sh("locksettings set-disabled true"); a.sh("input keyevent 82")
         a.hook("looking_stop", peer=b.peer_id); a.hook("quiet_ms")
         _internet_only(r, False)
         b.launch()
