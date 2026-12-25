@@ -13,7 +13,7 @@ VERSION_CODE = int(re.search(r"versionCode = (\d+)", (ROOT / "app/build.gradle.k
 REL = ROOT / "app/build/outputs/apk/release"
 
 from html import escape as html_escape
-LEGAL_DATE = "12 December 2026"  # change when the privacy policy or terms change
+LEGAL_DATE = "25 December 2026"  # change when the privacy policy or terms change
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def mb(p): return f"{p.stat().st_size / 1e6:.0f} MB"
