@@ -19,6 +19,9 @@ internal object ChatsListRules {
     fun shown(rows: Int, query: String, chip: Chip, name: String, unread: Int, isGroup: Boolean): Boolean =
         !searchShown(rows) || (name.contains(query.trim(), ignoreCase = true) && keeps(chip, unread, isGroup))
 
+    /** Where row [rowIndex] sits in the Chats list: after the header and banners, and the search and chips when shown. */
+    fun listIndex(rowIndex: Int, searching: Boolean): Int = if (rowIndex < 0) -1 else rowIndex + if (searching) 4 else 2
+
     /** [justAdded]: the person I just scanned or asked (board Added). */
     fun emptyLine(name: String, isGroup: Boolean, mutual: Boolean, justAdded: Boolean = false): String = when {
         justAdded && !isGroup -> if (mutual) "Added. Say hi!" else "Added. Waiting for $name to accept"

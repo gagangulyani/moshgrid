@@ -53,4 +53,10 @@ class ChatsListRulesTest {
         assertFalse(ChatsListRules.shown(rows = 11, query = "pri", chip = ChatsListRules.Chip.ALL, name = "Jo", unread = 0, isGroup = false))
         assertFalse(ChatsListRules.shown(rows = 11, query = "", chip = ChatsListRules.Chip.UNREAD, name = "Jo", unread = 0, isGroup = false))
     }
+
+    @Test fun `the list index of a row counts the header, banners, and search with its chips when shown`() {
+        assertEquals(2, ChatsListRules.listIndex(rowIndex = 0, searching = false))
+        assertEquals(9, ChatsListRules.listIndex(rowIndex = 5, searching = true))
+        assertEquals(-1, ChatsListRules.listIndex(rowIndex = -1, searching = true))
+    }
 }

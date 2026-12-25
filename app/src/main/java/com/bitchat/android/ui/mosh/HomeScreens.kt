@@ -263,13 +263,16 @@ fun ChatsHome(
     val shown = rows.filter { ChatsListRules.shown(rows.size, query, chip, it.name, it.unread, it.isGroup) }
 
     val highlightKey = justAdded?.takeIf { com.bitchat.android.mosh.JustAdded.current() != null }?.noiseKeyHex
+    // Read after the friends list is read again: the rows from when the effect started don't have them yet.
+    val latestShown by androidx.compose.runtime.rememberUpdatedState(shown)
+    val latestSearching by androidx.compose.runtime.rememberUpdatedState(searching)
     LaunchedEffect(justAdded?.seq) {
         if (justAdded == null) return@LaunchedEffect
         friends = MoshRuntime.friends.friends()
         query = ""; chip = ChatsListRules.Chip.ALL
         delay(300)
-        val i = shown.indexOfFirst { !it.isGroup && it.noiseKeyHex == justAdded?.noiseKeyHex }
-        if (i >= 0) listState.animateScrollToItem(i + 1)
+        val i = ChatsListRules.listIndex(latestShown.indexOfFirst { !it.isGroup && it.noiseKeyHex == justAdded?.noiseKeyHex }, latestSearching)
+        if (i >= 0) listState.animateScrollToItem(i)
         delay(com.bitchat.android.mosh.JustAdded.SHOW_MS)
         com.bitchat.android.mosh.JustAdded.dismiss()
     }
