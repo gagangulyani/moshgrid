@@ -1,6 +1,33 @@
 {
  "versions": [
   {
+   "version": "1.9.0",
+   "date": "2026-12-25",
+   "highlights": [
+    "A simpler MoshGrid: three tabs, Chats, Find and You, with your friends in Chats",
+    "Find shows your friends' faces around you: tap one and it turns into the arrow",
+    "At a gig turns itself on when you need it, and Looking for rings when a quiet friend is heard again",
+    "Phone check: everything MoshGrid needs from your phone, in one list",
+    "Chats you deleted in 1.8 are back"
+   ],
+   "details": [
+    "The bar at the bottom is now Chats, Find and You. Friends live in Chats, and one New button adds a friend, makes a group or messages several friends.",
+    "Tap a friend's name anywhere to open their page: how far they are, Message, Find, Ring, whether they can see where you are, and the groups you share.",
+    "Find is one picture: faces with distances around you, rings at 50 m and 200 m. Tap a face for the arrow and one big button, Tell Jo I'm coming. The List view is gone, and the map is one button away.",
+    "Meet me here lets you pick what the spot is near, or pick another spot on the map. Friends can tell you they're coming, and the spot ends when you end it.",
+    "At a gig has no switch any more. It turns on while Find is open, while your Help is on, or when a friend's Help or a meet-up is near you, and ends 10 minutes after. It runs at most 4 hours a day and never at 15% battery or less.",
+    "When a friend's phone goes quiet, you can turn on Looking for. It stays on, also with MoshGrid in the background, and your phone rings like a call when their phone is heard again. You're also told when a friend is nearby.",
+    "Groups: no name to type, it's made from the members. The group's maker can rename it and add people. Group info shows who is near, and Who has it shows who got each message.",
+    "Ring a group with a reason: Where are you?, Come to me or We're leaving.",
+    "Help is one word everywhere, no more Alert. The Help page says who will see where you are before you hold the button.",
+    "Notifications are short: a title and two lines at most. The bell sorts things into Needs you and Good to know, and asks once before you accept a friend.",
+    "You has five rows: Who can see me, Phone check, Offline maps, Settings, and Help and about. Share where you are until you stop, or until 06:00.",
+    "Phone check replaces the Network page: Bluetooth, internet and Wi-Fi nearby switches sit with everything else MoshGrid needs.",
+    "Set-up is shorter, and the light look was checked on every new screen.",
+    "1.8's Delete chat is gone for people. Chats you deleted in 1.8 show again; their messages stay deleted."
+   ]
+  },
+  {
    "version": "1.8.2",
    "date": "2026-12-23",
    "highlights": [
