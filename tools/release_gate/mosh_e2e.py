@@ -1388,7 +1388,7 @@ def sc_chat_page(r: Run):
     r.check("name opens the profile", a.tap(b.name, last=True))  # the header comes after any sender label in the list
     time.sleep(2)
     tx = a.texts()
-    r.check("profile shows the location switch", any(t.startswith(f"Share my location with {b.name}") for t in tx), tx)
+    r.check("profile shows the location switch", any(t == f"{b.name} can see where I am" for t in tx), tx)
     a.sh("input keyevent 4"); time.sleep(1)
     r.check("back from the profile returns to the chat", f"Ring {b.name}" in a.texts())
     a.sh("input keyevent 4"); time.sleep(1)
