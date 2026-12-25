@@ -1862,7 +1862,11 @@ def apart(r: "Run", on: bool = True) -> bool:
     before = a.state_of(b).get("location_at") or 0
     run_adb(a.serial, ["emu", "geo", "fix", "0.25", "0.5"])
     run_adb(b.serial, ["emu", "geo", "fix", "0.25", "0.5007" if on else "0.5"])
-    return bool(wait(lambda: (a.state_of(b).get("location_at") or 0) > before, 90, 3))
+    if wait(lambda: (a.state_of(b).get("location_at") or 0) > before, 30, 3):
+        return True
+    # Over the internet only (Bluetooth off) a place goes at most every 5 minutes: B sends its new one now.
+    b.hook("mosh_send", peer=a.peer_id, kind="location", lat="0.5007" if on else "0.5", lon="0.25")
+    return bool(wait(lambda: (a.state_of(b).get("location_at") or 0) > before, 60, 3))
 
 
 def open_find_on(a: Phone, b: Phone, tell: bool = True) -> bool:
