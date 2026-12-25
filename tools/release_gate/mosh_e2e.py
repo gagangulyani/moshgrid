@@ -397,17 +397,20 @@ def on_chats(tx: list[str]) -> bool:
 
 
 def open_requests(r: Run, p: Phone) -> bool:
-    """1.9 (board Main): Chats has no request rows. The bell has a dot ("Notifications, N need you"); its page lists the
-    request, and the row opens the Requests page with Accept. Checks Chats shows no Accept on the way."""
+    """1.9 (board Main): Chats has no request rows. The bell has a dot ("Notifications, N need you"); its page lists up to
+    three requests as rows with their own Accept ("Friend request"), more as one "N want to be friends" row that opens
+    the Requests page. Either way Accept is on screen at the end. Checks Chats shows no Accept on the way."""
     p.launch(); p.tab("Chats"); time.sleep(1.5)
     tx = p.texts()
     r.check("no request rows on Chats (board Main)", "Accept" not in tx, tx[:12])
     if not r.check("the bell says a request needs you", wait(lambda: p.tap("Notifications, ", starts=True, within=1), 30, 2), p.texts()[:8]):
         return False
-    row = wait(lambda: next((b for t, b, _ in p.nodes() if "to be friends" in t), None), 10, 1)
+    row = wait(lambda: next(((t, b) for t, b, _ in p.nodes() if "to be friends" in t or t == "Friend request"), None), 10, 1)
     if not r.check("Notifications lists the request", row, p.texts()[:12]):
         return False
-    p.tap_bounds(row)
+    if row[0] == "Friend request":
+        return r.check("the request row offers Accept", "Accept" in p.texts(), p.texts()[:12])
+    p.tap_bounds(row[1])
     return r.check("the Requests page offers Accept", wait(lambda: "Accept" in p.texts(), 10, 1), p.texts()[:12])
 
 
@@ -1033,8 +1036,8 @@ def sc_invite_link(r: Run):
     r.check("the request notification has See who it is (board Shade)", "See who it is" in a.sh("dumpsys notification --noredact"))
     r.check("A gets B's request behind the bell", open_requests(r, a))
     r.check("still not friends before Accept", not a.state_of(b).get("is_friend"))
-    r.check("Requests shows the request card", any("Used your link" in t for t in a.texts()), a.texts()[:12])
-    r.check("A accepts once", accept_once(r, a, b.name))
+    r.check("the request names B", b.name in a.texts(), a.texts()[:12])
+    r.check("A accepts once", accept_once(r, a, b.name, how="used your link"))
     r.check("friends again on A", wait(lambda: a.state_of(b).get("is_friend"), 60))
     r.check("friends again on B", wait(lambda: b.state_of(a).get("is_friend"), 150, 10))
 
@@ -1295,11 +1298,14 @@ def confirm_bluetooth_add_back(r: Run, p: Phone):
     r.check("the ask-once dialog has its Add button", title is not None and p.tap(title[:-1]), tx[:12])
 
 
-def accept_once(r: Run, p: Phone, name: str) -> bool:
-    """1.9 (board AcceptMaya): Accept in the row, then "Add <name>" in the ask-once dialog, which says why it asks."""
+def accept_once(r: Run, p: Phone, name: str, how: str | None = None) -> bool:
+    """1.9 (board AcceptMaya): Accept in the row, then "Add <name>" in the ask-once dialog, which says why it asks.
+    [how]: how the request came, as the dialog says it ("used your link", "scanned your code")."""
     if not p.tap("Accept"):
         return False
     r.check(f"Accept asks once: Add {name}?", wait(lambda: f"Add {name}?" in p.texts(), 5), p.texts()[:12])
+    if how:
+        r.check(f"the dialog says {name} {how}", any(f"{name} {how}" in t for t in p.texts()), p.texts()[:12])
     r.check("the dialog says friends see where you are", any("Friends see where you are" in t for t in p.texts()), p.texts()[:12])
     return p.tap(f"Add {name}", last=True)
 
@@ -1317,12 +1323,13 @@ def sc_added_in_person(r: Run):
     r.check("no settings or request strip on Chats", "View" not in p.texts(), p.texts()[:12])
     open_requests(r, p)
     tx = p.texts()
-    r.check("request says they scanned my code", any("Scanned your code" in t for t in tx), tx[:16])
+    # How they came is in the ask-once dialog (confirm_bluetooth_add_back: "Only if you just showed Rhea your code").
+    r.check("the request names Rhea", "Rhea" in tx, tx[:16])
     r.check("Accept is offered", p.tap("Accept"))
     confirm_bluetooth_add_back(r, p)
     time.sleep(2)
     tx = p.texts()
-    r.check("request is gone after Accept", not any("Scanned your code" in t for t in tx), tx[:16])
+    r.check("request is gone after Accept", "Friend request" not in tx and "Accept" not in tx, tx[:16])
     p.sh("input keyevent 4")
     time.sleep(1)
     p.tab("Chats")
