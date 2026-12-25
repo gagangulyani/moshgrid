@@ -102,7 +102,7 @@ def seed(a: Phone, b: Phone):
 # 1.9: Find opens on the compass (no Compass/List switch); the other view is the map. The file names stay, the site uses them.
 def compass(a, b): fresh(a, "Find"); expect(a, "Compass: friends around you")
 def find_list(a, b): fresh(a, "Find"); a.tap("Map"); expect(a, "Show all"); time.sleep(4)   # 1.9: the map replaced the list
-def chats(a, b): fresh(a, "Chats"); expect(a, "Search chats")
+def chats(a, b): fresh(a, "Chats"); expect(a, "On my way now")   # search shows only with many chats
 # 1.9: no Friends tab. Friends live in Chats; adding one starts from New (board New).
 def friends(a, b): fresh(a, "Chats"); a.tap("New"); expect(a, "Add a friend")
 def hold(a, b):
@@ -171,7 +171,7 @@ def clips(a: Phone, b: Phone, tmp: Path, theme: str):
         a.tap("Yes, I'm OK")
         compass(a, b)
         record(a, "compass", theme, lambda: time.sleep(4), 5, tmp)
-        fresh(a, "Chats"); a.tap("Camp crew"); expect(a, "Battery low")
+        fresh(a, "Chats"); a.tap("Camp crew"); expect(a, "Find people in this group")   # 1.9: the demo group has no battery line
         def group():
             a.tap("Message"); a.type_text("'On%smy%sway,%s2%smin'"); a.sh("input keyevent 4"); time.sleep(1)
             a.tap("Send"); time.sleep(5)   # keyboard hidden first, so Send is on screen
