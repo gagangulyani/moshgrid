@@ -2374,7 +2374,9 @@ def _broadcast_rows(p: Phone) -> list[tuple[str, bool, list[int]]]:
     rows = [(bd, 'checked="true"' in n) for _, bd, n in nodes if 'checkable="true"' in n]
     out = []
     for bd, on in rows:
-        name = next((t for t, b2, _ in nodes if t and b2 != bd and bd[0] <= b2[0] and b2[2] <= bd[2] and bd[1] <= b2[1] and b2[3] <= bd[3]), "")
+        # The row holds the avatar's initials ("B") before the name ("Ben"): the name is the longest text in it.
+        inside = [t for t, b2, _ in nodes if t and b2 != bd and bd[0] <= b2[0] and b2[2] <= bd[2] and bd[1] <= b2[1] and b2[3] <= bd[3]]
+        name = max(inside, key=len, default="")
         out.append((name, on, bd))
     return out
 
@@ -2421,15 +2423,17 @@ def chat_nodes(p: Phone, friend: Phone) -> list[tuple[str, list[int]]]:
 
 
 def same_bubble(nodes: list[tuple[str, list[int]]], text: str, other: str, other_below: bool, gap: int = 200) -> bool:
-    """[other] sits in the same bubble as [text]: in the same node, or right above (label) or below (meta) it."""
+    """[other] sits in the same bubble as [text]: in the same node, or the node right above (label) or below (meta) it.
+    Only the nearest node counts: a bubble just above has its own label, which isn't this one's."""
     for t, b in nodes:
         if text not in t:
             continue
         if other in t:
             return True
-        for t2, b2 in nodes:
-            if other in t2 and 0 <= ((b2[1] - b[3]) if other_below else (b[1] - b2[3])) <= gap:
-                return True
+        near = [(((b2[1] - b[3]) if other_below else (b[1] - b2[3])), t2) for t2, b2 in nodes if t2 != t]
+        near = [(d, t2) for d, t2 in near if 0 <= d <= gap]
+        if near and other in min(near)[1]:
+            return True
     return False
 
 
