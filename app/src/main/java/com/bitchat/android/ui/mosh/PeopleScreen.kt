@@ -138,8 +138,10 @@ internal fun MyCodeTab(code: String?, name: String, internetOn: Boolean, invite:
         FullBrightness()
         CodeCard(code, name, emptyList(), codeSize = 196.dp, what = "Your friend code")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Friends can see where you are", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("What exactly?", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary,
+            // On a small phone the sentence wraps, not the link (which broke and was cut by its own padding).
+            Text("Friends can see where you are", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f, fill = false))
+            Text("What exactly?", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary, softWrap = false,
                 modifier = Modifier.clickable(role = Role.Button, onClick = onWhatShared).heightIn(min = 48.dp).padding(vertical = 14.dp))
         }
         PillButton("Scan their code", primary = true, icon = Icons.Outlined.QrCodeScanner, onClick = onScan)
