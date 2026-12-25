@@ -67,15 +67,18 @@ import com.bitchat.android.mosh.whereabouts
 @Composable
 internal fun AskPage(title: String, sub: String?, note: String? = null, picture: @Composable (Dp) -> Unit, answers: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        val side = minOf(maxWidth - 64.dp, maxHeight - 430.dp, 320.dp).coerceAtLeast(150.dp)
+        // A short screen (small phone, split screen): a smaller picture and title, so the main answer stays on screen
+        // without scrolling; the picture never goes below 88 dp.
+        val short = maxHeight < 560.dp
+        val side = minOf(maxWidth - 64.dp, maxHeight - 430.dp, 320.dp).coerceAtLeast(if (short) 88.dp else 150.dp)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
-            .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            .padding(start = 20.dp, end = 20.dp, top = if (short) 12.dp else 28.dp, bottom = 20.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, color = Color.White, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold,
+                Text(title, color = Color.White, fontSize = if (short) 26.sp else 34.sp, lineHeight = if (short) 30.sp else 38.sp, fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.semantics { heading() })
                 if (sub != null) Text(sub, color = ASK_SOFT, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
-            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) { picture(side) }
+            Box(Modifier.fillMaxWidth().padding(vertical = if (short) 6.dp else 16.dp), contentAlignment = Alignment.Center) { picture(side) }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (note != null) Text(note, color = Color.White, fontSize = 16.sp)
                 answers()
