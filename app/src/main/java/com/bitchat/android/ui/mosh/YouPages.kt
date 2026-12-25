@@ -176,14 +176,16 @@ internal fun MePage(name: String, onSave: (String) -> Unit) {
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         MyPhotoAvatar(typed, 112.dp)
+        // Narrow padding and one line each: on a small phone "Gallery" broke into "Ga lle ry".
+        val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = camera, modifier = Modifier.heightIn(min = 48.dp)) {
+            OutlinedButton(onClick = camera, modifier = Modifier.heightIn(min = 48.dp), contentPadding = pad) {
                 Icon(Icons.Outlined.PhotoCamera, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
-                Text("Camera", fontWeight = FontWeight.Bold)
+                Text("Camera", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
-            OutlinedButton(onClick = gallery, modifier = Modifier.heightIn(min = 48.dp)) {
+            OutlinedButton(onClick = gallery, modifier = Modifier.heightIn(min = 48.dp), contentPadding = pad) {
                 Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
-                Text("Gallery", fontWeight = FontWeight.Bold)
+                Text("Gallery", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
         }
         OutlinedTextField(value = typed, onValueChange = { typed = it.take(24) }, singleLine = true, label = { Text("Your name") },
