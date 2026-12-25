@@ -127,7 +127,9 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
     var findAgain by remember { mutableStateOf(0) }
     LaunchedEffect(openFind) {
         if (openFind?.first == com.bitchat.android.mosh.HelpNotifier.OPEN_MY_ALERT) { closeAll(); showHelp = true }
-        else if (openFind != null) { closeAll(); findFocus = openFind.first; savedTab = HomeTab.FIND.name }
+        // findRequest with findFocus, in one go: keyed on the intent instead, an open Find was made again before
+        // findFocus changed, and stayed on the compass (a Help notification's Find tapped while on Find).
+        else if (openFind != null) { closeAll(); findFocus = openFind.first; findRequest++; savedTab = HomeTab.FIND.name }
     }
     var findMeeting by remember { mutableStateOf(false) }
     // The app icon shortcut and socials links (https://moshgrid.vercel.app/s#…) open Swap socials.
@@ -287,7 +289,7 @@ fun MoshShell(chatViewModel: ChatViewModel, openFind: Pair<String, Long>? = null
                             banners()
                             LookingStrips(onOpen = { quietFor = it })
                             Box(Modifier.weight(1f)) {
-                                androidx.compose.runtime.key(openFind?.second, findRequest) {
+                                androidx.compose.runtime.key(findRequest) {
                                     FindScreen(focusPeerID = findFocus, focusMeeting = findMeeting, tabAgain = findAgain, lastView = findView,
                                         helpOn = ownHelpOn, onHelp = { showHelp = true },
                                         onAddFriend = addFriend,
