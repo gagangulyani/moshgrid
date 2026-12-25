@@ -591,18 +591,23 @@ def sc_alert_over_keep_on(r: Run):
     page = "Keep MoshGrid on in your pocket"
     b.sh(f"am force-stop {PKG}")
     b.sh(f"run-as {PKG} sh -c \"sed -i '/keep_on_asked/d;/keep_on_confirmed/d' shared_prefs/moshgrid_prefs.xml\"")
-    b.launch()
-    if not r.check("B has the keep-on dialog open", wait(lambda: page in b.texts(), 60, 3), b.texts()[:8]):
-        return
-    a.hook("mosh_help", action="raise")
+    # The dialog only asks when something is left to set: prepare set both of the emulator's, so undo them here.
+    keep_on(b, False)
     try:
-        r.check("A's Help shows instead of the dialog", wait(lambda: any(t.startswith(f"{a.name} needs help") for t in b.texts())
-                                                           and page not in b.texts(), 90, 3), b.texts()[:10])
+        b.launch()
+        if not r.check("B has the keep-on dialog open", wait(lambda: page in b.texts(), 60, 3), b.texts()[:8]):
+            return
+        a.hook("mosh_help", action="raise")
+        try:
+            r.check("A's Help shows instead of the dialog", wait(lambda: any(t.startswith(f"{a.name} needs help") for t in b.texts())
+                                                               and page not in b.texts(), 90, 3), b.texts()[:10])
+        finally:
+            a.hook("mosh_help", action="cancel")
+        r.check("the dialog is back once Help is over", wait(lambda: page in b.texts(), 150, 3), b.texts()[:10])
+        b.tap("Later") or b.tap("Done"); time.sleep(1)
+        r.check("Later closes it", page not in b.texts())
     finally:
-        a.hook("mosh_help", action="cancel")
-    r.check("the dialog is back once Help is over", wait(lambda: page in b.texts(), 150, 3), b.texts()[:10])
-    b.tap("Later") or b.tap("Done"); time.sleep(1)
-    r.check("Later closes it", page not in b.texts())
+        keep_on(b, True)
 
 
 def sc_notification_opens_find(r: Run):
