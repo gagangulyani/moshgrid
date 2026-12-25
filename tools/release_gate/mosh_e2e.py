@@ -2354,7 +2354,7 @@ def sc_announcement(r: Run):
     bell = next((t for t in b.texts() if t.startswith("Notifications")), "")
     r.check("the bell says there is news", bell.startswith("Notifications,"), bell)
     r.check("Good to know lists it", b.tap(bell) and wait(lambda: "Good to know" in b.texts() and "News from MoshGrid" in b.texts()
-                                                            and "E2E gates open at 6" in b.texts(), 5, 1), b.texts()[:15])
+                                                            and "E2E gates open at 6" in b.texts(), 12, 1), b.texts()[:15])   # one dump takes seconds
     r.check("the row opens it whole, with All news", b.tap("News from MoshGrid") and wait(lambda: "All news" in b.texts(), 5, 1), b.texts()[:15])
     r.check("All news opens News from MoshGrid", b.tap("All news") and
             wait(lambda: "E2E gates open at 6" in b.texts() and "Nothing yet." not in b.texts() and "Today" in " ".join(b.texts()), 5, 1),
