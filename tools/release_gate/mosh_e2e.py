@@ -653,13 +653,16 @@ def sc_radios_off_never_block(r: Run):
     a.launch(7)
     tx = a.texts()
     r.check("Bluetooth off: app opens on its tabs", "Chats" in tx and "Find" in tx and "Bluetooth Recommended" not in tx, tx[:4])
-    def in_bell(title: str) -> bool:
-        """1.8.1: what needs you is behind the bell on Chats, not a banner over every tab."""
+    def in_bell(title: str, folded: str | None = None) -> bool:
+        """1.8.1: what needs you is behind the bell on Chats, not a banner over every tab. 1.9: two or more fixes fold
+        into one "N things to fix" row whose line names them: [folded] is the word it must name then."""
         a.launch(2); a.tab("Chats"); time.sleep(1)
         if not a.tap("Notifications", starts=True):
             return False
         time.sleep(1.5)
-        seen = any(t.startswith(title) for t in a.texts())
+        tx = a.texts()
+        seen = any(t.startswith(title) for t in tx) or (folded is not None and any(t.endswith("things to fix") for t in tx)
+                                                         and any(folded in t.lower() for t in tx if t != title))
         a.sh("input keyevent 4"); time.sleep(1)
         return seen
     r.check("the bell says Bluetooth is off", wait(lambda: in_bell("Bluetooth is off"), 60, 3), a.texts()[:10])
@@ -670,7 +673,7 @@ def sc_radios_off_never_block(r: Run):
     a.launch(5)
     r.check("Location off on resume: still on Help screen", any("Hold for 3 seconds" in t for t in a.texts()))
     a.tap("Back")
-    r.check("the bell says Location is off", wait(lambda: in_bell("Location is off"), 60, 3), a.texts()[:10])
+    r.check("the bell says Location is off", wait(lambda: in_bell("Location is off", folded="location"), 60, 3), a.texts()[:10])
     a.location(True)
     a.bluetooth(True)
     a.launch(2)
