@@ -1544,6 +1544,11 @@ def sc_full_screen_alerts(r: Run):
     try:
         b.sh("input keyevent 223"); time.sleep(2)   # screen off (locks)
         res = a.hook("ring", peer=b.peer_id)
+        # A ring scenario just before (ring_over_internet) leaves A's once-a-minute limit on B: wait it out, ring again.
+        m = re.search(r"TooSoon\(atMs=(\d+)\)", str(res.get("result", "")))
+        if m:
+            time.sleep(min(70, max(0, int(m.group(1)) / 1000 - time.time())) + 2)   # device clock follows the host
+            res = a.hook("ring", peer=b.peer_id)
         r.check("ring sent", res.get("result") == "Sent", res)
         r.check("B's screen turns on with the ring screen",
                 wait(lambda: "AlertScreenActivity" in _top_activity(b) and _screen_on(b), 90, 3), _top_activity(b))
