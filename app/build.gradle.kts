@@ -41,8 +41,8 @@ android {
         applicationId = "com.moshgrid.android"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 33
-        versionName = "1.8.2"
+        versionCode = 34
+        versionName = "1.9.0"
         buildConfigField(
             "String",
             "GITHUB_RELEASE_CERT_SHA256",
